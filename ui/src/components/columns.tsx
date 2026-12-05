@@ -6,8 +6,9 @@ import { Badge } from '@/components/ui';
 import type { DeviceSummary, Zone } from '@/gen/scanit/v1/query_pb';
 import { cn } from '@/lib/cn';
 import { formatDateTime, formatRelative, tsToMs } from '@/lib/format';
+import { isNew } from '@/lib/since';
 
-/** A device first seen less than this long ago is flagged "new". */
+/** Without a `since` cut-off, a device first seen less than this long ago is flagged "new". */
 export const NEW_DEVICE_MS = 7 * 24 * 3600 * 1000;
 
 export const WEAK_ID_HINT =
@@ -22,12 +23,20 @@ export interface DeviceStatus {
   hint: string;
 }
 
-/** Status flags of a device, most important first. */
-export function deviceStatus(d: DeviceSummary, now = Date.now()): DeviceStatus[] {
+/**
+ * Status flags of a device, most important first. "New" means first seen after `since` (the
+ * page's "What's new" cut-off) or, without one, within `NEW_DEVICE_MS`.
+ */
+export function deviceStatus(d: DeviceSummary, now = Date.now(), since?: Date | null): DeviceStatus[] {
   const out: DeviceStatus[] = [];
   const first = tsToMs(d.firstSeen);
-  if (first && now - first < NEW_DEVICE_MS)
-    out.push({ id: 'new', label: 'new', hint: `First seen ${formatRelative(first, now)}` });
+  const fresh = since ? isNew(d.firstSeen, since) : !!first && now - first < NEW_DEVICE_MS;
+  if (fresh && first)
+    out.push({
+      id: 'new',
+      label: 'New',
+      hint: `First seen ${formatRelative(first, now)} (${formatDateTime(first)})${since ? `, after ${formatDateTime(since.getTime())}` : ''}`,
+    });
   if (d.provisional) out.push({ id: 'weak', label: 'weak ID', hint: WEAK_ID_HINT });
   if (d.seenFromOutside) out.push({ id: 'outside', label: 'outside', hint: SEEN_FROM_OUTSIDE_HINT });
   return out;
@@ -35,8 +44,24 @@ export function deviceStatus(d: DeviceSummary, now = Date.now()): DeviceStatus[]
 
 const STATUS_TONE = { new: 'accent', weak: 'warn', outside: 'neutral' } as const;
 
-export function deviceColumns(zones: readonly Zone[]): Column<DeviceSummary>[] {
+/** First-seen cell: the date, marked when after the "What's new" cut-off. */
+export function FirstSeenCell({ ms, fresh }: { ms: number | undefined; fresh: boolean }) {
+  return (
+    <span className={cn('inline-flex items-center gap-1.5', fresh && 'font-medium text-accent')}>
+      {fresh && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-accent" />}
+      <Time ms={ms} />
+      {fresh && <span className="sr-only">(new)</span>}
+    </span>
+  );
+}
+
+/**
+ * Device columns. `since` is the "What's new" cut-off: devices first seen after it carry a
+ * "New" badge in Status and a marked First seen date.
+ */
+export function deviceColumns(zones: readonly Zone[], since?: Date | null): Column<DeviceSummary>[] {
   const zoneById = new Map(zones.map((z) => [z.id, z]));
+  const status = (d: DeviceSummary) => deviceStatus(d, Date.now(), since);
   return [
     {
       id: 'display_name',
@@ -63,13 +88,13 @@ export function deviceColumns(zones: readonly Zone[]): Column<DeviceSummary>[] {
       width: 140,
       compactWidth: 120,
       value: (d) =>
-        deviceStatus(d)
+        status(d)
           .map((s) =>
             s.id === 'weak' ? 'weakly identified' : s.id === 'outside' ? 'seen from outside' : s.label,
           )
           .join(', '),
       cell: (d, ctx) => {
-        const all = deviceStatus(d);
+        const all = status(d);
         if (!all.length) return null;
         const st = ctx.compact ? all.slice(0, 1) : all;
         return (
@@ -136,10 +161,10 @@ export function deviceColumns(zones: readonly Zone[]): Column<DeviceSummary>[] {
     {
       id: 'first_seen',
       header: 'First seen',
-      width: 110,
-      defaultHidden: true,
+      width: 130,
       value: (d) => formatDateTime(tsToMs(d.firstSeen)),
-      cell: (d) => <Time ms={tsToMs(d.firstSeen)} />,
+      sortValue: (d) => tsToMs(d.firstSeen) ?? 0,
+      cell: (d) => <FirstSeenCell ms={tsToMs(d.firstSeen)} fresh={!!since && isNew(d.firstSeen, since)} />,
     },
     {
       id: 'id',
@@ -156,7 +181,7 @@ export function deviceColumns(zones: readonly Zone[]): Column<DeviceSummary>[] {
 export const DEVICE_PRESETS: readonly ColumnPreset[] = [
   {
     label: 'Essentials',
-    columns: ['display_name', 'status', 'kind', 'zone', 'primary_ip', 'vendor', 'last_seen'],
+    columns: ['display_name', 'status', 'kind', 'zone', 'primary_ip', 'vendor', 'last_seen', 'first_seen'],
   },
   {
     label: 'Network',

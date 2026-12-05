@@ -7,10 +7,13 @@ import { DEVICE_COMPACT, DEVICE_PRESETS, deviceColumns, WEAK_ID_HINT } from '@/c
 import type { Sort } from '@/components/DataTable';
 import { DataTable } from '@/components/DataTable';
 import { DetailHost } from '@/components/DetailHost';
+import { useNewDevices } from '@/components/home/useWhatsNew';
+import { NewSinceChip, NothingNew } from '@/components/NewSinceChip';
 import type { FacetDef } from '@/components/QueryBar';
 import { ExampleQueries, QueryBar } from '@/components/QueryBar';
 import { EmptyState, ErrorState, errorMessage, LoadingState } from '@/components/ui';
 import { countValues } from '@/lib/filter/facets';
+import { useNewOnly, useSince } from '@/lib/since';
 import { useSite } from '@/lib/site';
 import { useGlobalSearch, useUrlState } from '@/lib/url';
 import { buildVocabulary } from '@/lib/vocab';
@@ -26,6 +29,8 @@ export const encodeSort = (s: Sort | null): string => (s ? `${s.desc ? '-' : ''}
 
 /** Recently active devices first: named, live equipment rather than stale address-only rows. */
 const DEFAULT_SORT: Sort = { id: 'last_seen', desc: true };
+/** With "New since…": the newest first. */
+const NEW_SORT: Sort = { id: 'first_seen', desc: true };
 /** Column id -> ListDevices order_by field, where they differ. */
 const DEVICE_ORDER: Record<string, string> = { status: 'provisional' };
 const PREFER_KEYS = [
@@ -47,14 +52,25 @@ export function DevicesPage() {
   const navigate = useNavigate();
   const global = useGlobalSearch();
   const q = params.get('q') ?? '';
-  const sort = parseSort(params.get('sort'), DEFAULT_SORT);
+  const since = useSince();
+  const [onlyNew, setOnlyNew] = useNewOnly();
+  const defaultSort = onlyNew ? NEW_SORT : DEFAULT_SORT;
+  const sort = parseSort(params.get('sort'), defaultSort);
   const orderBy = sort ? `${DEVICE_ORDER[sort.id] ?? sort.id}${sort.desc ? ' desc' : ''}` : '';
   const zones = useZones(siteId);
-  const devices = useDevicesInfinite({ siteId, filter: q, orderBy });
+  const paged = useDevicesInfinite({ siteId: onlyNew ? undefined : siteId, filter: q, orderBy });
+  // Devices first seen after the cut-off, complete (newest first, stopped at the cut-off):
+  // counted for the chip, listed when the chip is on.
+  const fresh = useNewDevices({ siteId, filter: q, from: since.from });
+  const devices = onlyNew ? fresh : paged;
   const fetchAll = useFetchAllDevices();
-  const rows = useMemo(() => devices.data?.pages.flatMap((p) => p.devices) ?? [], [devices.data]);
-  const total = devices.data?.pages[0]?.total;
-  const columns = useMemo(() => deviceColumns(zones.data ?? []), [zones.data]);
+  const pagedRows = useMemo(() => paged.data?.pages.flatMap((p) => p.devices) ?? [], [paged.data]);
+  const rows = useMemo(
+    () => (onlyNew ? (fresh.data?.devices ?? []) : pagedRows),
+    [onlyNew, fresh.data, pagedRows],
+  );
+  const total = onlyNew ? undefined : paged.data?.pages[0]?.total;
+  const columns = useMemo(() => deviceColumns(zones.data ?? [], since.from), [zones.data, since.from]);
   const vocabulary = useMemo(() => buildVocabulary({ zones: zones.data, devices: rows }), [zones.data, rows]);
   const filterError =
     devices.isError &&
@@ -100,6 +116,15 @@ export function DevicesPage() {
     ];
   }, [rows, zones.data]);
   const partial = total !== undefined && total > rows.length;
+  const newChip = (
+    <NewSinceChip
+      since={since}
+      on={onlyNew}
+      onToggle={setOnlyNew}
+      count={fresh.data?.devices.length}
+      capped={fresh.data?.capped}
+    />
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -109,13 +134,14 @@ export function DevicesPage() {
         onSubmit={(v) => patch({ q: v || null })}
         vocabulary={vocabulary}
         error={filterError}
-        busy={devices.isFetching && !devices.isFetchingNextPage}
+        busy={devices.isFetching && !paged.isFetchingNextPage}
         placeholder="Filter devices: zone:ot kind:plc vendor:siemens …  (or pick below)"
         facets={facets}
         facetNote={
           partial ? `Counts cover the ${rows.length.toLocaleString()} devices loaded so far` : undefined
         }
         preferKeys={PREFER_KEYS}
+        facetLead={newChip}
       />
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
@@ -136,6 +162,13 @@ export function DevicesPage() {
               Fix the filter above, or start from an example.
               <ExampleQueries onPick={(v) => patch({ q: v })} />
             </EmptyState>
+          ) : rows.length === 0 && onlyNew ? (
+            <NothingNew
+              what="device"
+              label={since.label}
+              filtered={!!q}
+              onShowAll={() => setOnlyNew(false)}
+            />
           ) : rows.length === 0 ? (
             <EmptyState title={q ? 'No device matches this filter' : 'No devices yet'}>
               {q
@@ -154,13 +187,12 @@ export function DevicesPage() {
               onSortChange={(s) =>
                 patch(
                   {
-                    sort:
-                      s && s.id === DEFAULT_SORT.id && s.desc === DEFAULT_SORT.desc ? null : encodeSort(s),
+                    sort: s && s.id === defaultSort.id && s.desc === defaultSort.desc ? null : encodeSort(s),
                   },
                   { replace: true },
                 )
               }
-              manualSort
+              manualSort={!onlyNew}
               storageKey="devices"
               presets={DEVICE_PRESETS}
               compactColumns={DEVICE_COMPACT}
@@ -170,10 +202,10 @@ export function DevicesPage() {
               selectedKey={sel.startsWith('d:') ? sel.slice(2) : undefined}
               onRowClick={(d) => patch({ sel: `d:${d.id}`, tab: null })}
               onEndReached={() => {
-                if (devices.hasNextPage && !devices.isFetchingNextPage) void devices.fetchNextPage();
+                if (!onlyNew && paged.hasNextPage && !paged.isFetchingNextPage) void paged.fetchNextPage();
               }}
-              loadingMore={devices.isFetchingNextPage}
-              fetchAll={siteId ? () => fetchAll({ siteId, filter: q, orderBy }) : undefined}
+              loadingMore={!onlyNew && paged.isFetchingNextPage}
+              fetchAll={siteId && !onlyNew ? () => fetchAll({ siteId, filter: q, orderBy }) : undefined}
             />
           )}
         </div>

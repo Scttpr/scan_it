@@ -140,6 +140,8 @@ export interface QueryBarProps {
   facetNote?: string;
   /** Keys offered first when the empty input is focused. */
   preferKeys?: readonly string[];
+  /** Extra quick filter shown first in the facet row (e.g. "New since…", which is not a filter term). */
+  facetLead?: ReactNode;
 }
 
 /** One facet: a key with the values found in the loaded data. */
@@ -164,6 +166,7 @@ export function QueryBar({
   facets,
   facetNote,
   preferKeys,
+  facetLead,
 }: QueryBarProps) {
   const [draft, setDraft] = useState(value);
   const [caret, setCaret] = useState(value.length);
@@ -488,6 +491,7 @@ export function QueryBar({
           query={value}
           facets={facets}
           note={facetNote}
+          lead={facetLead}
           onChange={(q) => {
             setDraft(q);
             onSubmit(q);
@@ -561,12 +565,14 @@ function FacetRow({
   query,
   facets,
   note,
+  lead,
   onChange,
   onMore,
 }: {
   query: string;
   facets: readonly FacetDef[];
   note?: string;
+  lead?: ReactNode;
   onChange: (q: string) => void;
   onMore: () => void;
 }) {
@@ -586,6 +592,7 @@ function FacetRow({
   const tokens = useMemo(() => tokenize(query), [query]);
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Quick filters">
+      {lead}
       {merged.map((f) =>
         f.toggle !== undefined ? (
           <FacetToggle key={f.key} facet={f} value={f.toggle} query={query} onChange={onChange} />

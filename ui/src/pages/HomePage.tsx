@@ -25,8 +25,11 @@ import type { QuestionId } from '@/components/home/questions';
 import { HOME_QUESTIONS } from '@/components/home/questions';
 import type { CardState, HomeAnswers } from '@/components/home/useHomeAnswers';
 import { useHomeAnswers } from '@/components/home/useHomeAnswers';
+import { useWhatsNew } from '@/components/home/useWhatsNew';
+import { WhatsNewStrip } from '@/components/home/WhatsNewStrip';
 import { PageBody, PageFrame } from '@/components/page/PageFrame';
 import { cn } from '@/lib/cn';
+import { useSince } from '@/lib/since';
 import { useSite } from '@/lib/site';
 import { windowLabel } from '@/lib/time';
 import { useTimeWindow } from '@/lib/url';
@@ -78,6 +81,8 @@ export function HomePage({ user }: { user: User }) {
   const window = useTimeWindow();
   const a = useHomeAnswers(user);
   const withGlobal = useWithGlobal();
+  const since = useSince();
+  const fresh = useWhatsNew(since.from);
 
   return (
     <PageFrame
@@ -94,6 +99,7 @@ export function HomePage({ user }: { user: User }) {
       }
     >
       <PageBody className="flex flex-col gap-5">
+        <WhatsNewStrip since={since} state={fresh} />
         <Summary answers={a} />
 
         <section aria-labelledby="home-exposure">

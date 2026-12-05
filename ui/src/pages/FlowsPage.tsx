@@ -47,6 +47,7 @@ import type { Column, ColumnPreset, Sort } from '@/components/DataTable';
 import { DataTable } from '@/components/DataTable';
 import type { PanelData } from '@/components/DetailHost';
 import { DetailHost } from '@/components/DetailHost';
+import { FirstSeenCell } from '@/components/columns';
 import { AxisLabel } from '@/components/flows/FlowMatrix';
 import { FlowMatrixView, useFlowMatrix } from '@/components/flows/FlowMatrixView';
 import type { Axis } from '@/components/flows/matrix';
@@ -59,6 +60,8 @@ import {
   undrillQuery,
   zoneAxes,
 } from '@/components/flows/matrix';
+import { useNewConversations } from '@/components/home/useWhatsNew';
+import { NewSinceChip, NothingNew } from '@/components/NewSinceChip';
 import type { FacetDef } from '@/components/QueryBar';
 import { ExampleQueries, QueryBar } from '@/components/QueryBar';
 import {
@@ -79,6 +82,7 @@ import { appendTerm } from '@/lib/filter/tokenize';
 import { formatDateTime, toNumber, tsToMs } from '@/lib/format';
 import { DOMAIN_HIDDEN_NOTICE } from '@/lib/privacy';
 import { protoText, toolText } from '@/lib/proto';
+import { isNew, useNewOnly, useSince } from '@/lib/since';
 import { useSite } from '@/lib/site';
 import { useGlobalSearch, useTimeWindow, useUrlState } from '@/lib/url';
 import { buildVocabulary } from '@/lib/vocab';
@@ -93,6 +97,8 @@ interface FlowRow {
   srcZone?: Zone;
   dstZone?: Zone;
   bytes: number;
+  /** First seen after the "What's new" cut-off. */
+  fresh: boolean;
 }
 
 /** Column id -> `order_by` field understood by ListConversations. Other columns are not sortable. */
@@ -125,6 +131,19 @@ const FLOW_COLUMNS: Column<FlowRow>[] = (
           </span>
         );
       },
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      width: 80,
+      compactWidth: 70,
+      value: (r) => (r.fresh ? 'new' : ''),
+      cell: (r) =>
+        r.fresh ? (
+          <Badge tone="accent" title={`First seen ${formatDateTime(tsToMs(r.c.firstSeen))}`}>
+            New
+          </Badge>
+        ) : null,
     },
     {
       id: 'src_zone',
@@ -269,7 +288,8 @@ const FLOW_COLUMNS: Column<FlowRow>[] = (
       width: 130,
       defaultHidden: true,
       value: (r) => formatDateTime(tsToMs(r.c.firstSeen)),
-      cell: (r) => <Time ms={tsToMs(r.c.firstSeen)} />,
+      sortValue: (r) => tsToMs(r.c.firstSeen) ?? 0,
+      cell: (r) => <FirstSeenCell ms={tsToMs(r.c.firstSeen)} fresh={r.fresh} />,
     },
     {
       id: 'sources',
@@ -314,7 +334,7 @@ const FLOW_COLUMNS: Column<FlowRow>[] = (
 const FLOW_PRESETS: readonly ColumnPreset[] = [
   {
     label: 'Essentials',
-    columns: ['src', 'src_zone', 'dst', 'dst_zone', 'class', 'proto', 'port', 'bytes', 'last_seen'],
+    columns: ['src', 'status', 'src_zone', 'dst', 'dst_zone', 'class', 'proto', 'port', 'bytes', 'last_seen'],
   },
   {
     label: 'Traffic',
@@ -346,6 +366,10 @@ interface ExtRow {
   conversations: number;
   bytes: number;
   lastSeen: number;
+  /** Earliest first-seen of its conversations (endpoints carry no date of their own). */
+  firstSeen: number;
+  /** First seen after the "What's new" cut-off. */
+  fresh: boolean;
   protos: string;
   /** At least one conversation's volume is an estimate from sampled traffic. */
   sampled: boolean;
@@ -400,6 +424,8 @@ export function externalReasons(r: {
   return out;
 }
 export const reasonScore = (reasons: readonly Reason[]) => reasons.reduce((a, x) => a + REASON[x].weight, 0);
+/** Added to the "why look" score of an external endpoint first seen after the cut-off. */
+const NEW_WEIGHT = 32;
 
 function ZoneList({ zones, max = 2 }: { zones: readonly Zone[]; max?: number }) {
   if (!zones.length) return <span className="text-muted">—</span>;
@@ -430,9 +456,14 @@ const EXT_COLUMNS: Column<ExtRow>[] = [
     value: (r) => r.reasons.map((x) => REASON[x].label).join(', '),
     sortValue: (r) => r.risk,
     cell: (r) =>
-      r.reasons.length ? (
+      r.reasons.length || r.fresh ? (
         <span className="flex items-center gap-1">
-          {r.reasons.slice(0, 3).map((x) => (
+          {r.fresh && (
+            <Badge tone="accent" title="No conversation with this endpoint started before the cut-off">
+              New
+            </Badge>
+          )}
+          {r.reasons.slice(0, r.fresh ? 2 : 3).map((x) => (
             <Badge key={x} tone={REASON[x].tone} title={REASON[x].hint}>
               {REASON[x].label}
             </Badge>
@@ -530,12 +561,20 @@ const EXT_COLUMNS: Column<ExtRow>[] = [
     value: (r) => r.lastSeen,
     cell: (r) => <Time ms={r.lastSeen} />,
   },
+  {
+    id: 'first_seen',
+    header: 'First seen',
+    width: 130,
+    value: (r) => formatDateTime(r.firstSeen || undefined),
+    sortValue: (r) => r.firstSeen,
+    cell: (r) => <FirstSeenCell ms={r.firstSeen || undefined} fresh={r.fresh} />,
+  },
 ];
 
 const EXT_PRESETS: readonly ColumnPreset[] = [
   {
     label: 'Essentials',
-    columns: ['domain', 'risk', 'zones', 'org', 'country', 'devices', 'bytes', 'last_seen'],
+    columns: ['domain', 'risk', 'zones', 'org', 'country', 'devices', 'bytes', 'last_seen', 'first_seen'],
   },
   { label: 'Network', columns: ['domain', 'ip', 'class', 'org', 'asn', 'country', 'protos'] },
   { label: 'Activity', columns: ['domain', 'zones', 'devices', 'conversations', 'bytes', 'last_seen'] },
@@ -545,6 +584,8 @@ const EXT_COMPACT = ['domain', 'risk', 'zones', 'devices'];
 const FLOWS_DEFAULT_SORT: Sort = { id: 'bytes', desc: true };
 /** External: what deserves a look first (third party, inbound, from OT, unnamed), then volume. */
 const EXTERNAL_DEFAULT_SORT: Sort = { id: 'risk', desc: true };
+/** With "New since…": the newest first. */
+const NEW_SORT: Sort = { id: 'first_seen', desc: true };
 const EXTERNAL_LIMIT = 20_000;
 /** Conversations fetched for one matrix cell (filtered to the exact cell client-side). */
 const CELL_LIMIT = 5_000;
@@ -555,6 +596,7 @@ function toRows(
   devs: ReadonlyMap<string, DeviceSummary>,
   exts: ReadonlyMap<string, ExternalEndpoint>,
   zones: ReadonlyMap<string, Zone>,
+  from: Date | null,
 ): FlowRow[] {
   return convs.map((c) => {
     const src = devs.get(c.srcDeviceId);
@@ -567,6 +609,7 @@ function toRows(
       srcZone: src && zones.get(src.zoneId),
       dstZone: dst && zones.get(dst.zoneId),
       bytes: toNumber(c.bytesIn) + toNumber(c.bytesOut),
+      fresh: isNew(c.firstSeen, from),
     };
   });
 }
@@ -578,7 +621,9 @@ export function FlowsPage({ mode }: { mode: 'flows' | 'external' }) {
   const navigate = useNavigate();
   const global = useGlobalSearch();
   const q = params.get('q') ?? '';
-  const DEFAULT_SORT = mode === 'external' ? EXTERNAL_DEFAULT_SORT : FLOWS_DEFAULT_SORT;
+  const since = useSince();
+  const [onlyNew, setOnlyNew] = useNewOnly();
+  const DEFAULT_SORT = onlyNew ? NEW_SORT : mode === 'external' ? EXTERNAL_DEFAULT_SORT : FLOWS_DEFAULT_SORT;
   const sort = parseSort(params.get('sort'), DEFAULT_SORT);
   const sel = params.get('sel') ?? '';
   const zones = useZones(siteId);
@@ -606,15 +651,25 @@ export function FlowsPage({ mode }: { mode: 'flows' | 'external' }) {
   const orderBy =
     sort && FLOW_ORDER[sort.id] ? `${FLOW_ORDER[sort.id]}${sort.desc ? ' desc' : ''}` : 'bytes desc';
   const paged = useConversationsInfinite({
-    siteId: mode === 'flows' && view === 'table' && !drilled ? siteId : undefined,
+    siteId: mode === 'flows' && view === 'table' && !drilled && !onlyNew ? siteId : undefined,
     filter: q,
     window,
     orderBy,
   });
+  // Complete new conversations for the table (newest first, stopped at the cut-off).
+  const fresh = useNewConversations({
+    siteId,
+    filter: q,
+    from: since.from,
+    enabled: mode === 'flows' && view === 'table' && !drilled,
+  });
+  // "New since…" reaches back to the cut-off even when the time window is shorter.
+  const sinceMs = since.from?.getTime() ?? window.from;
+  const listWindow = onlyNew && sinceMs < window.from ? { ...window, from: sinceMs } : window;
   const all = useAllConversations({
     siteId,
     filter: appendTerm(q, 'external:true'),
-    window,
+    window: listWindow,
     orderBy: 'bytes desc',
     limit: EXTERNAL_LIMIT,
     enabled: mode === 'external',
@@ -622,12 +677,12 @@ export function FlowsPage({ mode }: { mode: 'flows' | 'external' }) {
   const cellSet = useAllConversations({
     siteId,
     filter: q,
-    window,
+    window: listWindow,
     orderBy,
     limit: CELL_LIMIT,
     enabled: drilled,
   });
-  const active = mode === 'flows' ? (drilled ? cellSet : paged) : all;
+  const active = mode === 'flows' ? (drilled ? cellSet : onlyNew ? fresh : paged) : all;
   const filterError =
     view === 'matrix'
       ? matrix.filterError
@@ -646,7 +701,16 @@ export function FlowsPage({ mode }: { mode: 'flows' | 'external' }) {
       const set = cellSet.data;
       if (set) {
         const zoneOf = (id: string) => set.devices.get(id)?.zoneId;
-        for (const c of set.conversations) if (cellMatches(c, zoneOf, cellSrc, cellDst)) convs.push(c);
+        for (const c of set.conversations)
+          if (cellMatches(c, zoneOf, cellSrc, cellDst) && (!onlyNew || isNew(c.firstSeen, since.from)))
+            convs.push(c);
+        for (const [k, d] of set.devices) devs.set(k, d);
+        for (const [k, e] of set.externals) exts.set(k, e);
+      }
+    } else if (onlyNew) {
+      const set = fresh.data;
+      if (set) {
+        convs.push(...set.conversations);
         for (const [k, d] of set.devices) devs.set(k, d);
         for (const [k, e] of set.externals) exts.set(k, e);
       }
@@ -657,10 +721,10 @@ export function FlowsPage({ mode }: { mode: 'flows' | 'external' }) {
         convs.push(...page.conversations);
       }
     }
-    return { devs, exts, convs, rows: toRows(convs, devs, exts, zoneById) };
-  }, [paged.data, cellSet.data, drilled, cellSrc, cellDst, zoneById]);
+    return { devs, exts, convs, rows: toRows(convs, devs, exts, zoneById, since.from) };
+  }, [paged.data, cellSet.data, fresh.data, onlyNew, since.from, drilled, cellSrc, cellDst, zoneById]);
 
-  const extRows = useMemo(() => {
+  const extAll = useMemo(() => {
     const data = all.data;
     if (!data) return [] as ExtRow[];
     const agg = new Map<
@@ -685,6 +749,8 @@ export function FlowsPage({ mode }: { mode: 'flows' | 'external' }) {
           conversations: 0,
           bytes: 0,
           lastSeen: 0,
+          firstSeen: 0,
+          fresh: false,
           protos: '',
           sampled: false,
           zones: [],
@@ -704,6 +770,8 @@ export function FlowsPage({ mode }: { mode: 'flows' | 'external' }) {
       r.conversations++;
       r.bytes += toNumber(c.bytesIn) + toNumber(c.bytesOut);
       r.lastSeen = Math.max(r.lastSeen, tsToMs(c.lastSeen) ?? 0);
+      const first = tsToMs(c.firstSeen) ?? 0;
+      if (first && (!r.firstSeen || first < r.firstSeen)) r.firstSeen = first;
       if (!r.peers.has(c.srcDeviceId)) {
         const zid = data.devices.get(c.srcDeviceId)?.zoneId;
         if (zid) r.zoneCount.set(zid, (r.zoneCount.get(zid) ?? 0) + 1);
@@ -724,21 +792,48 @@ export function FlowsPage({ mode }: { mode: 'flows' | 'external' }) {
         .map((x) => x.z);
       const fromOt = zones.some((z) => z.kind === ZoneKind.OT);
       const reasons = externalReasons({ ...r, fromOt });
+      const isFresh = isNew(r.firstSeen, since.from);
       return {
         ...r,
+        fresh: isFresh,
         devices: r.peers.size,
         protos: [...r.protoSet].sort().join(', '),
         zones,
         fromOt,
         reasons,
-        risk: reasonScore(reasons),
+        // A destination never seen before the cut-off deserves a look first.
+        risk: reasonScore(reasons) + (isFresh ? NEW_WEIGHT : 0),
         protoNames: [...r.names],
       };
     });
-  }, [all.data, zoneById]);
+  }, [all.data, zoneById, since.from]);
+  const extFresh = useMemo(() => extAll.filter((r) => r.fresh), [extAll]);
+  const extRows = onlyNew ? extFresh : extAll;
   const extColumns = useMemo(
     () => (extRows.some((r) => r.inbound) ? EXT_COLUMNS : EXT_COLUMNS.filter((c) => c.id !== 'inbound')),
     [extRows],
+  );
+  // The Status column only says "New": left out when nothing listed is new.
+  const flowColumns = useMemo(
+    () => (flow.rows.some((r) => r.fresh) ? FLOW_COLUMNS : FLOW_COLUMNS.filter((c) => c.id !== 'status')),
+    [flow.rows],
+  );
+  const newCount =
+    mode === 'external'
+      ? all.data
+        ? extFresh.length
+        : undefined
+      : drilled
+        ? undefined
+        : fresh.data?.conversations.length;
+  const newChip = (
+    <NewSinceChip
+      since={since}
+      on={onlyNew}
+      onToggle={setOnlyNew}
+      count={newCount}
+      capped={mode === 'flows' && !!fresh.data?.capped}
+    />
   );
 
   const panelData = useMemo<PanelData>(
@@ -833,7 +928,7 @@ export function FlowsPage({ mode }: { mode: 'flows' | 'external' }) {
   }, [mode, view, extRows, flow.rows]);
   const flowTotal = paged.data?.pages[0]?.total;
   const facetNote =
-    mode === 'flows' && !drilled && flowTotal !== undefined && flowTotal > flow.rows.length
+    mode === 'flows' && !drilled && !onlyNew && flowTotal !== undefined && flowTotal > flow.rows.length
       ? `Counts cover the ${flow.rows.length.toLocaleString()} conversations loaded so far`
       : undefined;
   const count = mode === 'flows' ? flow.rows.length : extRows.length;
@@ -886,6 +981,7 @@ export function FlowsPage({ mode }: { mode: 'flows' | 'external' }) {
             ? ['zone', 'proto', 'class', 'port', 'kind', 'external', 'country', 'tool']
             : ['zone', 'country', 'domain', 'class', 'proto', 'asn', 'port', 'kind']
         }
+        facetLead={newChip}
       />
       {mode === 'flows' && (
         <FlowsToolbar
@@ -937,6 +1033,13 @@ export function FlowsPage({ mode }: { mode: 'flows' | 'external' }) {
               Fix the filter above, or start from an example.
               <ExampleQueries onPick={(v) => patch({ q: v })} />
             </EmptyState>
+          ) : count === 0 && onlyNew ? (
+            <NothingNew
+              what={mode === 'flows' ? 'conversation' : 'external destination'}
+              label={since.label}
+              filtered={!!q || drilled}
+              onShowAll={() => setOnlyNew(false)}
+            />
           ) : count === 0 ? (
             <EmptyState
               title={
@@ -957,30 +1060,31 @@ export function FlowsPage({ mode }: { mode: 'flows' | 'external' }) {
               label="Flows"
               noun="conversation"
               rows={flow.rows}
-              columns={FLOW_COLUMNS}
+              columns={flowColumns}
               rowKey={(r) => r.c.id}
               sort={sort}
               onSortChange={onSort}
-              manualSort={!drilled}
+              manualSort={!drilled && !onlyNew}
               storageKey="flows"
               presets={FLOW_PRESETS}
               compactColumns={FLOW_COMPACT}
               compact={!!sel}
               exportName="flows"
-              total={drilled ? undefined : paged.data?.pages[0]?.total}
+              total={drilled || onlyNew ? undefined : paged.data?.pages[0]?.total}
               selectedKey={sel.startsWith('c:') ? sel.slice(2) : undefined}
               onRowClick={(r) => patch({ sel: `c:${r.c.id}`, tab: null })}
               onEndReached={() => {
-                if (!drilled && paged.hasNextPage && !paged.isFetchingNextPage) void paged.fetchNextPage();
+                if (!drilled && !onlyNew && paged.hasNextPage && !paged.isFetchingNextPage)
+                  void paged.fetchNextPage();
               }}
-              loadingMore={paged.isFetchingNextPage}
+              loadingMore={!onlyNew && paged.isFetchingNextPage}
               fetchAll={
-                drilled
+                drilled || onlyNew
                   ? undefined
                   : siteId
                     ? async () => {
                         const set = await fetchAll({ siteId, filter: q, window, orderBy }, EXPORT_LIMIT);
-                        return toRows(set.conversations, set.devices, set.externals, zoneById);
+                        return toRows(set.conversations, set.devices, set.externals, zoneById, since.from);
                       }
                     : undefined
               }
