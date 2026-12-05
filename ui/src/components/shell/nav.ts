@@ -8,6 +8,7 @@ import {
   CircleHelp,
   GitMerge,
   Globe,
+  House,
   KeyRound,
   Network,
   Radar,
@@ -42,6 +43,15 @@ export const NAV_GROUPS: ReadonlyArray<{ id: NavGroupId; label: string }> = [
 ];
 
 export const NAV_PAGES: readonly NavPage[] = [
+  {
+    to: '/',
+    label: 'Home',
+    icon: House,
+    question: 'What should I look at first? The key questions, answered live.',
+    key: 'o',
+    group: 'explore',
+    keywords: 'start overview questions dashboard ask exposure',
+  },
   {
     to: '/map',
     label: 'Map',

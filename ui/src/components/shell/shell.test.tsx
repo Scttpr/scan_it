@@ -20,6 +20,7 @@ const actions = globalActions({ theme: 'light', railCollapsed: false });
 describe('navigation model', () => {
   it('groups pages by intent and hides review from viewers', () => {
     expect(NAV_PAGES.filter((p) => p.group === 'explore').map((p) => p.label)).toEqual([
+      'Home',
       'Map',
       'Devices',
       'Flows',
@@ -45,6 +46,7 @@ describe('palette model', () => {
       'Devices',
       'Zones',
       'External endpoints',
+      'Questions',
       'Pages',
       'Actions',
     ]);

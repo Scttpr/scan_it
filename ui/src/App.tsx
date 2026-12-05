@@ -11,6 +11,7 @@ import { ErrorState, LoadingState, TooltipProvider } from '@/components/ui';
 import { LoginPage } from '@/pages/LoginPage';
 
 // Pages are split into their own chunks; the login screen stays in the entry chunk.
+const HomePage = lazy(() => import('@/pages/HomePage').then((m) => ({ default: m.HomePage })));
 const MapPage = lazy(() => import('@/pages/MapPage').then((m) => ({ default: m.MapPage })));
 const DevicesPage = lazy(() => import('@/pages/DevicesPage').then((m) => ({ default: m.DevicesPage })));
 const DevicePage = lazy(() => import('@/pages/DevicePage').then((m) => ({ default: m.DevicePage })));
@@ -27,17 +28,17 @@ function NotFound() {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2">
       <p className="text-lg font-semibold">Page not found</p>
-      <a href="/map" className="text-accent underline">
-        Go to the map
+      <a href="/" className="text-accent underline">
+        Go to the home page
       </a>
     </div>
   );
 }
 
 /** Keeps the global parameters (site, time window) when redirecting. */
-function ToMap() {
+function ToHome() {
   const { search } = useLocation();
-  return <Navigate to={{ pathname: '/map', search }} replace />;
+  return <Navigate to={{ pathname: '/', search }} replace />;
 }
 
 function Root() {
@@ -64,8 +65,9 @@ function Root() {
             {
               element: <AppShell user={user} />,
               children: [
-                { path: '/', element: <ToMap /> },
-                { path: '/login', element: <ToMap /> },
+                { path: '/', element: <HomePage user={user} /> },
+                { path: '/home', element: <ToHome /> },
+                { path: '/login', element: <ToHome /> },
                 { path: '/map', element: <MapPage /> },
                 { path: '/devices', element: <DevicesPage /> },
                 { path: '/devices/:id', element: <DevicePage /> },
