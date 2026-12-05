@@ -55,8 +55,12 @@ import { FAMILY_SHAPE, kindFamily, kindGlyph, readPalette, zoneTone } from './pa
 import type { PathResult } from './path';
 import type { Routing, Side, Trunk } from './routing';
 import { distanceToPolyline, routeEdges } from './routing';
+import { framingBox } from './frame';
 import { getLinkHover, subscribeLinkHover } from './linkHover';
 import { nodeColor, nodeLabel, plural } from './nodeStyle';
+import type { NewHighlight } from './newness';
+import type { WriteTarget } from './writes';
+import { writeTargets, writeTargetText } from './writes';
 
 export interface GraphCanvasHandle {
   fit(): void;
@@ -65,6 +69,12 @@ export interface GraphCanvasHandle {
   centerOn(id: string): void;
   /** Frames these zones (after an expansion), so their devices are drawn at a readable size. */
   zoomToZones(zoneIds: readonly string[]): void;
+  /**
+   * Frames these nodes (a traced path, an isolated neighbourhood) with some padding, in the
+   * canvas as it is now (it already leaves room for the side panel). Never zooms out past
+   * the full view, nor in so far that the nodes lose their context.
+   */
+  frameNodes(ids: readonly string[]): void;
 }
 
 export interface GraphCanvasProps {
@@ -102,6 +112,11 @@ export interface GraphCanvasProps {
    * Edges with observed OT writes always stand out.
    */
   hero?: EdgeClass;
+  /**
+   * "New" lens: these nodes and edges at full strength, the rest muted (until something is
+   * hovered, selected or traced); new devices get a "NEW" tag and zones a "3 new" badge.
+   */
+  highlight?: NewHighlight;
 }
 
 interface NodeState {
@@ -382,8 +397,10 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   /** Boxes are moving: trunks are routed for the final layout, so they wait. */
   const animatingRef = useRef(false);
   const hoverTrunkRef = useRef<string | null>(null);
-  /** Edges with observed OT writes: their stubs and badges always show. */
+  /** Edges with observed OT writes: their stubs and outlines always show. */
   const writeEdgesRef = useRef<ReadonlySet<string>>(new Set());
+  /** Written-to node -> its writers: one "W" marker per node rather than one per edge. */
+  const writeTargetsRef = useRef<ReadonlyMap<string, WriteTarget>>(new Map());
   /** Peer lit from outside the map (a row hovered in the device panel). */
   const linkPeerRef = useRef<string | null>(null);
   const [announce, setAnnounce] = useState('');
@@ -435,6 +452,10 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     } else if (selNode) {
       nodes = [selNode, ...g.neighbors(selNode)];
       edges = g.edges(selNode);
+    } else if (propsRef.current.highlight?.nodes.size) {
+      const h = propsRef.current.highlight;
+      nodes = [...h.nodes].filter((n) => g.hasNode(n));
+      edges = [...h.edges].filter((e) => g.hasEdge(e));
     }
     if (nodes.length) r.setNodesState(nodes, { lit: true });
     if (edges.length) r.setEdgesState(edges, { lit: true });
@@ -526,12 +547,19 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
   const drawRegions = (r: Renderer, canvas: HTMLCanvasElement) => {
     const ctx = prepare(canvas);
-    if (!ctx || !propsRef.current.showRegions) return;
+    if (!ctx) return;
+    if (!propsRef.current.showRegions) {
+      drawWriteCasings(r, ctx);
+      return;
+    }
     const p = paletteRef.current;
-    // Two passes: box frames, then the trunks and their stubs, then the headers on top (a
-    // stub entering through the top of a box must not run over its title).
+    // Two passes: box frames, then the write outlines, the trunks and their stubs, then the
+    // headers on top (a stub entering through the top of a box must not run over its title).
     for (const pass of [0, 1] as const) {
-      if (pass === 1) drawTrunks(r, ctx);
+      if (pass === 1) {
+        drawWriteCasings(r, ctx);
+        drawTrunks(r, ctx);
+      }
       for (const reg of shownRegions.current) {
         const a = r.graphToViewport({ x: reg.x, y: -reg.y });
         const b = r.graphToViewport({ x: reg.x + reg.w, y: -(reg.y + reg.h) });
@@ -670,6 +698,50 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     }
   };
 
+  // ---- write flows: outlined ("cased") edges ----------------------------------------------
+  /**
+   * Edges with observed OT writes get an outline drawn under the WebGL stage: a stroke in the
+   * text colour with a page-colour core, so the edge itself runs inside a rail. A stroke
+   * style, not a colour, so it reads in both themes and next to any edge class.
+   */
+  const drawWriteCasings = (r: Renderer, ctx: CanvasRenderingContext2D) => {
+    const writes = writeEdgesRef.current;
+    if (!writes.size || animatingRef.current) return;
+    const { model } = propsRef.current;
+    const p = paletteRef.current;
+    const g = r.getGraph();
+    const routed = routingRef.current?.byEdge;
+    const lit = litRef.current.edges.length ? new Set(litRef.current.edges) : null;
+    const k = zoomK(r);
+    const { width: W, height: H } = r.getDimensions();
+    ctx.lineCap = 'round';
+    for (const id of writes) {
+      if (!g.hasEdge(id) || routed?.has(id) || (lit && !lit.has(id))) continue;
+      const e = model.edgeById.get(id);
+      const a = r.getNodeDisplayData(g.source(id));
+      const b = r.getNodeDisplayData(g.target(id));
+      if (!e || !a || !b) continue;
+      const va = r.framedGraphToViewport(a);
+      const vb = r.framedGraphToViewport(b);
+      if (Math.max(va.x, vb.x) < -20 || Math.min(va.x, vb.x) > W + 20) continue;
+      if (Math.max(va.y, vb.y) < -20 || Math.min(va.y, vb.y) > H + 20) continue;
+      const c = Number(g.getEdgeAttribute(id, 'curvature') ?? 0);
+      const cx = (va.x + vb.x) / 2 + (vb.y - va.y) * c;
+      const cy = (va.y + vb.y) / 2 - (vb.x - va.x) * c;
+      const w = Math.max(1.4, edgeWidth(e) * 1.25 * k * (lit ? 1.5 : 1));
+      ctx.beginPath();
+      ctx.moveTo(va.x, va.y);
+      ctx.quadraticCurveTo(cx, cy, vb.x, vb.y);
+      ctx.lineWidth = w + 5;
+      ctx.strokeStyle = withAlpha(p.fg, lit ? 0.75 : 0.5);
+      ctx.stroke();
+      ctx.lineWidth = w + 2;
+      ctx.strokeStyle = p.bg;
+      ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+  };
+
   // ---- trunks: bundled, routed edges between boxes ----------------------------------------
   /** Edge widths grow gently with zoom, like Sigma's edges (see updateEdgeScale). */
   const zoomK = (r: Renderer) => Math.min(2.2, Math.max(0.75, r.getCamera().ratio ** -0.3));
@@ -774,6 +846,16 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
           ctx.beginPath();
           ctx.moveTo(port.x, port.y);
           ctx.lineTo(v.x, v.y);
+          if (nodeLit && n.edges.some((e) => writeEdgesRef.current.has(e))) {
+            // A stub carrying writes keeps the write outline (see drawWriteCasings).
+            ctx.setLineDash([]);
+            ctx.lineWidth = sw + 5;
+            ctx.strokeStyle = withAlpha(p.fg, 0.5);
+            ctx.stroke();
+            ctx.lineWidth = sw + 2;
+            ctx.strokeStyle = p.bg;
+            ctx.stroke();
+          }
           ctx.setLineDash(fan && t.cls === 'third_party' ? [4, 3] : dash);
           ctx.lineWidth = sw;
           ctx.strokeStyle = withAlpha(
@@ -802,6 +884,12 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       const pts = trunkPoints(r, t);
       roundedPath(ctx, pts, 9);
       ctx.setLineDash([]);
+      if (t.writes) {
+        // Writes to OT devices: the trunk runs inside an outline (see drawWriteCasings).
+        ctx.lineWidth = width + 6;
+        ctx.strokeStyle = withAlpha(p.fg, Math.min(0.6, alpha));
+        ctx.stroke();
+      }
       // A halo in the page colour separates trunks where they cross.
       ctx.lineWidth = width + 3;
       ctx.strokeStyle = withAlpha(p.bg, Math.min(0.9, alpha));
@@ -818,7 +906,10 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     ctx.lineCap = 'butt';
   };
 
-  /** Count and "W" badges on trunks (above the nodes); returns their rectangles for labels. */
+  /**
+   * Count badges on trunks (above the nodes); returns their rectangles for labels. Writes
+   * show as the trunk's outline and a "W" on the written-to nodes, not on the badge.
+   */
   const drawTrunkBadges = (r: Renderer, ctx: CanvasRenderingContext2D): Obstacle[] => {
     const routing = routingRef.current;
     const out: Obstacle[] = [];
@@ -837,10 +928,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       const showCount = t.count > 1 && (st.hero || state === 'lit' || t.cls !== 'internet');
       const text = showCount ? compactCount(t.count) : '';
       ctx.font = `700 10px ${LABEL_FONT}`;
-      const tw = text ? ctx.measureText(text).width + 10 : 0;
-      const ww = t.writes ? 17 : 0;
-      const w = tw + ww + (tw && ww ? 3 : 0);
-      if (!w) continue;
+      if (!text) continue;
+      const w = ctx.measureText(text).width + 10;
       const x0 = c.x - w / 2;
       const rect: [number, number, number, number] = [x0 - 2, c.y - 10, x0 + w + 2, c.y + 10];
       if (
@@ -850,31 +939,67 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       )
         continue;
       out.push({ rect });
-      if (tw) {
-        ctx.beginPath();
-        ctx.roundRect(x0, c.y - 8, tw, 16, 8);
-        ctx.fillStyle = st.hero || state === 'lit' ? st.color : p.surface;
-        ctx.fill();
-        ctx.lineWidth = 1.2;
-        ctx.strokeStyle = withAlpha(st.color, 0.9);
-        ctx.stroke();
-        ctx.fillStyle = st.hero || state === 'lit' ? p.bg : mix(p.fg, p.muted, 0.4);
-        ctx.fillText(text, x0 + tw / 2, c.y + 0.5);
-      }
-      if (ww) {
-        const wx = x0 + w - 8.5;
-        ctx.beginPath();
-        ctx.arc(wx, c.y, 8, 0, Math.PI * 2);
-        ctx.fillStyle = p.fg;
-        ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = p.edge[t.cls];
-        ctx.stroke();
-        ctx.font = `800 10px ${LABEL_FONT}`;
-        ctx.fillStyle = p.bg;
-        ctx.fillText('W', wx, c.y + 0.5);
-      }
+      ctx.beginPath();
+      ctx.roundRect(x0, c.y - 8, w, 16, 8);
+      ctx.fillStyle = st.hero || state === 'lit' ? st.color : p.surface;
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = withAlpha(st.color, 0.9);
+      ctx.stroke();
+      ctx.fillStyle = st.hero || state === 'lit' ? p.bg : mix(p.fg, p.muted, 0.4);
+      ctx.fillText(text, x0 + w / 2, c.y + 0.5);
     }
+    return out;
+  };
+
+  /**
+   * "New" lens: a "NEW" tag at the top left of each new device drawn on its own, and a
+   * "3 new" badge on the top border of each zone holding new devices (collapsed or not).
+   * Returns their rectangles for label placement.
+   */
+  const drawNewTags = (r: Renderer, ctx: CanvasRenderingContext2D): Obstacle[] => {
+    const h = propsRef.current.highlight;
+    const out: Obstacle[] = [];
+    if (!h || animatingRef.current) return out;
+    const p = paletteRef.current;
+    const g = r.getGraph();
+    const { width: W, height: H } = r.getDimensions();
+    const pill = (text: string, x: number, y: number, size: number, anchor: 'left' | 'right' | 'center') => {
+      ctx.font = `800 ${size}px ${LABEL_FONT}`;
+      const w = ctx.measureText(text).width + size;
+      const hh = size + 6;
+      const x0 = anchor === 'left' ? x : anchor === 'right' ? x - w : x - w / 2;
+      ctx.beginPath();
+      ctx.roundRect(x0, y - hh / 2, w, hh, hh / 2);
+      ctx.fillStyle = p.accent;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = p.bg;
+      ctx.stroke();
+      ctx.fillStyle = p.bg;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, x0 + w / 2, y + 0.5);
+      out.push({ rect: [x0 - 1, y - hh / 2 - 1, x0 + w + 1, y + hh / 2 + 1] });
+    };
+    for (const id of h.marked) {
+      if (!g.hasNode(id)) continue;
+      const d = r.getNodeDisplayData(id);
+      if (!d) continue;
+      const v = r.framedGraphToViewport(d);
+      const rad = r.scaleSize(d.size);
+      if (v.x < -40 || v.y < -20 || v.x > W + 20 || v.y > H + 20) continue;
+      pill('NEW', v.x - rad * 0.7 - 2, v.y - rad * 0.7 - 4, 8, 'right');
+    }
+    if (propsRef.current.showRegions)
+      for (const reg of shownRegions.current) {
+        const n = reg.zone ? h.zoneCounts.get(reg.zone.id) : undefined;
+        if (!n) continue;
+        const a = r.graphToViewport({ x: reg.x, y: -reg.y });
+        const b = r.graphToViewport({ x: reg.x + reg.w, y: -reg.y });
+        if (b.x - a.x < 60 || b.x < 0 || a.x > W || a.y < -10 || a.y > H) continue;
+        pill(`${compactCount(n)} new`, b.x - 14, a.y, 10, 'right');
+      }
     return out;
   };
 
@@ -1065,40 +1190,33 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       }
     }
 
-    // Edges on which writes to OT devices were observed: a "W" badge at the curve's apex
-    // (shape and letter, not colour alone; explained in the legend and the tooltip).
-    // Routed trunks carry their own badge (drawTrunkBadges). In a real OT cell most HMI and
-    // SCADA links write, so badges that would overlap one already drawn are skipped: the
-    // edge itself stays emphasised and its tooltip still says it writes.
-    const routedEdges = routingRef.current?.byEdge;
-    const badges: Array<[number, number]> = [];
-    for (const e of model.edges) {
-      if (!g.hasEdge(e.id) || routedEdges?.has(e.id) || !edgeFlags(e).writes) continue;
-      const a = r.getNodeDisplayData(e.source);
-      const b = r.getNodeDisplayData(e.target);
-      if (!a || !b) continue;
-      const va = r.framedGraphToViewport(a);
-      const vb = r.framedGraphToViewport(b);
-      const k = Number(g.getEdgeAttribute(e.id, 'curvature') ?? 0);
-      const mx = (va.x + vb.x) / 2 + (vb.y - va.y) * k * 0.5;
-      const my = (va.y + vb.y) / 2 - (vb.x - va.x) * k * 0.5;
+    // Writes to OT devices: one "W" marker per written-to node, at its top right (shape and
+    // letter, not colour alone; the node's tooltip names the writers, the legend explains it).
+    // Per edge, a real OT cell where every HMI writes to every PLC would be all badges.
+    for (const [id] of writeTargetsRef.current) {
+      if (!g.hasNode(id) || (lit !== null && !lit.has(id))) continue;
+      const d = r.getNodeDisplayData(id);
+      if (!d) continue;
+      const v = r.framedGraphToViewport(d);
+      const rad = r.scaleSize(d.size);
+      const mr = Math.max(6.5, Math.min(8.5, rad * 0.55));
+      const mx = v.x + rad * 0.72 + mr * 0.45;
+      const my = v.y - rad * 0.72 - mr * 0.45;
       if (mx < -10 || my < -10 || mx > W + 10 || my > H + 10) continue;
-      if (lit !== null && !litRef.current.edges.includes(e.id)) continue;
-      if (badges.some(([x, y]) => Math.abs(x - mx) < 20 && Math.abs(y - my) < 20)) continue;
-      badges.push([mx, my]);
-      obstacles.push({ rect: [mx - 9, my - 9, mx + 9, my + 9] });
+      obstacles.push({ rect: [mx - mr - 1, my - mr - 1, mx + mr + 1, my + mr + 1] });
       ctx.beginPath();
-      ctx.arc(mx, my, 8, 0, Math.PI * 2);
+      ctx.arc(mx, my, mr, 0, Math.PI * 2);
       ctx.fillStyle = p.fg;
       ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = p.edge[e.cls];
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = p.bg;
       ctx.stroke();
-      ctx.font = `800 10px ${LABEL_FONT}`;
+      ctx.font = `800 ${Math.round(mr * 1.25)}px ${LABEL_FONT}`;
       ctx.fillStyle = p.bg;
       ctx.fillText('W', mx, my + 0.5);
     }
     obstacles.push(...drawTrunkBadges(r, ctx));
+    obstacles.push(...drawNewTags(r, ctx));
     // Zone headers keep their text clear of node labels.
     if (propsRef.current.showRegions)
       for (const reg of shownRegions.current) {
@@ -1284,8 +1402,27 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         (id ? 45 : 90) * (renderer.getGraph().size > 4000 ? 3 : 1),
       );
     };
-    renderer.on('enterNode', ({ node }) => setHover(node));
-    renderer.on('leaveNode', () => setHover(null));
+    renderer.on('enterNode', ({ node, event }) => {
+      setHover(node);
+      const w = writeTargetsRef.current.get(node);
+      const m = propsRef.current.model;
+      const n = m.nodeById.get(node);
+      if (w && n) {
+        const name = (id: string) => {
+          const x = m.nodeById.get(id);
+          return x ? nodeLabel(x) : id;
+        };
+        showTip(
+          [nodeLabel(n), writeTargetText(w, name), 'Values or state changed, not only read'],
+          event.x,
+          event.y,
+        );
+      }
+    });
+    renderer.on('leaveNode', () => {
+      setHover(null);
+      hideTip();
+    });
     renderer.on('enterEdge', ({ edge, event }) => {
       const e = propsRef.current.model.edgeById.get(edge);
       if (e) showTip(edgeSummary(e, propsRef.current.model), event.x, event.y);
@@ -1377,8 +1514,11 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
               : [
                   reg.title,
                   [plural(reg.count, 'device'), reg.subtitle].filter(Boolean).join(' · '),
+                  reg.zone && propsRef.current.highlight?.zoneCounts.get(reg.zone.id)
+                    ? `${plural(propsRef.current.highlight.zoneCounts.get(reg.zone.id)!, 'new device')}`
+                    : '',
                   reg.collapsed ? 'Click to show the devices' : 'Click to collapse',
-                ],
+                ].filter(Boolean),
             e.x,
             e.y,
           );
@@ -1501,7 +1641,10 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     hoverTrunkRef.current = null;
     routingRef.current =
       showRegions && layout.regions.length ? routeEdges(layout, positions, model.nodes, model.edges) : null;
-    writeEdgesRef.current = new Set(model.edges.filter((e) => edgeFlags(e).writes).map((e) => e.id));
+    writeEdgesRef.current = new Set(
+      model.edges.filter((e) => e.cls !== 'physical' && edgeFlags(e).writes).map((e) => e.id),
+    );
+    writeTargetsRef.current = writeTargets(model);
     const g = buildGraph(model, start, paletteRef.current, hero, routingRef.current?.byEdge, positions);
     // Frame the regions and the trunks between them, not just the nodes, so zone boxes and
     // routes through the outer channels are never clipped.
@@ -1594,7 +1737,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
   useEffect(() => {
     applySpotlight();
-  }, [props.path, props.selectedEdge]);
+  }, [props.path, props.selectedEdge, props.highlight]);
 
   // Redraw zone headers while a zone loads, so the spinner turns (once when motion is reduced).
   useEffect(() => {
@@ -1607,6 +1750,22 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   }, [props.loadingZones]);
 
   const duration = () => (prefersReducedMotion() ? 0 : 220);
+
+  /** Animates the camera onto a box in layout coordinates, padded by `pad`. */
+  const frameBox = (box: { x0: number; y0: number; x1: number; y1: number }, pad: number) => {
+    const r = rendererRef.current;
+    if (!r) return;
+    // Bounding box in viewport pixels under the current camera; the camera transform is
+    // linear, so the target ratio and centre follow from it directly.
+    const a = r.graphToViewport({ x: box.x0, y: -box.y0 });
+    const b = r.graphToViewport({ x: box.x1, y: -box.y1 });
+    const { width, height } = r.getDimensions();
+    if (!width || !height) return;
+    const cam = r.getCamera();
+    const k = Math.max(Math.abs(b.x - a.x) / width, Math.abs(b.y - a.y) / height) * pad;
+    const c = r.viewportToFramedGraph({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    void cam.animate({ x: c.x, y: c.y, ratio: Math.min(1, cam.ratio * k) }, { duration: duration() });
+  };
 
   useImperativeHandle(ref, () => ({
     fit: () =>
@@ -1623,22 +1782,24 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       void cam.animate({ x: d.x, y: d.y, ratio: Math.min(cam.ratio, 0.45) }, { duration: duration() });
     },
     zoomToZones: (zoneIds: readonly string[]) => {
-      const r = rendererRef.current;
       const regs = propsRef.current.layout.regions.filter((g) => g.zone && zoneIds.includes(g.zone.id));
-      if (!r || !regs.length) return;
-      // Bounding box of the zones in viewport pixels under the current camera; the camera
-      // transform is linear, so the target ratio and centre follow from it directly.
-      const x0 = Math.min(...regs.map((g) => g.x));
-      const y0 = Math.min(...regs.map((g) => g.y));
-      const x1 = Math.max(...regs.map((g) => g.x + g.w));
-      const y1 = Math.max(...regs.map((g) => g.y + g.h));
-      const a = r.graphToViewport({ x: x0, y: -y0 });
-      const b = r.graphToViewport({ x: x1, y: -y1 });
-      const { width, height } = r.getDimensions();
-      const cam = r.getCamera();
-      const k = Math.max(Math.abs(b.x - a.x) / width, Math.abs(b.y - a.y) / height) * 1.08;
-      const c = r.viewportToFramedGraph({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-      void cam.animate({ x: c.x, y: c.y, ratio: Math.min(1, cam.ratio * k) }, { duration: duration() });
+      if (!regs.length) return;
+      frameBox(
+        {
+          x0: Math.min(...regs.map((g) => g.x)),
+          y0: Math.min(...regs.map((g) => g.y)),
+          x1: Math.max(...regs.map((g) => g.x + g.w)),
+          y1: Math.max(...regs.map((g) => g.y + g.h)),
+        },
+        1.08,
+      );
+    },
+    frameNodes: (ids: readonly string[]) => {
+      const pos = propsRef.current.positions;
+      const pts = ids.map((id) => pos.get(id)).filter((q): q is Point => !!q);
+      if (!pts.length) return;
+      const box = framingBox(pts);
+      frameBox(box, 1.18);
     },
   }));
 

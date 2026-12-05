@@ -9,11 +9,11 @@
 import type { LayerKey } from '@/api/queries';
 import { ZoneKind } from '@/gen/scanit/v1/model_pb';
 
-import { tally } from './aggregate';
 import type { GraphModel } from './model';
 import type { EdgeClass } from './palette';
+import { subModel } from './subset';
 
-export type LensKey = 'overview' | 'cabling' | 'talk' | 'internet' | 'vendors' | 'ot';
+export type LensKey = 'overview' | 'cabling' | 'talk' | 'internet' | 'vendors' | 'ot' | 'new';
 
 export interface Lens {
   key: LensKey;
@@ -33,6 +33,11 @@ export interface Lens {
    * Edges with observed OT writes always stand out.
    */
   hero: EdgeClass;
+  /**
+   * Highlights what was first seen after the `since` cut-off (lib/since.ts) and mutes the
+   * rest; zones get a "3 new" badge (graph/newness.ts).
+   */
+  highlightNew?: boolean;
 }
 
 export const LENSES: readonly Lens[] = [
@@ -86,6 +91,14 @@ export const LENSES: readonly Lens[] = [
     zoneKinds: [ZoneKind.OT],
     hero: 'internal',
   },
+  {
+    key: 'new',
+    label: 'New',
+    question: 'What appeared since your last visit: new devices and new conversations',
+    layers: ['p', 'i', 'e'],
+    hero: 'internal',
+    highlightNew: true,
+  },
 ];
 
 export function parseLens(raw: string | null | undefined): Lens {
@@ -110,21 +123,5 @@ export function applyLens(model: GraphModel, lens: Lens): GraphModel {
     if (core.size) edges = edges.filter((e) => core.has(e.source) || core.has(e.target));
   }
   if (edges.length === model.edges.length) return model;
-  const used = new Set<string>();
-  for (const e of edges) {
-    used.add(e.source);
-    used.add(e.target);
-  }
-  if (model.focus) used.add(model.focus.start);
-  for (const id of core) used.add(id);
-  const nodes = model.nodes.filter((n) => used.has(n.id)).map((n) => ({ ...n }));
-  const zoneIds = new Set(nodes.map((n) => n.zoneId).filter(Boolean));
-  return {
-    ...model,
-    zones: model.zones.filter((z) => zoneIds.has(z.id)),
-    nodes,
-    edges,
-    nodeById: tally(nodes, edges),
-    edgeById: new Map(edges.map((e) => [e.id, e])),
-  };
+  return subModel(model, edges, core);
 }
