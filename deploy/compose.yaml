@@ -1,0 +1,126 @@
+# scanit server with PostgreSQL 18. Works with "podman compose" and
+# "docker compose".
+#
+# For a trial, scripts/quickstart.sh does all of this in one command.
+#
+#   1. Create the secret files: see deploy/secrets/README.md
+#   2. From the repository root:
+#        podman compose -f deploy/compose.yaml up -d --build
+#   3. Create the first administrator: see docs/deployment.md
+#
+# Host ports can be changed with SCANIT_COLLECTOR_PORT and SCANIT_USER_PORT;
+# SCANIT_COLLECTOR_ADDR limits the collector port to one host address.
+
+name: scanit
+
+services:
+  db:
+    image: docker.io/library/postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    # UID and GID of the postgres user in the official image. Running as that
+    # user from the start means no capability is needed to switch to it.
+    user: "999:999"
+    environment:
+      POSTGRES_USER: scanit
+      POSTGRES_DB: scanit
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=scram-sha-256
+    secrets:
+      - db_password
+    volumes:
+      - db-data:/var/lib/postgresql
+    networks:
+      - db
+    # No "ports": the database is reachable from the server container only.
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username=scanit", "--dbname=scanit"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    restart: unless-stopped
+
+  server:
+    image: localhost/scanit-server:dev
+    build:
+      context: ..
+      dockerfile: deploy/container/Containerfile.server
+      args:
+        VERSION: ${VERSION:-dev}
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["serve"]
+    environment:
+      SCANIT_DATABASE_URL_FILE: /run/secrets/database_url
+      SCANIT_DATA_DIR: /var/lib/scanit
+      # Applies migrations at start. The database role owns its schema here.
+      SCANIT_MIGRATE: "true"
+      SCANIT_COLLECTOR_LISTEN: ":8443"
+      # Names and addresses collectors and browsers use to reach the server;
+      # they go into the certificate issued by the internal CA.
+      SCANIT_TLS_HOSTS: ${SCANIT_TLS_HOSTS:-localhost,127.0.0.1,::1}
+      # Inside a container the user API cannot listen on loopback, and the
+      # server refuses plain HTTP elsewhere. It therefore serves HTTPS with
+      # a certificate from its internal CA. Put your reverse proxy in front,
+      # or mount a real certificate and set SCANIT_USER_TLS_CERT and
+      # SCANIT_USER_TLS_KEY instead.
+      SCANIT_USER_LISTEN: ":8080"
+      SCANIT_USER_TLS_INTERNAL: "true"
+      SCANIT_LOG_FORMAT: json
+    secrets:
+      - database_url
+    volumes:
+      # Internal CA key and certificate. Back this volume up; protect it.
+      - server-state:/var/lib/scanit
+    networks:
+      - db
+      - front
+    ports:
+      # Collector API (mTLS). Collectors dial this from their zones. Set
+      # SCANIT_COLLECTOR_ADDR to the one host address collectors use.
+      - "${SCANIT_COLLECTOR_ADDR:-0.0.0.0}:${SCANIT_COLLECTOR_PORT:-8443}:8443"
+      # User API (HTTPS). Published on loopback only.
+      - "127.0.0.1:${SCANIT_USER_PORT:-8080}:8080"
+    user: "65532:65532"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # The image has no shell: the server checks itself. "healthcheck" reads
+    # the same SCANIT_* variables as "serve", connects to the collector
+    # listener and asks the user listener's /healthz, which pings the
+    # database.
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/scanit-server", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
+networks:
+  # No route to the outside: only the database and the server are on it.
+  db:
+    internal: true
+  front: {}
+
+volumes:
+  db-data: {}
+  server-state: {}
+
+secrets:
+  db_password:
+    file: ./secrets/db_password
+  database_url:
+    file: ./secrets/database_url

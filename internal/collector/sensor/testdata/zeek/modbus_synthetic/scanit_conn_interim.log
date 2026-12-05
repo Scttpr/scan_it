@@ -1,0 +1,2 @@
+{"ts":1793606400.464,"uid":"CMSw0820LTRG9DZtw8","id.orig_h":"192.0.2.20","id.orig_p":49152,"id.resp_h":"192.0.2.10","id.resp_p":502,"proto":"tcp","service":"MODBUS","orig_ip_bytes":435,"resp_ip_bytes":310,"orig_pkts":10,"resp_pkts":5}
+{"ts":1793606400.464,"uid":"CzPptNTUOYxX8bkg","id.orig_h":"192.0.2.30","id.orig_p":50000,"id.resp_h":"192.0.2.10","id.resp_p":502,"proto":"tcp","service":"MODBUS","orig_ip_bytes":252,"resp_ip_bytes":131,"orig_pkts":6,"resp_pkts":3}

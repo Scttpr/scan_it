@@ -1,0 +1,244 @@
+@import 'tailwindcss';
+
+/*
+ * Design tokens. Everything visual derives from these custom properties; the WebGL map
+ * reads the same variables (see graph/palette.ts) so legend, graph and tables agree.
+ * Text/background pairs are chosen for WCAG AA contrast in both themes.
+ */
+:root {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --surface-2: #f0f2f5;
+  --surface-3: #e6e9ee;
+  --border: #e1e4ea;
+  --border-strong: #c6ccd6;
+  --fg: #131923;
+  --muted: #566070;
+  --accent: #0b6b62;
+  --accent-fg: #ffffff;
+  --accent-soft: #d9f0ec;
+  --danger: #b4231a;
+  --danger-soft: #fbe6e3;
+  --warn: #8a4e00;
+  --warn-soft: #fcefd6;
+  --ok: #17703b;
+  --ok-soft: #dcf3e4;
+  --focus: #1d5fd1;
+
+  --zone-it: #2c5ccb;
+  --zone-ot: #a8530a;
+  --zone-dmz: #6f42c9;
+  --zone-guest: #0b7a82;
+  --zone-unknown: #5b6472;
+  --edge-physical: #7b8494;
+  --edge-internal: #3a72d4;
+  --edge-internet: #b06a00;
+  --edge-third-party: #c81e66;
+  --external: #5b6472;
+  --graph-dim: #d3d7de;
+  /* Chart series (validated for CVD separation and contrast on --surface) */
+  --chart-out: #2c6fd6;
+  --chart-in: #c2620a;
+  --shadow: 0 8px 28px rgb(16 24 40 / 0.14), 0 1px 3px rgb(16 24 40 / 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --bg: #0d1015;
+    --surface: #141920;
+    --surface-2: #1a2029;
+    --surface-3: #232b36;
+    --border: #252d38;
+    --border-strong: #3a4554;
+    --fg: #e7eaef;
+    --muted: #9ea8b6;
+    --accent: #45cdbb;
+    --accent-fg: #04211e;
+    --accent-soft: #12332f;
+    --danger: #ff8479;
+    --danger-soft: #3a1815;
+    --warn: #f3b352;
+    --warn-soft: #33260f;
+    --ok: #5fd08c;
+    --ok-soft: #12301f;
+    --focus: #7fb0ff;
+
+    --zone-it: #7ea6ff;
+    --zone-ot: #f0a04b;
+    --zone-dmz: #b89cff;
+    --zone-guest: #4fd1d9;
+    --zone-unknown: #9ea8b6;
+    --edge-physical: #7f8a9b;
+    --edge-internal: #6c9eff;
+    --edge-internet: #f0b03a;
+    --edge-third-party: #ff6aa9;
+    --external: #9ea8b6;
+    --graph-dim: #2a323d;
+    --chart-out: #4f86ee;
+    --chart-in: #cf7f2a;
+    --shadow: 0 10px 32px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0d1015;
+  --surface: #141920;
+  --surface-2: #1a2029;
+  --surface-3: #232b36;
+  --border: #252d38;
+  --border-strong: #3a4554;
+  --fg: #e7eaef;
+  --muted: #9ea8b6;
+  --accent: #45cdbb;
+  --accent-fg: #04211e;
+  --accent-soft: #12332f;
+  --danger: #ff8479;
+  --danger-soft: #3a1815;
+  --warn: #f3b352;
+  --warn-soft: #33260f;
+  --ok: #5fd08c;
+  --ok-soft: #12301f;
+  --focus: #7fb0ff;
+
+  --zone-it: #7ea6ff;
+  --zone-ot: #f0a04b;
+  --zone-dmz: #b89cff;
+  --zone-guest: #4fd1d9;
+  --zone-unknown: #9ea8b6;
+  --edge-physical: #7f8a9b;
+  --edge-internal: #6c9eff;
+  --edge-internet: #f0b03a;
+  --edge-third-party: #ff6aa9;
+  --external: #9ea8b6;
+  --graph-dim: #2a323d;
+  --chart-out: #4f86ee;
+  --chart-in: #cf7f2a;
+  --shadow: 0 10px 32px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-focus: var(--focus);
+  --color-zone-it: var(--zone-it);
+  --color-zone-ot: var(--zone-ot);
+  --color-zone-dmz: var(--zone-dmz);
+  --color-zone-guest: var(--zone-guest);
+  --color-zone-unknown: var(--zone-unknown);
+  --color-edge-physical: var(--edge-physical);
+  --color-edge-internal: var(--edge-internal);
+  --color-edge-internet: var(--edge-internet);
+  --color-edge-third-party: var(--edge-third-party);
+
+  --font-sans:
+    'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono:
+    ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+
+  /* Dense type scale: 11 / 12 / 13 (base) / 15 / 18 */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.375rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.5rem;
+
+  --shadow-pop: var(--shadow);
+  --animate-in: fade-in 120ms ease-out;
+  --animate-slide: slide-in 160ms ease-out;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: 'cv11', 'ss01', 'tnum';
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+    border-radius: 4px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  * {
+    scrollbar-color: var(--border-strong) transparent;
+    scrollbar-width: thin;
+  }
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+}
+
+.spinner {
+  animation: spin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .spinner {
+    animation: none !important;
+  }
+}
+
+/* Sigma sizes its canvases absolutely inside the container. */
+.graph-container canvas {
+  outline: none;
+}

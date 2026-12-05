@@ -1,0 +1,8 @@
+{"ts":1793606400.1,"uid":"Ch1","id.orig_h":"192.0.2.70","id.orig_p":1234,"id.resp_h":"192.0.2.71","id.resp_p":502,"proto":"tcp","service":"modbus","orig_ip_bytes":100,"resp_ip_bytes":100,"orig_pkts":1,"resp_pkts":1}
+not json at all
+{"ts":1793606400.2,"uid":"Ch2","id.orig_h":"999.1.1.1","id.orig_p":1,"id.resp_h":"192.0.2.71","id.resp_p":80,"proto":"tcp"}
+{"ts":1793606400.3,"uid":"Ch3","id.orig_h":"192.0.2.70","id.orig_p":99999,"id.resp_h":"192.0.2.71","id.resp_p":80,"proto":"tcp"}
+{"ts":1793606400.4,"uid":"Ch4","id.orig_h":"192.0.2.70","id.orig_p":1,"id.resp_h":"192.0.2.71","id.resp_p":80,"proto":"tcp","orig_ip_bytes":-5}
+{"ts":1793606400.5,"uid":"Ch5","id.orig_h":"192.0.2.70","id.orig_p":1,"id.resp_h":"192.0.2.71","id.resp_p":81,"proto":"tcp","service":"<script>alert(1)</script>\u0000\u202e,DROP TABLE","orig_ip_bytes":1e30}
+{"ts":1793606400.7,"uid":"Ch7","id.orig_h":"192.0.2.70","id.orig_p":1,"id.resp_h":"192.0.2.71","id.resp_p":82,"proto":"tcp","service":"http","orig_ip_bytes":18446744073709551615,"resp_ip_bytes":18446744073709551615,"orig_pkts":1,"resp_pkts":1}
+{"ts":1793606400.8,"uid":"Ch8","id.orig_h":"192.0.2.70"

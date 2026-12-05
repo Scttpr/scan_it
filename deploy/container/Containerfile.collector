@@ -1,0 +1,53 @@
+# scanit-collector container image.
+#
+# Build from the repository root:
+#   podman build -f deploy/container/Containerfile.collector \
+#     --build-arg VERSION="$(git describe --tags --always --dirty)" \
+#     -t scanit-collector:dev .
+#
+# Result: one static binary on a distroless base. No shell, no package
+# manager, runs as UID 65532.
+#
+# This image contains NO engine. nmap is not included (see docs/licensing.md),
+# so nmap jobs fail in it with a clear error. Use it for SNMP collection and
+# file imports. For scan mode, install the collector and nmap on a host and
+# use the systemd unit.
+# Base images are pinned by digest. Update tag and digest together.
+ARG GO_IMAGE=docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+
+FROM ${GO_IMAGE} AS build
+ARG VERSION=dev
+WORKDIR /src
+ENV CGO_ENABLED=0 \
+    GOFLAGS=-mod=readonly \
+    GOTOOLCHAIN=local
+# Dependencies first, so this layer is cached until go.mod or go.sum change.
+COPY go.mod go.sum ./
+RUN go mod download && go mod verify
+# Only what the Go build needs. The UI and local state stay out of the image.
+COPY Makefile ./
+COPY cmd/ cmd/
+COPY internal/ internal/
+COPY gen/ gen/
+COPY db/ db/
+RUN make build VERSION="${VERSION}" \
+    && mkdir /out && mkdir -m 0700 /out/state
+
+FROM ${RUNTIME_IMAGE}
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="scanit-collector" \
+      org.opencontainers.image.description="scanit collector: zone-local collection, outbound only" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.version="${VERSION}"
+COPY --from=build /src/bin/scanit-collector /usr/local/bin/scanit-collector
+# An empty state directory (mode 0700) owned by the run-time user. A named
+# volume mounted here inherits ownership and mode.
+COPY --from=build --chown=65532:65532 /out/state /var/lib/scanit
+ENV SCANIT_STATE_DIR=/var/lib/scanit \
+    SCANIT_POLICY=/etc/scanit/collector/policy.json
+VOLUME ["/var/lib/scanit"]
+USER 65532:65532
+# No EXPOSE: the collector only dials out.
+ENTRYPOINT ["/usr/local/bin/scanit-collector"]
+CMD ["run"]

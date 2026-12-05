@@ -1,0 +1,23 @@
+# Build context for deploy/container/Containerfile.*
+.git
+.direnv
+.claude
+bin
+data
+result
+ui/node_modules
+ui/dist
+ui/dist-mock
+ui/coverage
+docs
+deploy
+.github
+scripts
+proto
+**/testdata
+*.pem
+*.key
+*.env
+.env*
+*.pcap
+*.pcapng

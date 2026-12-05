@@ -1,0 +1,116 @@
+# scanit collector: runs engines in one zone and pushes observations to the
+# server. Outbound connections only. The one listening socket it can open is
+# the flow receiver (UDP), and only when SCANIT_FLOW_LISTEN is set: bind it
+# to a management address and filter it to the exporters.
+#
+# Install:      /etc/systemd/system/scanit-collector.service
+# User:         /etc/sysusers.d/scanit-collector.conf (see deploy/systemd/)
+# Binary:       /usr/local/bin/scanit-collector
+# Settings:     /etc/scanit/collector/collector.env           (no secrets)
+# Local policy: /etc/scanit/collector/policy.json             (root:root, 0644)
+# Credentials:  /etc/scanit/collector/snmp-credentials.json   (root:root, 0600)
+# State:        /var/lib/scanit-collector                     (key, certificate, spool; 0700)
+#
+# As shipped, this unit has NO capability. nmap can only run unprivileged
+# connect scans. SYN scans need the drop-in dropins/scanit-collector-scan.conf.
+#
+# Passive sensor: this unit never gets the capture capabilities, and the
+# collector refuses --sensor-interface under it (no_new_privs). Run Zeek in
+# its own service (zeek-scanit.service) and set SCANIT_SENSOR_LOGS to its
+# log directory; the collector only reads it.
+#
+# Host agent (--agent): without capabilities the agent cannot attribute
+# sockets of other users' processes to a process (they are reported without
+# one). Giving it CAP_SYS_PTRACE and CAP_DAC_READ_SEARCH lets it read every
+# process's files: decide per host, and never on a zone collector that also
+# scans. See docs/collection.md.
+#
+# Every scanit-collector flag has an environment twin: --policy is
+# SCANIT_POLICY. See "scanit-collector run -h" and docs/deployment.md.
+
+[Unit]
+Description=scanit collector (zone-local collection, outbound only)
+Wants=network-online.target
+After=network-online.target
+# Without a local policy the collector rejects every active job. Refuse to
+# start at all so that the omission is noticed.
+AssertPathExists=/etc/scanit/collector/policy.json
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/scanit-collector run
+EnvironmentFile=-/etc/scanit/collector/collector.env
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=60s
+
+# Identity and files. A static system user: the enrolment command is run as
+# this user before the service first starts.
+User=scanit-collector
+Group=scanit-collector
+StateDirectory=scanit-collector
+StateDirectoryMode=0700
+WorkingDirectory=%S/scanit-collector
+UMask=0077
+Environment=SCANIT_STATE_DIR=%S/scanit-collector
+Environment=SCANIT_POLICY=/etc/scanit/collector/policy.json
+Environment=SCANIT_LOG_FORMAT=json
+# Engines are looked up once at start-up, on this fixed path only.
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+
+# SNMP credentials stay root-owned on disk. systemd hands the service a
+# private read-only copy (mode 0400, owned by the service user), which is
+# what the collector requires. The file must exist: use an empty
+# {"credentials": {}} on collectors that do not query network equipment.
+LoadCredential=snmp-credentials:/etc/scanit/collector/snmp-credentials.json
+Environment=SCANIT_SNMP_CREDENTIALS=%d/snmp-credentials
+
+# Privileges: none by default.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateUsers=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+KeyringMode=private
+
+# File system. /etc is read-only for the service, so it cannot change its
+# own safety policy.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectProc=invisible
+ProcSubset=pid
+
+# Kernel surface.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+
+# Network: TCP and UDP over IPv4 and IPv6; netlink to read interfaces and
+# routes. No raw or packet sockets without the scan drop-in.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+# System calls.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+# Resources. Bounds what a runaway engine can take from the host.
+LimitNOFILE=16384
+TasksMax=256
+MemoryMax=1G
+CPUQuota=100%
+
+[Install]
+WantedBy=multi-user.target

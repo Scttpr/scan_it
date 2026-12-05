@@ -1,0 +1,1 @@
+{"ts":1793606400.35,"uid":"CBac","id.orig_h":"192.0.2.52","id.orig_p":47808,"id.resp_h":"192.0.2.62","id.resp_p":47808,"is_orig":true,"source_h":"192.0.2.52","source_p":47808,"destination_h":"192.0.2.62","destination_p":47808,"bvlc_function":"Original-Unicast-NPDU","pdu_type":"Confirmed-REQ","pdu_service":"write-property","invoke_id":5,"result_code":""}

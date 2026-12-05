@@ -1,0 +1,83 @@
+# scanit server: ingest, identity merge, job scheduling, query and admin API.
+#
+# Install:   /etc/systemd/system/scanit-server.service
+# Binary:    /usr/local/bin/scanit-server
+# Settings:  /etc/scanit/server.env            (no secrets in this file)
+# Secret:    /etc/scanit/secrets/database-url  (root:root, mode 0600)
+# State:     /var/lib/scanit-server            (internal CA key and certificate)
+#
+# Every scanit-server flag has an environment twin: --data-dir is
+# SCANIT_DATA_DIR. See "scanit-server serve -h" and docs/deployment.md.
+
+[Unit]
+Description=scanit server (ingest, merge, query API)
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/scanit-server serve
+EnvironmentFile=-/etc/scanit/server.env
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+
+# Identity and files. DynamicUser allocates an unprivileged user that exists
+# only while the service runs. The state directory is private to it.
+DynamicUser=yes
+StateDirectory=scanit-server
+StateDirectoryMode=0700
+WorkingDirectory=%S/scanit-server
+UMask=0077
+Environment=SCANIT_DATA_DIR=%S/scanit-server
+
+# The database URL contains a password. systemd copies it to a private
+# in-memory directory readable by this service only.
+LoadCredential=database-url:/etc/scanit/secrets/database-url
+Environment=SCANIT_DATABASE_URL_FILE=%d/database-url
+
+# Privileges: none. Both listeners use ports above 1024.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateUsers=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+KeyringMode=private
+
+# File system.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectProc=invisible
+ProcSubset=pid
+
+# Kernel surface.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+
+# Network: TCP over IPv4 and IPv6, and Unix sockets for a local PostgreSQL.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+# System calls.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+# Resources.
+LimitNOFILE=65536
+TasksMax=512
+
+[Install]
+WantedBy=multi-user.target

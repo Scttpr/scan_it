@@ -1,0 +1,49 @@
+name: Collector adapter proposal
+description: Propose support for a new engine, device family or file format.
+title: "feat(collector): adapter for "
+labels: [enhancement, collector]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read "Adding a collector adapter" in CONTRIBUTING.md first.
+  - type: input
+    id: source
+    attributes:
+      label: Engine, protocol or file format
+    validations:
+      required: true
+  - type: input
+    id: licence
+    attributes:
+      label: Licence of the engine
+      description: scanit runs engines as separate programs and does not bundle them. See docs/licensing.md.
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Collection type
+      options:
+        - "Offline: reads files only"
+        - "Passive: listens, sends nothing to devices"
+        - "Active: sends packets to network equipment"
+        - "Active: sends packets to end devices"
+        - "Local: runs on the host it describes"
+    validations:
+      required: true
+  - type: textarea
+    id: traffic
+    attributes:
+      label: Traffic sent and privileges needed
+      description: For active adapters, describe exactly what is sent, at what rate, and which privileges or capabilities the collector needs.
+  - type: textarea
+    id: data
+    attributes:
+      label: Data produced
+      description: Which observations (devices, links, conversations) and which fields. Flag anything that can be personal data.
+    validations:
+      required: true
+  - type: textarea
+    id: fixtures
+    attributes:
+      label: Sample output
+      description: Can you provide recorded, scrubbed output for tests?

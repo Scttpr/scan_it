@@ -1,0 +1,655 @@
+syntax = "proto3";
+
+package scanit.v1;
+
+import "google/protobuf/timestamp.proto";
+import "scanit/v1/collector.proto";
+import "scanit/v1/model.proto";
+
+option go_package = "scanit.local/scanit/gen/scanit/v1;scanitv1";
+
+// UI / API clients -> server. Requires an authenticated user session.
+service QueryService {
+  rpc ListSites(ListSitesRequest) returns (ListSitesResponse);
+  rpc ListZones(ListZonesRequest) returns (ListZonesResponse);
+  rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
+  rpc GetDevice(GetDeviceRequest) returns (GetDeviceResponse);
+  // The map: nodes and edges matching a filter, for the chosen layers.
+  rpc GetGraph(GetGraphRequest) returns (GetGraphResponse);
+  rpc GetConversation(GetConversationRequest) returns (GetConversationResponse);
+  // Paged, sortable flow list for tables. Same filter language as GetGraph,
+  // plus `device:<id>` to list everything one device takes part in.
+  rpc ListConversations(ListConversationsRequest) returns (ListConversationsResponse);
+  // The map at overview level: flows grouped zone-to-zone and
+  // zone-to-external-organisation in the database. Cost does not depend on
+  // the number of devices. Drill down with GetGraph or ListConversations.
+  rpc GetGraphSummary(GetGraphSummaryRequest) returns (GetGraphSummaryResponse);
+  // Free-text lookup for the command palette.
+  rpc Search(SearchRequest) returns (SearchResponse);
+}
+
+// Administrative operations. The minimum role per RPC is listed in
+// docs/ARCHITECTURE.md; every call is audited.
+service AdminService {
+  rpc CreateSite(CreateSiteRequest) returns (CreateSiteResponse);
+  rpc UpsertZone(UpsertZoneRequest) returns (UpsertZoneResponse);
+  rpc CreateEnrolmentToken(CreateEnrolmentTokenRequest) returns (CreateEnrolmentTokenResponse);
+  rpc ListCollectors(ListCollectorsRequest) returns (ListCollectorsResponse);
+  rpc RevokeCollector(RevokeCollectorRequest) returns (RevokeCollectorResponse);
+  rpc CreateJob(CreateJobRequest) returns (CreateJobResponse);
+  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
+  // Identity review queue.
+  rpc MergeDevices(MergeDevicesRequest) returns (MergeDevicesResponse);
+  rpc SplitDevice(SplitDeviceRequest) returns (SplitDeviceResponse);
+  rpc ListMergeCandidates(ListMergeCandidatesRequest) returns (ListMergeCandidatesResponse);
+  // "These are two different devices": never propose this pair again.
+  rpc DismissMergeCandidate(DismissMergeCandidateRequest) returns (DismissMergeCandidateResponse);
+  // Reverse a merge recorded in the decision log.
+  rpc UndoMerge(UndoMergeRequest) returns (UndoMergeResponse);
+  // Sightings stored but not applied because the reporting collector had no
+  // authority over the device or address they describe.
+  rpc ListQuarantinedSightings(ListQuarantinedSightingsRequest) returns (ListQuarantinedSightingsResponse);
+  rpc ResolveQuarantinedSighting(ResolveQuarantinedSightingRequest) returns (ResolveQuarantinedSightingResponse);
+}
+
+// --------------------------------------------------------------------------
+// Resources
+// --------------------------------------------------------------------------
+
+message Site {
+  string id = 1;
+  string name = 2;
+}
+
+message Zone {
+  string id = 1;
+  string site_id = 2;
+  string name = 3;
+  ZoneKind kind = 4;
+  // Purdue level 0..5, -1 when not applicable.
+  int32 purdue_level = 5;
+  repeated string cidrs = 6;
+  bool passive_only = 7;
+  uint32 device_count = 8;
+  ZonePolicy policy = 9;
+}
+
+// What collectors may do in a zone. Empty allowed_cidrs = no active job.
+message ZonePolicy {
+  repeated string allowed_cidrs = 1; // subnets opted in to active scanning
+  repeated string denied_cidrs = 2; // always wins
+  uint32 max_packets_per_second = 3;
+  uint32 max_nmap_timing = 4; // 0 = default (3)
+  // Privacy switches, all off by default.
+  bool collect_process_args = 5;
+  bool collect_usernames = 6;
+  bool collect_snmp_contact = 7;
+  // Intrusive nmap probes, off by default: version probing (-sV) and OS
+  // fingerprinting (-O) send unusual packets that fragile devices dislike.
+  bool allow_service_detection = 8;
+  bool allow_os_detection = 9;
+  bool collect_domains = 10;
+  bool collect_access_accounts = 11;
+}
+
+// A stored fact with provenance.
+message Fact {
+  string key = 1;
+  string value = 2;
+  Source source = 3;
+  uint32 confidence = 4;
+  google.protobuf.Timestamp observed_at = 5;
+  string collector_id = 6; // which collector reported it
+  string collector_name = 7;
+}
+
+message DeviceIdentifier {
+  IdentifierKind kind = 1;
+  string value = 2;
+  string zone_id = 3;
+  google.protobuf.Timestamp first_seen = 4;
+  google.protobuf.Timestamp last_seen = 5;
+}
+
+message DeviceInterface {
+  string name = 1;
+  string mac = 2;
+  repeated string ips = 3;
+  uint32 vlan = 4;
+  string description = 5;
+  bool up = 6;
+}
+
+message DeviceService {
+  string ip = 1;
+  Transport transport = 2;
+  uint32 port = 3;
+  string name = 4;
+  string product = 5;
+  string version = 6;
+  Source source = 7;
+  google.protobuf.Timestamp last_seen = 8;
+}
+
+message DeviceSoftware {
+  string vendor = 1;
+  string product = 2;
+  string version = 3;
+  Source source = 4;
+  google.protobuf.Timestamp last_seen = 5;
+}
+
+message DeviceProcess {
+  string name = 1;
+  string path = 2;
+  string user = 3;
+  repeated ListeningSocket listening = 4;
+  google.protobuf.Timestamp last_seen = 5;
+}
+
+// Compact form used in lists and as graph nodes.
+message DeviceSummary {
+  string id = 1;
+  string site_id = 2;
+  string zone_id = 3;
+  string display_name = 4;
+  DeviceKind kind = 5;
+  string vendor = 6;
+  string model = 7;
+  string os = 8;
+  string primary_ip = 9;
+  string primary_mac = 10;
+  // True while only weak identifiers are known.
+  bool provisional = 11;
+  google.protobuf.Timestamp first_seen = 12;
+  google.protobuf.Timestamp last_seen = 13;
+  repeated Source sources = 14;
+  // Known only as the far end of a conversation reported from another zone;
+  // no collector with authority over its zone has described it yet.
+  bool seen_from_outside = 15;
+}
+
+message Device {
+  DeviceSummary summary = 1;
+  repeated DeviceIdentifier identifiers = 2;
+  repeated Fact facts = 3; // every attribute value from every source
+  repeated DeviceInterface interfaces = 4;
+  repeated DeviceService services = 5;
+  repeated DeviceSoftware software = 6;
+  repeated DeviceProcess processes = 7;
+  // Names of the fields withheld from the caller's role (privacy), e.g.
+  // "processes". Empty when nothing was withheld. Names used: "processes",
+  // "src_processes", "dst_processes", "dst_domains", "dst_external.domain".
+  repeated string redacted = 8;
+  // Merges this device absorbed, newest first; each can be undone.
+  repeated MergeRecord merge_history = 9;
+}
+
+message MergeRecord {
+  string decision_id = 1;
+  string merged_device_name = 2;
+  string decided_by = 3; // "auto" or a user
+  string reason = 4;
+  google.protobuf.Timestamp at = 5;
+  bool undoable = 6;
+}
+
+message ExternalEndpoint {
+  string id = 1;
+  string ip = 2;
+  string domain = 3;
+  uint32 asn = 4;
+  string as_org = 5;
+  string country = 6; // ISO 3166-1 alpha-2
+  string category = 7; // e.g. "cloud", "vendor", "update", "unknown"
+  // True when the domain was withheld from the caller's role.
+  bool domain_redacted = 8;
+}
+
+message PhysicalLink {
+  string id = 1;
+  string a_device_id = 2;
+  string a_interface = 3;
+  string b_device_id = 4;
+  string b_interface = 5;
+  LinkKind kind = 6;
+  uint32 vlan = 7;
+  google.protobuf.Timestamp last_seen = 8;
+}
+
+// A deduplicated communication edge, with totals over the requested window.
+message Conversation {
+  string id = 1;
+  string src_device_id = 2;
+  // Exactly one of dst_device_id / dst_external_id is set.
+  string dst_device_id = 3;
+  string dst_external_id = 4;
+  FlowClass flow_class = 5;
+  Transport transport = 6;
+  uint32 dst_port = 7;
+  string app_proto = 8;
+  uint64 bytes_out = 9;
+  uint64 bytes_in = 10;
+  uint64 packets = 11;
+  uint64 flows = 12;
+  google.protobuf.Timestamp first_seen = 13;
+  google.protobuf.Timestamp last_seen = 14;
+  repeated Source sources = 15;
+  // True when the external end initiated: read as dst_external -> src_device.
+  bool inbound = 16;
+  // True when app_proto was decoded from traffic, false when guessed from
+  // the port number.
+  bool app_proto_decoded = 17;
+  // True when the volumes are estimates from sampled traffic.
+  bool sampled = 18;
+  bool writes_observed = 19;
+  string remote_access_tool = 20;
+  string remote_access_account = 21;
+  RemoteAccessEvidence remote_access_evidence = 22; // strongest seen
+  bool presence_only = 23; // no volumes exist, only sightings (flows)
+  // Programs seen on each end (host agent). Withheld for some roles.
+  repeated string src_processes = 24;
+  repeated string dst_processes = 25;
+}
+
+message TimeRange {
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp to = 2;
+}
+
+// --------------------------------------------------------------------------
+// Query RPCs
+// --------------------------------------------------------------------------
+
+message ListSitesRequest {}
+
+message ListSitesResponse {
+  repeated Site sites = 1;
+}
+
+message ListZonesRequest {
+  string site_id = 1;
+}
+
+message ListZonesResponse {
+  repeated Zone zones = 1;
+}
+
+message ListDevicesRequest {
+  string site_id = 1;
+  // Filter language, e.g. `zone:ot kind:plc vendor:siemens`. Empty = all.
+  string filter = 2;
+  uint32 page_size = 3; // default 100, max 1000
+  string page_token = 4;
+  string order_by = 5; // "display_name", "last_seen desc", ...
+}
+
+message ListDevicesResponse {
+  repeated DeviceSummary devices = 1;
+  string next_page_token = 2;
+  uint32 total = 3;
+}
+
+message GetDeviceRequest {
+  string id = 1;
+}
+
+message GetDeviceResponse {
+  Device device = 1;
+}
+
+enum GraphLayer {
+  GRAPH_LAYER_UNSPECIFIED = 0;
+  GRAPH_LAYER_PHYSICAL = 1;
+  GRAPH_LAYER_INTERNAL_FLOWS = 2;
+  GRAPH_LAYER_EXTERNAL_FLOWS = 3; // internet and third party
+}
+
+message GetGraphRequest {
+  string site_id = 1;
+  string filter = 2; // same language as ListDevices, plus flow terms
+  repeated GraphLayer layers = 3; // empty = physical + internal
+  TimeRange window = 4; // empty = last 24h
+  // Safety valve; the response says when it was hit.
+  uint32 max_nodes = 5; // default 5000
+}
+
+message GetGraphResponse {
+  repeated Zone zones = 1;
+  repeated DeviceSummary devices = 2;
+  repeated ExternalEndpoint externals = 3;
+  repeated PhysicalLink links = 4;
+  repeated Conversation conversations = 5;
+  bool truncated = 6;
+}
+
+message GetConversationRequest {
+  string id = 1;
+  TimeRange window = 2;
+  uint32 bucket_seconds = 3; // 0 = server picks from the window
+}
+
+message FlowBucket {
+  google.protobuf.Timestamp start = 1;
+  uint64 bytes_out = 2;
+  uint64 bytes_in = 3;
+  uint64 packets = 4;
+  uint64 flows = 5;
+}
+
+message GetConversationResponse {
+  Conversation conversation = 1;
+  repeated FlowBucket buckets = 2;
+  repeated string src_processes = 3;
+  repeated string dst_processes = 4;
+  repeated string dst_domains = 5;
+  DeviceSummary src_device = 6;
+  // Exactly one of dst_device / dst_external is set.
+  DeviceSummary dst_device = 7;
+  ExternalEndpoint dst_external = 8;
+  // Names of the fields withheld from the caller's role, e.g. "dst_domains".
+  repeated string redacted = 9;
+}
+
+message GetGraphSummaryRequest {
+  string site_id = 1;
+  TimeRange window = 2; // empty = last 24h
+  string filter = 3; // flow keys and zone keys
+  uint32 max_rows = 4; // default 500
+}
+
+// All conversations between one zone and one other zone or external
+// organisation, in one direction class.
+message FlowSummary {
+  string src_zone_id = 1;
+  string dst_zone_id = 2; // empty when the far end is external
+  string dst_as_org = 3; // external only
+  uint32 dst_asn = 4;
+  string dst_country = 5;
+  FlowClass flow_class = 6;
+  uint32 conversations = 7;
+  uint32 src_devices = 8;
+  uint32 dst_endpoints = 9;
+  uint64 bytes_out = 10;
+  uint64 bytes_in = 11;
+  uint64 flows = 12;
+  repeated string top_app_protos = 13; // at most 5
+  bool inbound = 14;
+  // Parallel to top_app_protos: true when that name was decoded from traffic.
+  repeated bool top_app_protos_decoded = 15;
+  bool sampled = 16; // any contributing volume is an estimate
+  bool writes_observed = 17; // any conversation in the group wrote to OT
+}
+
+message KindCount {
+  DeviceKind kind = 1;
+  uint32 count = 2;
+}
+
+message ZoneKinds {
+  string zone_id = 1;
+  repeated KindCount kinds = 2;
+}
+
+// Cabling between two zones, counted.
+message LinkSummary {
+  string a_zone_id = 1;
+  string b_zone_id = 2;
+  uint32 links = 3;
+}
+
+message GetGraphSummaryResponse {
+  repeated Zone zones = 1;
+  repeated FlowSummary flows = 2;
+  repeated LinkSummary links = 3;
+  // Third-party conversations are never folded: each one is returned with
+  // its endpoints so vendor access paths stay visible at overview level.
+  repeated Conversation third_party = 4;
+  repeated DeviceSummary third_party_devices = 5;
+  repeated ExternalEndpoint third_party_externals = 6;
+  bool truncated = 7;
+  repeated ZoneKinds zone_kinds = 8; // device counts by kind, per zone
+}
+
+message ListConversationsRequest {
+  string site_id = 1;
+  string filter = 2;
+  TimeRange window = 3; // empty = last 24h
+  uint32 page_size = 4; // default 100, max 1000
+  string page_token = 5;
+  // "bytes desc" (default), "last_seen desc", "flows", "dst_port", ...
+  string order_by = 6;
+}
+
+message ListConversationsResponse {
+  repeated Conversation conversations = 1;
+  // Endpoints referenced by this page, each once.
+  repeated DeviceSummary devices = 2;
+  repeated ExternalEndpoint externals = 3;
+  string next_page_token = 4;
+  uint32 total = 5;
+}
+
+message SearchRequest {
+  string site_id = 1;
+  string query = 2;
+  uint32 limit = 3; // default 20
+}
+
+message SearchHit {
+  oneof target {
+    DeviceSummary device = 1;
+    ExternalEndpoint external = 2;
+    Zone zone = 3;
+  }
+  string matched = 4; // what matched, for display
+}
+
+message SearchResponse {
+  repeated SearchHit hits = 1;
+}
+
+// --------------------------------------------------------------------------
+// Admin RPCs
+// --------------------------------------------------------------------------
+
+message CreateSiteRequest {
+  string name = 1;
+}
+
+message CreateSiteResponse {
+  Site site = 1;
+}
+
+message UpsertZoneRequest {
+  Zone zone = 1; // empty id = create
+}
+
+message UpsertZoneResponse {
+  Zone zone = 1;
+}
+
+message CreateEnrolmentTokenRequest {
+  string site_id = 1;
+  string zone_id = 2;
+  uint32 ttl_seconds = 3; // default 3600, max 86400
+  // Modes the collector is allowed to enrol with. Empty = any except agent.
+  repeated CollectorMode modes = 4;
+}
+
+message CreateEnrolmentTokenResponse {
+  // Shown once; only a hash is stored.
+  string token = 1;
+  google.protobuf.Timestamp expires_at = 2;
+  // SHA-256 of the server CA certificate, hex. The collector pins it at
+  // enrolment (--ca-fingerprint) so it never trusts an unknown server.
+  string ca_fingerprint = 3;
+}
+
+message Collector {
+  string id = 1;
+  string name = 2;
+  string site_id = 3;
+  string zone_id = 4;
+  repeated CollectorMode modes = 5;
+  string version = 6;
+  string os = 7;
+  string arch = 8;
+  google.protobuf.Timestamp enrolled_at = 9;
+  google.protobuf.Timestamp last_seen = 10;
+  bool revoked = 11;
+  repeated ComponentStatus components = 12; // from its last poll
+  google.protobuf.Timestamp certificate_expires = 13;
+}
+
+message ListCollectorsRequest {
+  string site_id = 1;
+}
+
+message ListCollectorsResponse {
+  repeated Collector collectors = 1;
+}
+
+message RevokeCollectorRequest {
+  string id = 1;
+}
+
+message RevokeCollectorResponse {}
+
+message CreateJobRequest {
+  string collector_id = 1;
+  Job job = 2; // id ignored
+}
+
+message CreateJobResponse {
+  string job_id = 1;
+}
+
+message JobRecord {
+  Job job = 1;
+  string collector_id = 2;
+  JobStatus status = 3;
+  string error = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp started_at = 6;
+  google.protobuf.Timestamp finished_at = 7;
+  uint64 observations = 8;
+}
+
+message ListJobsRequest {
+  string collector_id = 1;
+  uint32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListJobsResponse {
+  repeated JobRecord jobs = 1;
+  string next_page_token = 2;
+}
+
+message MergeDevicesRequest {
+  string keep_id = 1;
+  string merge_id = 2;
+  string reason = 3;
+}
+
+message MergeDevicesResponse {
+  Device device = 1;
+}
+
+message SplitDeviceRequest {
+  string device_id = 1;
+  // Identifiers to move to a new device.
+  repeated Identifier identifiers = 2;
+  string reason = 3;
+}
+
+message SplitDeviceResponse {
+  Device original = 1;
+  Device created = 2;
+}
+
+// Two devices that may be the same machine and need a human decision.
+message MergeCandidate {
+  string id = 1;
+  DeviceSummary device_a = 2;
+  DeviceSummary device_b = 3;
+  string reason = 4; // e.g. "shared serial", "ip conflict"
+  repeated Identifier shared_identifiers = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message ListMergeCandidatesRequest {
+  string site_id = 1;
+  uint32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListMergeCandidatesResponse {
+  repeated MergeCandidate candidates = 1;
+  string next_page_token = 2;
+  uint32 total = 3;
+}
+
+message DismissMergeCandidateRequest {
+  string id = 1;
+  string reason = 2;
+}
+
+message DismissMergeCandidateResponse {}
+
+message UndoMergeRequest {
+  // Either the decision id, or the surviving device (undoes its last merge).
+  string decision_id = 1;
+  string device_id = 2;
+  string reason = 3;
+}
+
+message UndoMergeResponse {
+  Device survivor = 1;
+  Device restored = 2;
+}
+
+message QuarantinedSighting {
+  string id = 1;
+  string collector_id = 2;
+  string collector_name = 3;
+  string collector_zone_id = 4;
+  // What the sighting would have touched.
+  string target_zone_id = 5;
+  DeviceSummary target_device = 6; // unset when it would create a device
+  string reason = 7; // full sentence
+  // The identifiers and facts in the sighting, for the reviewer.
+  repeated Identifier identifiers = 8;
+  repeated Fact facts = 9;
+  google.protobuf.Timestamp observed_at = 10;
+  uint32 occurrences = 11; // same collector, same target, folded
+  // "foreign_zone", "conflicting_authority", "unplaced", "transit", ...
+  string conflict_kind = 12;
+  // For conflicting authority: the zone whose CIDR contains the device's
+  // address, when exactly one does. A suggestion, never applied by itself.
+  string suggested_zone_id = 13;
+  // Entries that belong to the same conflict share this id.
+  string conflict_group = 14;
+}
+
+message ListQuarantinedSightingsRequest {
+  string site_id = 1;
+  uint32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListQuarantinedSightingsResponse {
+  repeated QuarantinedSighting sightings = 1;
+  string next_page_token = 2;
+  uint32 total = 3;
+}
+
+message ResolveQuarantinedSightingRequest {
+  string id = 1;
+  // true = apply it as if the collector had authority; false = discard.
+  bool apply = 2;
+  string reason = 3;
+}
+
+message ResolveQuarantinedSightingResponse {}

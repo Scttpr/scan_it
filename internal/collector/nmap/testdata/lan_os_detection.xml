@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<?xml-stylesheet href="file:///usr/bin/../share/nmap/nmap.xsl" type="text/xsl"?>
+<!-- Nmap 7.94 scan initiated Tue Mar 12 09:14:02 2024 as: nmap -oX - -T3 -&#45;max-rate 100 -sV -O 192.168.10.0/29 -->
+<nmaprun scanner="nmap" args="nmap -oX - -T3 --max-rate 100 -sV -O 192.168.10.0/29" start="1710234842" startstr="Tue Mar 12 09:14:02 2024" version="7.94" xmloutputversion="1.05">
+<scaninfo type="syn" protocol="tcp" numservices="1000" services="1,3-4,6-7,9,13,17,19-26"/>
+<verbose level="0"/>
+<debugging level="0"/>
+<hosthint><status state="up" reason="arp-response" reason_ttl="0"/>
+<address addr="192.168.10.1" addrtype="ipv4"/>
+<address addr="00:1B:21:3C:4D:5E" addrtype="mac" vendor="Intel Corporate"/>
+<hostnames>
+</hostnames>
+</hosthint>
+<host starttime="1710234843" endtime="1710234901"><status state="up" reason="arp-response" reason_ttl="0"/>
+<address addr="192.168.10.1" addrtype="ipv4"/>
+<address addr="00:1B:21:3C:4D:5E" addrtype="mac" vendor="Intel Corporate"/>
+<hostnames>
+<hostname name="SRV-FILES01.plant.example." type="PTR"/>
+</hostnames>
+<ports><extraports state="closed" count="996">
+<extrareasons reason="reset" count="996" proto="tcp" ports="1,3-4,6-7"/>
+</extraports>
+<port protocol="tcp" portid="22"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="ssh" product="OpenSSH" version="8.9p1 Ubuntu 3ubuntu0.6" extrainfo="Ubuntu Linux; protocol 2.0" ostype="Linux" method="probed" conf="10"><cpe>cpe:/a:openbsd:openssh:8.9p1</cpe><cpe>cpe:/o:linux:linux_kernel</cpe></service></port>
+<port protocol="tcp" portid="80"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="http" product="nginx" version="1.18.0" extrainfo="Ubuntu" ostype="Linux" method="probed" conf="10"><cpe>cpe:/a:igor_sysoev:nginx:1.18.0</cpe></service></port>
+<port protocol="tcp" portid="443"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="http" product="nginx" version="1.18.0" extrainfo="Ubuntu" ostype="Linux" tunnel="ssl" method="probed" conf="10"/></port>
+<port protocol="tcp" portid="3306"><state state="filtered" reason="no-response" reason_ttl="0"/><service name="mysql" method="table" conf="3"/></port>
+</ports>
+<os><portused state="open" proto="tcp" portid="22"/>
+<portused state="closed" proto="tcp" portid="1"/>
+<osmatch name="Linux 4.15 - 5.19" accuracy="100" line="67250">
+<osclass type="general purpose" vendor="Linux" osfamily="Linux" osgen="4.X" accuracy="100"><cpe>cpe:/o:linux:linux_kernel:4</cpe></osclass>
+<osclass type="general purpose" vendor="Linux" osfamily="Linux" osgen="5.X" accuracy="100"><cpe>cpe:/o:linux:linux_kernel:5</cpe></osclass>
+</osmatch>
+<osmatch name="Linux 5.0 - 5.14" accuracy="97" line="68989">
+<osclass type="general purpose" vendor="Linux" osfamily="Linux" osgen="5.X" accuracy="97"/>
+</osmatch>
+</os>
+<uptime seconds="1830042" lastboot="Tue Feb 20 04:53:59 2024"/>
+<distance value="1"/>
+<times srtt="412" rttvar="130" to="100000"/>
+</host>
+<host starttime="1710234843" endtime="1710234911"><status state="up" reason="arp-response" reason_ttl="0"/>
+<address addr="192.168.10.2" addrtype="ipv4"/>
+<address addr="A0:36:9F:12:AB:CD" addrtype="mac" vendor="Cisco Systems"/>
+<hostnames>
+</hostnames>
+<ports><extraports state="closed" count="997">
+<extrareasons reason="reset" count="997" proto="tcp" ports="1,3-4"/>
+</extraports>
+<port protocol="tcp" portid="22"><state state="open" reason="syn-ack" reason_ttl="255"/><service name="ssh" product="Cisco SSH" version="1.25" extrainfo="protocol 1.99" method="probed" conf="10"/></port>
+<port protocol="tcp" portid="23"><state state="open" reason="syn-ack" reason_ttl="255"/><service name="telnet" product="Cisco IOS telnetd" ostype="IOS" devicetype="switch" method="probed" conf="10"/></port>
+<port protocol="udp" portid="161"><state state="open" reason="udp-response" reason_ttl="255"/><service name="snmp" product="Cisco SNMP service" method="probed" conf="10"/></port>
+</ports>
+<os><osmatch name="Cisco Catalyst 2960 switch (IOS 15.0)" accuracy="96" line="18200">
+<osclass type="switch" vendor="Cisco" osfamily="IOS" osgen="15.X" accuracy="96"><cpe>cpe:/h:cisco:catalyst_2960</cpe><cpe>cpe:/o:cisco:ios:15.0</cpe></osclass>
+</osmatch>
+</os>
+<times srtt="910" rttvar="401" to="100000"/>
+</host>
+<host starttime="1710234843" endtime="1710234930"><status state="up" reason="arp-response" reason_ttl="0"/>
+<address addr="192.168.10.3" addrtype="ipv4"/>
+<address addr="00:80:77:AA:BB:01" addrtype="mac" vendor="Brother industries"/>
+<hostnames>
+<hostname name="BRN008077AABB01" type="PTR"/>
+</hostnames>
+<ports><extraports state="closed" count="997">
+<extrareasons reason="reset" count="997" proto="tcp" ports="1,3-4"/>
+</extraports>
+<port protocol="tcp" portid="515"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="printer" method="table" conf="3"/></port>
+<port protocol="tcp" portid="631"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="ipp" product="Brother HL-L2350DW printer ipp" method="probed" conf="10"/></port>
+<port protocol="tcp" portid="9100"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="jetdirect" method="table" conf="3"/><script id="banner" output="@PJL INFO STATUS&#xa;CODE=10001&#xa;DISPLAY=&quot;Ready&quot;"/></port>
+</ports>
+<os><osmatch name="Brother HL-L2350DW printer" accuracy="88" line="11231">
+<osclass type="printer" vendor="Brother" osfamily="embedded" accuracy="88"><cpe>cpe:/h:brother:hl-l2350dw</cpe></osclass>
+</osmatch>
+</os>
+<times srtt="2210" rttvar="801" to="100000"/>
+</host>
+<host starttime="1710234843" endtime="1710234933"><status state="up" reason="arp-response" reason_ttl="0"/>
+<address addr="192.168.10.4" addrtype="ipv4"/>
+<address addr="28:63:36:9A:10:22" addrtype="mac" vendor="Siemens AG"/>
+<hostnames>
+</hostnames>
+<ports><extraports state="closed" count="998">
+<extrareasons reason="reset" count="998" proto="tcp" ports="1,3-4"/>
+</extraports>
+<port protocol="tcp" portid="102"><state state="open" reason="syn-ack" reason_ttl="30"/><service name="iso-tsap" method="table" conf="3"/></port>
+<port protocol="tcp" portid="80"><state state="open" reason="syn-ack" reason_ttl="30"/><service name="http" product="Siemens Simatic S7-1200 PLC httpd" devicetype="specialized" method="probed" conf="10"/></port>
+</ports>
+<os><osmatch name="Siemens Simatic 1200 PLC" accuracy="93" line="90112">
+<osclass type="specialized" vendor="Siemens" osfamily="embedded" accuracy="93"/>
+</osmatch>
+</os>
+<times srtt="3110" rttvar="1201" to="100000"/>
+</host>
+<host><status state="down" reason="no-response" reason_ttl="0"/>
+<address addr="192.168.10.5" addrtype="ipv4"/>
+</host>
+<runstats><finished time="1710234934" timestr="Tue Mar 12 09:15:34 2024" summary="Nmap done at Tue Mar 12 09:15:34 2024; 8 IP addresses (4 hosts up) scanned in 92.11 seconds" elapsed="92.11" exit="success"/><hosts up="4" down="4" total="8"/>
+</runstats>
+</nmaprun>

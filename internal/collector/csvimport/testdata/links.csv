@@ -1,0 +1,7 @@
+a_hostname,a_interface,a_mac,b_hostname,b_ip,b_interface,kind,vlan,zone,comment
+sw-floor1,Gi1/0/1,,srv-hist01,192.168.5.20,eno1,manual,10,office,patch panel A12
+sw-floor1,Gi1/0/24,aa:bb:cc:00:11:22,core-sw1.plant.example,,Te1/1/1,LLDP,,office,
+sw-floor1,Gi1/0/2,,,,,manual,,,no b end
+sw-floor1,Gi1/0/3,,hmi-2,,,wireless,,,unknown kind
+sw-floor1,Gi1/0/4,,hmi-2,,,,5000,,bad vlan
+,,3C:52:82:22:22:22,ap-lobby.corp.example,,eth0,,,,default kind

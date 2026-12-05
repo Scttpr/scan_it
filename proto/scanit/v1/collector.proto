@@ -1,0 +1,183 @@
+syntax = "proto3";
+
+package scanit.v1;
+
+import "google/protobuf/timestamp.proto";
+import "scanit/v1/model.proto";
+
+option go_package = "scanit.local/scanit/gen/scanit/v1;scanitv1";
+
+// Collector -> server. Collectors only ever dial out; the server never
+// connects to a collector. All RPCs except Enroll require a client
+// certificate issued at enrolment (mTLS).
+service CollectorService {
+  // Exchange a one-time enrolment token and a CSR for a client certificate.
+  rpc Enroll(EnrollRequest) returns (EnrollResponse);
+  // Replace the current certificate before it expires. Authenticated by the
+  // current certificate; the new one is built from the CSR's public key only.
+  rpc RenewCertificate(RenewCertificateRequest) returns (RenewCertificateResponse);
+  // Report liveness and fetch pending jobs and the current policy.
+  rpc PollJobs(PollJobsRequest) returns (PollJobsResponse);
+  // Report job progress or completion.
+  rpc ReportJob(ReportJobRequest) returns (ReportJobResponse);
+  // Push a batch of observations. Idempotent per batch_id.
+  rpc PushObservations(PushObservationsRequest) returns (PushObservationsResponse);
+}
+
+enum CollectorMode {
+  COLLECTOR_MODE_UNSPECIFIED = 0;
+  COLLECTOR_MODE_NETGEAR = 1; // SNMP / LLDP / MAC tables
+  COLLECTOR_MODE_FLOW = 2; // NetFlow / sFlow / IPFIX receiver
+  COLLECTOR_MODE_SCAN = 3; // active scanning (nmap)
+  COLLECTOR_MODE_SENSOR = 4; // passive capture (Zeek)
+  COLLECTOR_MODE_AGENT = 5; // local host collection
+  COLLECTOR_MODE_IMPORT = 6; // files
+}
+
+enum JobKind {
+  JOB_KIND_UNSPECIFIED = 0;
+  JOB_KIND_NMAP_SCAN = 1;
+  JOB_KIND_SNMP_WALK = 2;
+  JOB_KIND_HOST_INVENTORY = 3;
+}
+
+enum JobStatus {
+  JOB_STATUS_UNSPECIFIED = 0;
+  JOB_STATUS_PENDING = 1;
+  JOB_STATUS_RUNNING = 2;
+  JOB_STATUS_SUCCEEDED = 3;
+  JOB_STATUS_FAILED = 4;
+  JOB_STATUS_REJECTED = 5; // refused by the collector's local safety policy
+}
+
+message EnrollRequest {
+  string token = 1;
+  string name = 2;
+  bytes csr_pem = 3; // PKCS#10, key generated and kept on the collector
+  repeated CollectorMode modes = 4;
+  string version = 5;
+  string os = 6;
+  string arch = 7;
+}
+
+message EnrollResponse {
+  string collector_id = 1;
+  bytes certificate_pem = 2;
+  bytes ca_pem = 3;
+  string site = 4;
+  string zone = 5;
+}
+
+message RenewCertificateRequest {
+  bytes csr_pem = 1; // new key generated on the collector
+}
+
+message RenewCertificateResponse {
+  bytes certificate_pem = 1;
+  bytes ca_pem = 2;
+}
+
+message PollJobsRequest {
+  string version = 1;
+  repeated CollectorMode modes = 2;
+  // Jobs the collector still holds. A job the server believes is running
+  // on this collector but is missing here was lost and is marked failed.
+  repeated string running_job_ids = 3;
+  // Health of long-running parts (flow receiver, sensor, agent).
+  repeated ComponentStatus components = 4;
+}
+
+message ComponentStatus {
+  string name = 1; // "flow", "sensor", "agent"
+  bool healthy = 2;
+  string detail = 3; // last error or a short status, no secrets
+  google.protobuf.Timestamp since = 4;
+  uint64 observations = 5; // emitted since start
+}
+
+// Safety policy for the collector's zone. The collector enforces it locally
+// as well: a job that violates it is REJECTED, never run.
+message Policy {
+  bool passive_only = 1; // no packet may be sent to devices in this zone
+  repeated string allowed_cidrs = 2; // active jobs may only target these
+  repeated string denied_cidrs = 3; // always wins over allowed
+  uint32 max_packets_per_second = 4; // 0 = collector default
+  // Privacy switches, all off by default.
+  bool collect_process_args = 5;
+  bool collect_usernames = 6;
+  // Highest nmap timing template allowed, 0..5. 0 = collector default (3).
+  uint32 max_nmap_timing = 7;
+  bool collect_snmp_contact = 8;
+  // Intrusive nmap probes (-sV, -O). Off by default; a job asking for one
+  // that is not allowed is rejected.
+  bool allow_service_detection = 9;
+  bool allow_os_detection = 10;
+  // Privacy: names looked up or visited (DNS, TLS server name). Off by
+  // default; needs the collector's local switch as well.
+  bool collect_domains = 11;
+  // Privacy: account names from VPN and remote-access logs. Off by default;
+  // needs the collector's local switch as well.
+  bool collect_access_accounts = 12;
+}
+
+message NmapScanSpec {
+  repeated string targets = 1; // CIDRs or addresses
+  string ports = 2; // nmap syntax; empty = top 1000
+  bool service_detection = 3;
+  bool os_detection = 4;
+  // nmap timing template 1..5; capped by policy. 0 = use the policy default.
+  uint32 timing = 5;
+}
+
+message SnmpWalkSpec {
+  repeated string targets = 1;
+  // Name of a credential stored on the collector, never the secret itself.
+  string credential_ref = 2;
+}
+
+message HostInventorySpec {}
+
+message Job {
+  string id = 1;
+  JobKind kind = 2;
+  oneof spec {
+    NmapScanSpec nmap_scan = 10;
+    SnmpWalkSpec snmp_walk = 11;
+    HostInventorySpec host_inventory = 12;
+  }
+}
+
+message PollJobsResponse {
+  repeated Job jobs = 1;
+  Policy policy = 2;
+  uint32 poll_interval_seconds = 3;
+}
+
+message ReportJobRequest {
+  string job_id = 1;
+  JobStatus status = 2;
+  string error = 3;
+  google.protobuf.Timestamp started_at = 4;
+  google.protobuf.Timestamp finished_at = 5;
+  uint64 observations = 6;
+}
+
+message ReportJobResponse {}
+
+message PushObservationsRequest {
+  // Client-generated UUID; resending the same batch is a no-op.
+  string batch_id = 1;
+  string job_id = 2; // optional
+  repeated Observation observations = 3;
+}
+
+message PushObservationsResponse {
+  uint32 accepted = 1;
+  uint32 rejected = 2;
+  repeated string errors = 3; // at most 20, for diagnostics
+  // Stored as evidence but not applied, pending review (for example a
+  // zone-bound collector describing a device of another zone).
+  uint32 quarantined = 4;
+  // True when this batch_id had already been stored; nothing changed.
+  bool duplicate = 5;
+}

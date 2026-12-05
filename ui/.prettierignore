@@ -1,0 +1,6 @@
+dist
+dist-mock
+src/gen
+node_modules
+pnpm-lock.yaml
+coverage

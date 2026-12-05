@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nmap -6 -oX - -T3 --max-rate 100 2001:db8:10::/126 fe80::a236:9fff:fe12:abcd%eth0" start="1718000000" startstr="Mon Jun 10 06:13:20 2024" version="7.95" xmloutputversion="1.05">
+<scaninfo type="syn" protocol="tcp" numservices="1000" services="1-1000"/>
+<host starttime="1718000001" endtime="1718000012"><status state="up" reason="nd-response" reason_ttl="0"/>
+<address addr="2001:DB8:10:0:0:0:0:1" addrtype="ipv6"/>
+<address addr="A0:36:9F:12:AB:CD" addrtype="mac" vendor="Cisco Systems"/>
+<hostnames>
+<hostname name="gw6.plant.example" type="PTR"/>
+</hostnames>
+<ports><extraports state="closed" count="998">
+<extrareasons reason="reset" count="998" proto="tcp" ports="1-21,24-79,81-1000"/>
+</extraports>
+<port protocol="tcp" portid="22"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="ssh" method="table" conf="3"/></port>
+<port protocol="tcp" portid="179"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="bgp" method="table" conf="3"/></port>
+</ports>
+</host>
+<host starttime="1718000001" endtime="1718000012"><status state="up" reason="nd-response" reason_ttl="0"/>
+<address addr="fe80::a236:9fff:fe12:abcd" addrtype="ipv6"/>
+<address addr="A0:36:9F:12:AB:CD" addrtype="mac" vendor="Cisco Systems"/>
+<hostnames>
+</hostnames>
+<ports><extraports state="closed" count="1000">
+<extrareasons reason="reset" count="1000" proto="tcp" ports="1-1000"/>
+</extraports>
+</ports>
+</host>
+<host starttime="1718000001" endtime="1718000012"><status state="up" reason="echo-reply" reason_ttl="60"/>
+<address addr="2001:db8:10::2" addrtype="ipv6"/>
+<hostnames>
+</hostnames>
+<ports>
+<port protocol="sctp" portid="2905"><state state="open" reason="init-ack" reason_ttl="60"/><service name="m3ua" method="table" conf="3"/></port>
+<port protocol="udp" portid="53"><state state="open|filtered" reason="no-response" reason_ttl="0"/><service name="domain" method="table" conf="3"/></port>
+</ports>
+</host>
+<host><status state="down" reason="no-response" reason_ttl="0"/>
+<address addr="2001:db8:10::3" addrtype="ipv6"/>
+</host>
+<runstats><finished time="1718000013" timestr="Mon Jun 10 06:13:33 2024" elapsed="13.01" exit="success"/><hosts up="3" down="1" total="4"/>
+</runstats>
+</nmaprun>

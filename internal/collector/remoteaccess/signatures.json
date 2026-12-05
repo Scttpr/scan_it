@@ -1,0 +1,17 @@
+{
+  "signatures": [
+    {"tool": "teamviewer", "ports": ["tcp/5938", "udp/5938"], "domain_suffixes": ["teamviewer.com"],
+     "processes": ["TeamViewer", "TeamViewer.exe", "TeamViewer_Service.exe", "teamviewerd"]},
+    {"tool": "anydesk", "ports": ["tcp/7070", "tcp/6568"], "domain_suffixes": ["anydesk.com"],
+     "processes": ["AnyDesk", "AnyDesk.exe", "anydesk"]},
+    {"tool": "rustdesk", "ports": ["tcp/21115-21119", "udp/21116"], "domain_suffixes": ["rustdesk.com"],
+     "processes": ["rustdesk", "rustdesk.exe", "RustDesk"]},
+    {"tool": "screenconnect", "ports": ["tcp/8041"], "domain_suffixes": ["screenconnect.com"],
+     "processes": ["ScreenConnect.ClientService.exe", "ScreenConnect.WindowsClient.exe"]},
+    {"tool": "splashtop", "domain_suffixes": ["splashtop.com"]},
+    {"tool": "ewon-talk2m", "domain_suffixes": ["talk2m.com"]},
+    {"tool": "secomea", "domain_suffixes": ["secomea.com"]},
+    {"tool": "tosibox", "domain_suffixes": ["tosibox.com"]},
+    {"tool": "vnc", "ports": ["tcp/5900"], "processes": ["winvnc.exe", "tvnserver.exe", "x11vnc", "vncserver", "Xvnc"]}
+  ]
+}

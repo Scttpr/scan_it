@@ -1,0 +1,79 @@
+# Limitations
+
+What scanit has not proven, or does not do, stated plainly. Read it before
+planning a deployment. Security findings that are still open are in the
+[threat model](threat-model.md#code-review-status); the OT-specific gaps and
+their workarounds are in [ot-safety.md](ot-safety.md#known-gaps).
+
+Status as of the fifth review (2026-12-05). There is no release and no
+independent security review.
+
+## Never tested against real equipment
+
+| Area | What was done | What was not |
+|---|---|---|
+| Switches and routers (SNMP, LLDP, MAC and ARP tables) | Decoding tested on recorded walks and synthetic data | No test against a real switch or router |
+| Flow export | NetFlow v5 datagrams sent on loopback reached the server; v9, IPFIX and sFlow decoders tested and fuzzed on hand-built datagrams | No real exporter |
+| PLCs, HMIs, RTUs | — | No industrial device has been scanned, queried or observed |
+| VPN concentrators and firewalls | Parsers tested on documented formats and synthetic lines, fuzzed | No real OpenVPN, WireGuard, strongSwan, pfSense, OPNsense or CEF source |
+| Active scanning with privileges | Unprivileged nmap connect scans under the collector's sandbox settings | SYN scans and OS detection with `CAP_NET_RAW` under the systemd unit |
+| Live packet capture | The collector refuses to start live capture without the capabilities or under `no_new_privs`; the team reports a real-Zeek check | The security team has not run Zeek on a capture interface; capture under a separate Zeek service is untested here |
+
+## Industrial protocols
+
+| Protocol | State |
+|---|---|
+| Modbus/TCP (including device identification) | Decoded by stock Zeek and the collector's generated Zeek policy; mapped from Zeek logs and tested on committed test logs |
+| DNP3 | Decoded by stock Zeek; mapped and tested on committed test logs |
+| S7comm, EtherNet/IP and CIP, BACnet, PROFINET IO | Mapped from the log formats documented by the ICSNPP packages and tested on synthetic logs only. The packages are not shipped and have never been run with scanit; without them these protocols appear only as conversations |
+| LLDP and CDP | Only through SNMP from switches. The passive sensor does not read them |
+| Everything else | Conversations by port, with a protocol name guessed from the port |
+
+## What the data means
+
+- **Flow protocol names are port guesses.** Only names decoded by the
+  passive sensor are marked as decoded.
+- **Host agent edges are sampled sightings**, read from the socket table
+  every 15 seconds by default: a short connection between two readings is
+  missed, and there are no byte counts ("seen during this minute").
+- **Sampled flow export** (sFlow, sampled NetFlow) gives estimates scaled by
+  the announced rate.
+- **Remote-access detection gives hints**, not proof: a port can be reused
+  by another program, and a relay domain only says that a tool was reached.
+  Each hint carries how it was established.
+- **Invisible paths:** cellular modems, out-of-band vendor links, serial
+  lines, and anything that never crosses a mirror port, a flow exporter, a
+  logged VPN or firewall, or a host with an agent.
+- **A device that stayed silent** during a capture, a scan or the life of
+  a forwarding-table entry was not seen.
+- **Zone placement** follows the first collector of a zone that reports the
+  device with an address of that zone; competing claims wait for an
+  operator (see [operations.md](operations.md#conflicting-authority)).
+
+## Platforms
+
+| Component | Linux | Windows | macOS |
+|---|---|---|---|
+| Server | Built, run, tested | Compiles (release build); untested, not a target platform | Compiles (release build); untested, not a target platform |
+| Collector: scanning, SNMP, flow, sensor, imports | Built, run, tested (sensor without live capture here) | Compiles; untested | Compiles; untested |
+| Host agent | Run and measured on Linux | Compiles; untested; the service wrapper is untested | Compiles; untested; without root it sees only the collector user's own sockets |
+
+## Scale
+
+Scale was tested with a synthetic site of about 50,000 devices on one
+machine (`seed-demo --scale`). No real site, no multi-site deployment and no
+long-running installation has been measured.
+
+## Not done
+
+- Single sign-on (OIDC); only local accounts exist.
+- Vulnerability matching (roadmap "later").
+- Signed or encrypted offline bundles.
+- Maintenance windows for active jobs.
+- Rotation of the internal CA.
+- Retention for jobs, merge decisions and attributes that are no longer
+  observed.
+- Commands to change retention periods or to delete one collector's facts
+  (SQL only).
+- A published release, signed artefacts or container images.
+- An independent security review.

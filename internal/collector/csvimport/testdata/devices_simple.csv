@@ -1,0 +1,5 @@
+ip,mac,hostname,vendor,model,kind,zone,serial,os_family,os_version,firmware,location,contact,asset_tag
+10.1.1.5,aa:bb:cc:00:11:22,sw-floor1,Cisco,C9300-24P,switch,office,FCW2233L0AB,IOS XE,17.6.4,,Floor 1 closet,netops,A-00123
+2001:db8:1::5,,ap-lobby.corp.example,Ubiquiti,U6-Pro,AP,office,,,,6.5.28,Lobby ceiling,,A-00124
+10.1.1.7,AABBCC001133,=cmd|' /C calc'!A0,Evil Corp,"line1
+line2",server,office,,,,,,,A-00125

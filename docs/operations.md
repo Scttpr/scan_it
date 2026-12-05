@@ -1,0 +1,227 @@
+# Operations
+
+Day-two operation of a scanit server and its collectors: the review queues,
+revocation, certificates, retention, backup and restore, and what to do
+when something is compromised. Installation is in
+[deployment.md](deployment.md); what each collection path does is in
+[collection.md](collection.md).
+
+> **Status.** scanit is pre-alpha. The procedures below use the commands
+> and RPCs that exist in the code reviewed on 2026-12-05. Where a task has
+> no tool yet, the page says so and gives the SQL or the manual step.
+
+## Roles
+
+| Role | Can |
+|---|---|
+| `viewer` | Read the map, devices, conversations and summaries. Process lists of workstations and mobiles, remote-access accounts and domains contacted by personal machines are withheld. |
+| `operator` | Everything a viewer can, without the withholding; create jobs; work the review queues (merge candidates, quarantined sightings, undo a merge). |
+| `admin` | Everything; sites, zones and their policies, enrolment tokens, revoking collectors. |
+
+Accounts are created and changed on the server host with
+`scanit-server admin create-user`. Running it again for an existing account
+changes its role or password and ends its sessions.
+
+## Review queues
+
+Both queues are in the web app (Review) and need the operator role. Every
+decision is written to the audit log with the person who took it.
+
+### Merge candidates
+
+The server never merges two established devices on the strength of one
+sighting. When a sighting ties them together (a shared serial number, MAC
+address or host name), the pair is queued with the reason.
+
+- **Merge** when the two records are the same machine. The merge is
+  recorded and appears in the device's merge history.
+- **Dismiss** when they are different machines. The pair is pinned: it is
+  never proposed again and never merged automatically.
+- **Undo** a merge from the device's merge history, or from the server host
+  with `scanit-server admin undo-merge --decision <id> --reason <text>`. An
+  address move is recorded but cannot be undone this way.
+
+### Quarantined sightings
+
+A collector bound to a zone may change only its own zone. What it reports
+about another zone is not applied: it is kept, with its content, in the
+quarantine queue. Entry kinds:
+
+| Kind | Meaning | Usual decision |
+|---|---|---|
+| Foreign device or address | A collector described a device or an address of another zone | Discard, unless that collector really should be trusted for that zone (then also consider binding it to the right zone or making it site-wide) |
+| Transit conversation | A collector that does not observe passing traffic reported a conversation between two other zones | Discard |
+| Address-less sighting | A zone-bound collector named a MAC address or serial number nobody knew, without an address of its zone | Apply if the device belongs to that collector's zone |
+| Conflicting authority | Two collectors each placed the same device in their own zone with an address there | See below |
+
+**Apply** replays the sighting under the collector's identity with
+site-wide authority, after the same checks as on ingest. It is refused when
+the collector has been revoked, or when the collector sent different
+content since you loaded the queue (reload and decide again). **Discard**
+keeps the entry as discarded; later repeats are only counted.
+
+### Conflicting authority
+
+When two zone-bound collectors each report the same device (same MAC or
+serial number) with an address of their own zone, the server does not move
+the device: it stays where it was first placed, and both claims are queued.
+Typical causes and the decision:
+
+- A device that really moved between zones (re-cabled, re-addressed): apply
+  the claim of its current zone.
+- A device with legs in two zones (a gateway, a dual-homed server): keep the
+  placement you want to see on the map and discard the other claim; the
+  device remains reachable by both addresses.
+- A wrong or hostile report: discard it, and find out why that collector
+  saw that MAC address or serial number.
+
+Until you decide, the map shows the first placement and the facts of the
+first collector; the other collector's facts wait in the queue. Review this
+kind of entry first.
+
+After an upgrade from a version before the fourth review, device
+placements made by earlier versions are marked unreviewed and are not
+treated as authoritative until a collector of the zone sees the device again
+or an operator confirms it.
+
+## Collectors
+
+### Revoking a collector
+
+Revoke a collector in the web app (Admin, Collectors) or with the
+`RevokeCollector` RPC (admin role). Revocation takes effect on its next
+call: every collector call checks the certificate against the database.
+Pending jobs of that collector are failed. Revoke as part of
+decommissioning its host, and when its key may have been copied.
+
+### Certificates
+
+- A collector certificate is valid for 30 days by default
+  (`--collector-cert-ttl` on the server). A running collector renews it on
+  its own after two thirds of its lifetime; a renewal whose answer was lost
+  is retried with the current certificate.
+- A collector that was stopped past the expiry must enrol again with a new
+  token.
+- The collector API's server certificate is issued by the internal CA when
+  `serve` starts, for the names in `--tls-hosts`. Change the names and
+  restart to get a new one.
+- The internal CA (`ca.key`, `ca.crt` in the server's data directory) has no
+  rotation procedure yet. Replacing it means enrolling every collector
+  again.
+
+## Retention
+
+Retention periods per data class are rows of the `retention` table and are
+enforced every hour by the server. There is no command to change them yet:
+
+```sql
+-- see the current periods
+select data_class, days from retention order by data_class;
+-- shorten one, for example raw evidence to 14 days
+update retention set days = 14 where data_class = 'observations';
+```
+
+Classes include `observations` (raw evidence, 30 days), `flow_stats_60`,
+`flow_stats_3600` and `flow_stats_86400` (traffic volumes; per-source
+volumes follow the one-minute class), `stale_devices`, `stale_conversations`,
+`stale_processes`, `stale_services`, `stale_software`,
+`stale_external_endpoints`, `quarantined_sightings` (30 days) and
+`audit_log`. `jobs`, `merge_decisions` and `attributes` have no retention
+yet. See [privacy.md](privacy.md) before lengthening any period.
+
+## Backup and restore
+
+| What | Where | Why it matters |
+|---|---|---|
+| The database | PostgreSQL | Inventory, history, accounts, audit log |
+| The internal CA | `ca.key` and `ca.crt` in the server's data directory (`/var/lib/scanit-server`, or the `server-state` volume of the compose file) | **The CA key is the crown jewel.** Whoever holds it, together with write access to the database, can mint collector identities. Without it, every collector must enrol again. |
+| Collector policy and credential files | `/etc/scanit/collector/` on each collector | Written by the plant; recreate by hand if lost |
+
+Collector keys are not backed up: enrol a collector again instead.
+
+```sh
+# database, from the server host (custom format, compressed)
+pg_dump --format=custom --file=scanit-$(date +%F).dump "postgres://scanit@127.0.0.1:5432/scanit"
+
+# the CA, as root; keep it in a separate, encrypted location
+tar -C /var/lib/scanit-server -czf scanit-ca-$(date +%F).tar.gz ca.key ca.crt
+```
+
+Encrypt both, store them apart from each other and from the server, and
+limit who can read them. Test a restore:
+
+```sh
+createdb scanit_restore
+pg_restore --dbname=scanit_restore --no-owner scanit-YYYY-MM-DD.dump
+```
+
+To restore a server: install the same or a newer scanit version, restore the
+database, put `ca.key` (mode 0600) and `ca.crt` back into the data
+directory, and start `serve` with `--migrate` (a newer version upgrades the
+schema). Collectors reconnect with their existing certificates.
+
+## Upgrades
+
+1. Back up the database and the CA as above.
+2. Replace the binaries (or images) and restart `serve` with `--migrate`,
+   or run `scanit-server migrate` first.
+3. Read the release notes. After upgrading from a version before the
+   fourth review: device placements made by earlier versions are marked
+   unreviewed and are not treated as authoritative until a collector of the
+   zone sees the device again or an operator confirms it; enrichment facts
+   carried over from earlier versions rank below every live source and are
+   replaced as soon as any collector reports the same fact. Review device
+   zones and external enrichment once the collectors have reported again.
+
+## If something is compromised
+
+### A collector
+
+1. Revoke it at once (web app or `RevokeCollector`).
+2. Isolate its host and treat it like any compromised host of its zone.
+3. Find what it sent: every observation keeps its `collector_id`.
+
+   ```sql
+   select kind, source, count(*), min(observed_at), max(observed_at)
+   from observations where collector_id = '<id>' group by 1, 2;
+   ```
+
+4. Discard its open entries in the quarantine queue.
+5. Its facts are kept per collector and rank by its enrolled modes.
+   There is no command to delete them yet; until there is, an admin can
+   remove them with SQL and let the other collectors' facts show:
+
+   ```sql
+   delete from attributes where collector_id = '<id>';
+   ```
+
+   Devices, links and conversations it created stay until they age out or
+   are reviewed.
+6. If it had the `agent` mode, check which device its agent identifier is
+   attached to (`identifiers` of kind `agent_id`): see the open finding
+   F-41 in the [threat model](threat-model.md#code-review-status).
+7. Enrol a replacement with a new token after the host is rebuilt.
+
+A collector's local policy file is on its own host: a compromised server
+cannot loosen it, but a compromised collector host can. Review the policy
+file and the scan drop-in of the replacement before it runs.
+
+### The server or its database
+
+- Assume the inventory is known to the attacker (it is a map of the
+  network) and that jobs and zone policies may have been changed. Check the
+  audit log for job creation, zone policy changes and token creation.
+- Collectors with a local policy file still refuse anything outside it.
+  Check each local policy file; they are the last line of defence.
+- If the CA key may have been read: create a new data directory (a new CA),
+  restore the database, revoke every collector, and enrol each again with
+  `--ca-fingerprint` of the new CA.
+
+### A user account
+
+Change its password with `admin create-user` (this ends its sessions), or
+change its role to `viewer` while you investigate. Failed logins and
+`login.account_under_attack` events are in the audit log. Browsers that
+signed in before keep a known-device cookie that lets them log in while the
+account is being guessed from elsewhere; it is not ended by a password
+change yet (threat model F-42).

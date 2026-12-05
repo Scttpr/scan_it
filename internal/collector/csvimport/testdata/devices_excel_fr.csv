@@ -1,0 +1,9 @@
+﻿IP Address;MAC;Hostname;Vendor;Model;Type;Zone;Serial Number;Rack / Unit;Notes
+10.20.1.10;00-0E-8C-AA-01-01;PLC-Filler-1.ot.example.;Siemens;S7-1500;PLC;ot-cell-1;S C-X4U123452019;B3/U12;"Main filler; do not scan"
+"10.20.1.11 10.20.1.12";000e.8caa.0102|00:0E:8C:AA:01:03;hmi-2;Siemens;"TP1200 ""Comfort""";hmi;ot-cell-1;;;
+;;;;;;;;;
+10.20.1.300;not-a-mac;;Unknown;;toaster;;;;bad row but vendor only
+192.168.5.20/24;;srv-hist01;Dell;PowerEdge R650;Historian;;N/A;;
+127.0.0.1;ff:ff:ff:ff:ff:ff;localhost;;;;;;;nothing usable
+;3C:52:82:22:22:22;;HP;;workstation
+10.20.1.13;;;;;;;;;;;;extra;cells;ignored

@@ -1,0 +1,12 @@
+# TypeScript client generation for the UI.
+# Run from the repository root:  buf generate --template ui/buf.gen.yaml
+# (or `pnpm gen` inside ui/). Uses the pinned local plugin from node_modules.
+version: v2
+plugins:
+  - local: ui/node_modules/.bin/protoc-gen-es
+    out: ui/src/gen
+    opt:
+      - target=ts
+      - import_extension=none
+inputs:
+  - directory: proto
