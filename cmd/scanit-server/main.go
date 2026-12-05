@@ -37,6 +37,7 @@ import (
 
 	"scanit.local/scanit/internal/server/api"
 	"scanit.local/scanit/internal/server/auth"
+	"scanit.local/scanit/internal/server/changes"
 	"scanit.local/scanit/internal/server/ident"
 	"scanit.local/scanit/internal/server/ingest"
 	"scanit.local/scanit/internal/server/model"
@@ -61,6 +62,8 @@ Usage:
   scanit-server admin undo-merge    undo a recorded device merge
   scanit-server admin zone-summary  aggregated zone-to-zone flow summary (prototype, with timing)
   scanit-server seed-demo      generate a demo site through the ingest path
+  scanit-server backfill-changes  write the change-history backfill of sites not yet done
+                               (also run by migrate and serve --migrate)
   scanit-server healthcheck    exit 0 when the listeners and the database are healthy
   scanit-server version        print the version and build information
 
@@ -94,6 +97,8 @@ func run(args []string) error {
 		return cmdMigrate(ctx, args[1:])
 	case "seed-demo":
 		return cmdSeedDemo(ctx, args[1:])
+	case "backfill-changes":
+		return cmdBackfillChanges(ctx, args[1:])
 	case "admin":
 		if len(args) < 2 {
 			fmt.Fprintf(os.Stderr, usage, version.Version)
@@ -252,7 +257,32 @@ func cmdMigrate(ctx context.Context, args []string) error {
 	if scrubbed > 0 {
 		c.logger().Info("stored observations scrubbed of data the privacy switches do not allow", "rows", scrubbed)
 	}
-	return tasks.EnsurePartitions(ctx, pool, time.Now())
+	if err := tasks.EnsurePartitions(ctx, pool, time.Now()); err != nil {
+		return err
+	}
+	_, err = changes.Backfill(ctx, pool, c.logger(), time.Now())
+	return err
+}
+
+// cmdBackfillChanges writes the change-history backfill (appearance and
+// identity events of the last 30 days, cursors) for every site that has
+// not had it yet. Idempotent; migrate runs it too.
+func cmdBackfillChanges(ctx context.Context, args []string) error {
+	c := newFlags("backfill-changes")
+	if err := c.parse(args); err != nil {
+		return err
+	}
+	pool, err := c.open(ctx)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	res, err := changes.Backfill(ctx, pool, c.logger(), time.Now())
+	if err != nil {
+		return err
+	}
+	fmt.Printf("change history backfilled for %d site(s): %d events\n", res.Sites, res.Events)
+	return nil
 }
 
 func isLoopback(addr string) bool {
@@ -324,6 +354,12 @@ func cmdServe(ctx context.Context, args []string) error {
 		return err
 	}
 	defer pool.Close()
+	if *migrate {
+		// before the listeners open: ingest and the backfill never race
+		if _, err := changes.Backfill(ctx, pool, log, time.Now()); err != nil {
+			return err
+		}
+	}
 	ca, err := pki.LoadOrCreateCA(*dataDir)
 	if err != nil {
 		return err

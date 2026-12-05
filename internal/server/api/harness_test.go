@@ -92,10 +92,11 @@ func (h *harness) count(query string, args ...any) int {
 
 // userClient is a browser-like client: cookie jar, CSRF header.
 type userClient struct {
-	h     *harness
-	http  *http.Client
-	Query scanitv1connect.QueryServiceClient
-	Admin scanitv1connect.AdminServiceClient
+	h       *harness
+	http    *http.Client
+	Query   scanitv1connect.QueryServiceClient
+	Admin   scanitv1connect.AdminServiceClient
+	Changes scanitv1connect.ChangeServiceClient
 }
 
 func csrfInterceptor() connect.UnaryInterceptorFunc {
@@ -115,8 +116,9 @@ func (h *harness) anonymous() *userClient {
 	opt := connect.WithInterceptors(csrfInterceptor())
 	return &userClient{
 		h: h, http: hc,
-		Query: scanitv1connect.NewQueryServiceClient(hc, h.user.URL, opt),
-		Admin: scanitv1connect.NewAdminServiceClient(hc, h.user.URL, opt),
+		Query:   scanitv1connect.NewQueryServiceClient(hc, h.user.URL, opt),
+		Admin:   scanitv1connect.NewAdminServiceClient(hc, h.user.URL, opt),
+		Changes: scanitv1connect.NewChangeServiceClient(hc, h.user.URL, opt),
 	}
 }
 

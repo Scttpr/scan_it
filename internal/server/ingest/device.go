@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	scanitv1 "scanit.local/scanit/gen/scanit/v1"
+	"scanit.local/scanit/internal/server/changes"
 	"scanit.local/scanit/internal/server/ident"
 	"scanit.local/scanit/internal/server/model"
 )
@@ -481,7 +482,9 @@ where d.id = f.id`, ids, deviceKinds())
 	if err != nil {
 		return fmt.Errorf("refresh devices: %w", err)
 	}
-	return nil
+	// Every path that changes what a device looks like ends here: keep its
+	// state record current (and record new devices).
+	return changes.SyncDeviceHistory(ctx, tx, ids)
 }
 
 // identityAttrSQL is true for the attributes that say what a device is:

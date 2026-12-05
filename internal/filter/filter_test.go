@@ -351,3 +351,28 @@ func TestSpeaksAttributePrefix(t *testing.T) {
 		}
 	}
 }
+
+// new: is the first sighting: of the device in a device list, of the
+// conversation in graph and conversation filters.
+func TestNewKey(t *testing.T) {
+	q, err := Parse("new:<7d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Compile(q, ScopeDevices, Options{Now: now})
+	if err != nil || got.Device != "(d.first_seen >= $1)" || got.Flow != "" || got.Args[0] != now.Add(-7*24*time.Hour) {
+		t.Fatalf("devices: %+v %v", got, err)
+	}
+	got, err = Compile(q, ScopeGraph, Options{Now: now})
+	if err != nil || got.Flow != "(c.first_seen >= $1)" || got.Device != "" {
+		t.Fatalf("graph: %+v %v", got, err)
+	}
+	q, _ = Parse("new:>30d")
+	if got, err = Compile(q, ScopeDevices, Options{Now: now}); err != nil || got.Device != "(d.first_seen < $1)" {
+		t.Fatalf("older than: %+v %v", got, err)
+	}
+	q, _ = Parse("new:soon")
+	if _, err := Compile(q, ScopeDevices, Options{Now: now}); err == nil {
+		t.Fatal("invalid duration accepted")
+	}
+}

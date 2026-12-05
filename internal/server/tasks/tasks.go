@@ -27,6 +27,8 @@ var partitioned = [...]struct {
 }{
 	{"observations", 1, 2},
 	{"flow_stats", 14, 2},
+	// partitioned by recording time, like observations
+	{"change_events", 1, 2},
 }
 
 func partitionName(table string, month time.Time) string {
@@ -66,7 +68,7 @@ func partitionDDL(table string, from time.Time) string {
 }
 
 // partitionKeys is the partition key column of each partitioned table.
-var partitionKeys = map[string]string{"observations": "received_at", "flow_stats": "bucket"}
+var partitionKeys = map[string]string{"observations": "received_at", "flow_stats": "bucket", "change_events": "recorded_at"}
 
 func createPartition(ctx context.Context, pool *pgxpool.Pool, table string, from time.Time) error {
 	_, err := pool.Exec(ctx, partitionDDL(table, from))
@@ -90,9 +92,9 @@ func createPartition(ctx context.Context, pool *pgxpool.Pool, table string, from
 				return err
 			}
 		}
-		// observations has an identity column: keep the ids as they are.
+		// observations and change_events have an identity column: keep the ids.
 		insert := "insert into " + parent + " select * from moved"
-		if table == "observations" {
+		if table == "observations" || table == "change_events" {
 			insert = "insert into " + parent + " overriding system value select * from moved"
 		}
 		if _, err := tx.Exec(ctx, "with moved as (delete from "+def+" where "+col+" >= $1 and "+col+" < $2 returning *) "+insert,
@@ -203,8 +205,33 @@ func Retention(ctx context.Context, pool *pgxpool.Pool, now time.Time) (map[stri
 		exec("flow_stats_of_stale", `delete from flow_stats where conversation_id in (
 			select c.id from conversations c join devices d on d.id in (c.src_device, c.dst_device)
 			where d.last_seen < $1)`, c)
+		// change_events is partitioned too: a deleted device's events go
+		// with it (its device_history and device_coverage go by foreign key).
+		exec("change_events_of_stale", `delete from change_events where device_id in (select id from devices where last_seen < $1)`, c)
+		exec("change_events_of_stale", `delete from change_events where peer_device_id in (select id from devices where last_seen < $1)`, c)
 		exec("stale_devices", "delete from devices where last_seen < $1", c)
 	}
+	if c, ok := cutoff("change_events"); ok {
+		dropped, err := dropPartitions(ctx, pool, "change_events", c)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		removed["change_events_partitions"] = dropped
+		exec("change_events", "delete from change_events where recorded_at < $1", c)
+		exec("change_triage", `delete from change_triage where event_recorded_at < $1`, c)
+	}
+	if c, ok := cutoff("device_history"); ok {
+		exec("device_history", "delete from device_history where valid_to < $1", c) // the open row stays
+	}
+	if c, ok := cutoff("device_coverage"); ok {
+		exec("device_coverage", "delete from device_coverage where last_seen < $1", c)
+	}
+	// Merge and move decisions age out (privacy G7); a human split or pin
+	// stays, because it stops the two devices from being merged again.
+	if c, ok := cutoff("merge_decisions"); ok {
+		exec("merge_decisions", "delete from merge_decisions where action in ('merge', 'move') and created_at < $1", c)
+	}
+	exec("change_expectations", "delete from change_expectations where ends_at < $1", now.AddDate(0, 0, -30))
 	if c, ok := cutoff("stale_conversations"); ok {
 		exec("flow_stats_src_of_stale", "delete from flow_stats_src where conversation_id in (select id from conversations where last_seen < $1)", c)
 		exec("flow_stats_of_stale", "delete from flow_stats where conversation_id in (select id from conversations where last_seen < $1)", c)

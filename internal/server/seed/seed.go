@@ -1117,6 +1117,51 @@ func (g *gen) reviewObservations() {
 		attr("device_kind", "server", 45), attr("vendor", "HPE", 35)))
 }
 
+// historyObservations adds identity changes to the change feed through the
+// ingest path: a DHCP lease that moves between two cameras (identity.moved)
+// and a camera first known by address only, then by its MAC, that ingest
+// folds into one device (identity.merged).
+func (g *gen) historyObservations() {
+	at := func(minutesAgo int) *timestamppb.Timestamp {
+		return timestamppb.New(g.now.Add(-time.Duration(minutesAgo) * time.Minute))
+	}
+	device := func(src scanitv1.Source, t *timestamppb.Timestamp, ids []*scanitv1.Identifier, a ...*scanitv1.Attribute) *scanitv1.Observation {
+		return &scanitv1.Observation{Source: src, ObservedAt: t, Kind: &scanitv1.Observation_Device{
+			Device: &scanitv1.DeviceSighting{Identifiers: ids, Attributes: a},
+		}}
+	}
+	camA, camB, camC := g.mac("Axis"), g.mac("Axis"), g.mac("Axis")
+	g.emit("office", device(scanitv1.Source_SOURCE_ARP, at(600), []*scanitv1.Identifier{id(kIP, "10.10.3.230"), id(kMAC, camA)},
+		attr("device_kind", "iot", 40), attr("vendor", "Axis", 35)))
+	g.flush("office")
+	g.emit("office", device(scanitv1.Source_SOURCE_ARP, at(180), []*scanitv1.Identifier{id(kIP, "10.10.3.230"), id(kMAC, camB)},
+		attr("device_kind", "iot", 40), attr("vendor", "Axis", 35)))
+	g.flush("office")
+	g.emit("office", device(scanitv1.Source_SOURCE_NMAP, at(420), []*scanitv1.Identifier{id(kIP, "10.10.3.232"), id(kHost, "cam-lobby")}))
+	g.flush("office")
+	g.emit("office", device(scanitv1.Source_SOURCE_ARP, at(400), []*scanitv1.Identifier{id(kIP, "10.10.3.233"), id(kMAC, camC)},
+		attr("device_kind", "iot", 40), attr("vendor", "Axis", 35)))
+	g.flush("office")
+	g.emit("office", device(scanitv1.Source_SOURCE_ARP, at(90), []*scanitv1.Identifier{id(kIP, "10.10.3.232"), id(kMAC, camC), id(kHost, "cam-lobby")}))
+}
+
+// spreadChanges makes the demo feed look accumulated: the generator ingests
+// days of history in a few seconds, so every event would be recorded "now".
+// The site's events are rewritten in the order they happened, each recorded
+// a minute after it occurred (ids follow), as if the server had been running.
+func spreadChanges(ctx context.Context, pool *pgxpool.Pool, site string) error {
+	_, err := pool.Exec(ctx, `with moved as (delete from change_events where site_id = $1 returning *)
+		insert into change_events (recorded_at, occurred_at, site_id, zone_id, kind, severity, device_id, peer_device_id,
+			conversation_id, external_id, link_id, collector_id, field, old_value, new_value, actor, detail, backfilled)
+		select least(occurred_at + interval '1 minute', now()), occurred_at, site_id, zone_id, kind, severity, device_id, peer_device_id,
+			conversation_id, external_id, link_id, collector_id, field, old_value, new_value, actor, detail, backfilled
+		from moved order by occurred_at, id`, site)
+	if err != nil {
+		return fmt.Errorf("demo change history: %w", err)
+	}
+	return nil
+}
+
 // ------------------------------------------------------------------- run
 
 type collectorDef struct {
@@ -1314,12 +1359,18 @@ func Run(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, opt Options)
 		return nil
 	}
 	g.buildTopology()
-	for _, phase := range []func(){g.deviceObservations, g.linkObservations, func() { g.conversationObservations(opt.Days) }, g.reviewObservations} {
+	for _, phase := range []func(){
+		g.deviceObservations, g.linkObservations, func() { g.conversationObservations(opt.Days) }, g.reviewObservations,
+		g.historyObservations,
+	} {
 		phase()
 		g.flushAll()
 		if g.err != nil {
 			return nil, g.err
 		}
+	}
+	if err := spreadChanges(ctx, pool, sum.SiteID); err != nil {
+		return nil, err
 	}
 	// Fresh statistics after the bulk load, so the first queries are planned well.
 	if _, err := pool.Exec(ctx, "analyze"); err != nil {
@@ -1361,6 +1412,7 @@ func deleteSite(ctx context.Context, pool *pgxpool.Pool, siteID string) error {
 			"delete from flow_stats where conversation_id in (select id from conversations where site_id = $1)",
 			"delete from observations where collector_id in (select id from collectors where site_id = $1)",
 			"delete from merge_decisions where device_a in (select id from devices where site_id = $1)",
+			"delete from change_events where site_id = $1", // partitioned, no foreign key
 			"delete from sites where id = $1",
 		} {
 			if _, err := tx.Exec(ctx, q, siteID); err != nil {

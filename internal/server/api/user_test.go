@@ -291,15 +291,22 @@ func TestRoleMatrix(t *testing.T) {
 		"ListMergeCandidates": "operator", "DismissMergeCandidate": "operator", "UndoMerge": "operator",
 		"ListQuarantinedSightings": "operator", "ResolveQuarantinedSighting": "operator",
 		"CreateSite": "admin", "UpsertZone": "admin", "CreateEnrolmentToken": "admin", "RevokeCollector": "admin",
+		// ChangeService
+		"ListChanges": "viewer", "CountChanges": "viewer", "MarkChangesSeen": "viewer", "ListChangeExpectations": "viewer",
+		"TriageChanges": "operator", "UpsertChangeExpectation": "operator", "DeleteChangeExpectation": "operator",
 	}
 	clients := map[string]*userClient{"": h.anonymous()}
 	for _, role := range []string{"viewer", "operator", "admin"} {
 		clients[role] = h.as(role)
 	}
 	seen := 0
-	services := scanitv1.File_scanit_v1_query_proto.Services()
-	for i := 0; i < services.Len(); i++ {
-		svc := services.Get(i)
+	var svcs []protoreflect.ServiceDescriptor
+	for _, file := range []protoreflect.FileDescriptor{scanitv1.File_scanit_v1_query_proto, scanitv1.File_scanit_v1_changes_proto} {
+		for i := 0; i < file.Services().Len(); i++ {
+			svcs = append(svcs, file.Services().Get(i))
+		}
+	}
+	for _, svc := range svcs {
 		for j := 0; j < svc.Methods().Len(); j++ {
 			method := svc.Methods().Get(j)
 			need, ok := want[string(method.Name())]

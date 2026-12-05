@@ -66,9 +66,20 @@ var procedureRoles = map[string]string{
 	scanitv1connect.AdminServiceUpsertZoneProcedure:                 auth.RoleAdmin,
 	scanitv1connect.AdminServiceCreateEnrolmentTokenProcedure:       auth.RoleAdmin,
 	scanitv1connect.AdminServiceRevokeCollectorProcedure:            auth.RoleAdmin,
+
+	scanitv1connect.ChangeServiceListChangesProcedure:             auth.RoleViewer,
+	scanitv1connect.ChangeServiceCountChangesProcedure:            auth.RoleViewer,
+	scanitv1connect.ChangeServiceMarkChangesSeenProcedure:         auth.RoleViewer, // own cursor only
+	scanitv1connect.ChangeServiceListChangeExpectationsProcedure:  auth.RoleViewer,
+	scanitv1connect.ChangeServiceTriageChangesProcedure:           auth.RoleOperator,
+	scanitv1connect.ChangeServiceUpsertChangeExpectationProcedure: auth.RoleOperator,
+	scanitv1connect.ChangeServiceDeleteChangeExpectationProcedure: auth.RoleOperator,
 }
 
-const adminPrefix = "/" + scanitv1connect.AdminServiceName + "/"
+const (
+	adminPrefix  = "/" + scanitv1connect.AdminServiceName + "/"
+	changePrefix = "/" + scanitv1connect.ChangeServiceName + "/"
+)
 
 type userKey struct{}
 
@@ -177,7 +188,7 @@ func (a *API) auditAfter(ctx context.Context, user *auth.User, st *auditState, c
 	}
 }
 
-// UserHandler serves QueryService, AdminService, /auth/* and, when
+// UserHandler serves QueryService, AdminService, ChangeService, /auth/* and, when
 // configured, the static UI.
 func (a *API) UserHandler() http.Handler {
 	opts := []connect.HandlerOption{
@@ -197,6 +208,7 @@ func (a *API) UserHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(scanitv1connect.NewQueryServiceHandler(queryService{a}, opts...))
 	mux.Handle(scanitv1connect.NewAdminServiceHandler(adminService{a}, opts...))
+	mux.Handle(scanitv1connect.NewChangeServiceHandler(changeService{a}, opts...))
 	mux.HandleFunc("POST /auth/login", a.handleLogin)
 	mux.HandleFunc("POST /auth/logout", a.handleLogout)
 	mux.HandleFunc("GET /auth/me", a.handleMe)
@@ -267,7 +279,7 @@ func jsonError(w http.ResponseWriter, status int, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
-// csrf rejects state-changing requests (AdminService, /auth/login,
+// csrf rejects state-changing requests (AdminService, ChangeService, /auth/login,
 // /auth/logout) without the X-Scanit-Csrf header, and any cross-origin
 // request with a body. A browser cannot add the header cross-site without a
 // CORS preflight, which only the configured origin passes.
@@ -282,7 +294,9 @@ func (a *API) csrf(next http.Handler) http.Handler {
 			jsonError(w, http.StatusForbidden, "cross-origin request refused")
 			return
 		}
-		stateChanging := strings.HasPrefix(r.URL.Path, "/auth/") || strings.HasPrefix(r.URL.Path, adminPrefix)
+		// ChangeService writes (cursor, triage): the whole service needs the header.
+		stateChanging := strings.HasPrefix(r.URL.Path, "/auth/") || strings.HasPrefix(r.URL.Path, adminPrefix) ||
+			strings.HasPrefix(r.URL.Path, changePrefix)
 		if stateChanging && r.Header.Get(CSRFHeader) != "1" {
 			jsonError(w, http.StatusForbidden, "missing "+CSRFHeader+" header")
 			return

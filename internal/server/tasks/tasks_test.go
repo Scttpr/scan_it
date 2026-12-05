@@ -293,3 +293,60 @@ func TestRollupWritesOnlyChanges(t *testing.T) {
 		t.Fatal("an unchanged hourly row was rewritten")
 	}
 }
+
+// Change history retention: old events, closed history rows and merge
+// decisions age out; human split and pin decisions stay; a deleted device
+// takes its events with it.
+func TestChangeHistoryRetention(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	count := func(q string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, "select count(*) from "+q, args...).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		return n
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := EnsurePartitions(ctx, pool, now); err != nil {
+		t.Fatal(err)
+	}
+	var site, live, stale string
+	if err := pool.QueryRow(ctx, "insert into sites (name) values ('s') returning id").Scan(&site); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "insert into devices (site_id) values ($1) returning id", site).Scan(&live); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "insert into devices (site_id, last_seen) values ($1, now() - interval '400 days') returning id", site).Scan(&stale); err != nil {
+		t.Fatal(err)
+	}
+	ev := `insert into change_events (recorded_at, occurred_at, site_id, kind, severity, device_id) values ($1, $1, $2, 'device.appeared', 0, $3)`
+	exec(ev, now.AddDate(0, 0, -200), site, live) // older than 180 days
+	exec(ev, now.AddDate(0, 0, -1), site, live)
+	exec(ev, now.AddDate(0, 0, -1), site, stale) // its device goes
+	exec(`insert into device_history (device_id, valid_from, valid_to) values ($1, now() - interval '500 days', now() - interval '400 days'),
+		($1, now() - interval '400 days', null)`, live)
+	exec(`insert into merge_decisions (action, device_a, device_b, decided_by, created_at) values
+		('merge', $1, $1, 'auto', now() - interval '200 days'), ('move', $1, $1, 'auto', now() - interval '200 days'),
+		('split', $1, $1, 'local:a', now() - interval '200 days'), ('merge', $1, $1, 'auto', now())`, live)
+	if _, err := Retention(ctx, pool, now); err != nil {
+		t.Fatal(err)
+	}
+	if count("change_events") != 1 || count("change_events where device_id = $1", live) != 1 {
+		t.Fatalf("change events left: %d", count("change_events"))
+	}
+	if count("device_history") != 1 || count("device_history where valid_to is null") != 1 {
+		t.Fatal("closed history rows age out, the open one stays")
+	}
+	if count("merge_decisions") != 2 || count("merge_decisions where action = 'split'") != 1 {
+		t.Fatal("merge and move decisions age out; a human split stays")
+	}
+}

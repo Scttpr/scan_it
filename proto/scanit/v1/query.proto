@@ -204,6 +204,8 @@ message ExternalEndpoint {
   string category = 7; // e.g. "cloud", "vendor", "update", "unknown"
   // True when the domain was withheld from the caller's role.
   bool domain_redacted = 8;
+  google.protobuf.Timestamp first_seen = 9;
+  google.protobuf.Timestamp last_seen = 10;
 }
 
 message PhysicalLink {
