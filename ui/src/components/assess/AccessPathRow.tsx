@@ -14,6 +14,7 @@ import { useApi } from '@/api/context';
 import { deviceKindLabel } from '@/api/labels';
 import { ProtoLabel, Time, ToolBadge, ZoneBadge } from '@/components/bits';
 import { Badge, Button, Spinner } from '@/components/ui';
+import { ZoneKind } from '@/gen/scanit/v1/model_pb';
 import type { Conversation, DeviceSummary } from '@/gen/scanit/v1/query_pb';
 import { cn } from '@/lib/cn';
 import { formatTerm } from '@/lib/filter/tokenize';
@@ -149,6 +150,14 @@ export function AccessPathRow({
             <span className="truncate font-medium" title="Entry point">
               {entry ? entry.device?.displayName || entry.device?.primaryIp || entry.id : '—'}
             </span>
+            {entry?.zone?.kind === ZoneKind.OT && (
+              <span
+                className="text-xs font-semibold text-warn"
+                title="The entry point itself sits in an OT zone"
+              >
+                OT
+              </span>
+            )}
             {p.entries.length > 1 && <span className="text-xs text-muted">+{p.entries.length - 1}</span>}
             {maxHops > 0 && (
               <>

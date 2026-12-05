@@ -10,6 +10,7 @@ import {
   reusedRanges,
   stepIndex,
   triageAction,
+  zoneConversations,
   zoneStatus,
 } from '@/components/assess/logic';
 import { scanPosture } from '@/components/ZonePolicyFields';
@@ -18,11 +19,20 @@ import {
   ConversationSchema,
   DeviceSummarySchema,
   ExternalEndpointSchema,
+  FlowSummarySchema,
+  GetGraphSummaryResponseSchema,
   ZonePolicySchema,
   ZoneSchema,
 } from '@/gen/scanit/v1/query_pb';
 import { msToTs } from '@/lib/format';
-import { accessByDevice, buildAccessPaths, filterPaths, pathMapParams, pathTarget } from '@/lib/remoteAccess';
+import {
+  accessByDevice,
+  buildAccessPaths,
+  filterPaths,
+  otDevicesTouched,
+  pathMapParams,
+  pathTarget,
+} from '@/lib/remoteAccess';
 import { AdminPage } from '@/pages/AdminPage';
 import { ReviewPage } from '@/pages/ReviewPage';
 import { currentLocation, renderApp, TEST_NOW } from '@/test/render';
@@ -109,9 +119,89 @@ describe('remote access logic', () => {
     // Nothing reached beyond the entry point: the entry point is the target.
     expect(pathMapParams(tv!)).toEqual({ lens: 'vendors', path: 'e2~hmi', sel: 'd:hmi' });
   });
+
+  it('starts the map trace at a VPN client address joined by account (no edge from the vendor)', () => {
+    // Real server shape: the tunnel (vpn -> vendor) and the client flows (10.99.0.10 -> plc)
+    // are separate conversations, tied only by the account.
+    const zOt = create(ZoneSchema, { id: 'z-ot', name: 'cell-a', kind: ZoneKind.OT });
+    const zRa = create(ZoneSchema, { id: 'z-ra', name: 'remote-access', kind: ZoneKind.DMZ });
+    const dev = (id: string, zoneId: string) => create(DeviceSummarySchema, { id, displayName: id, zoneId });
+    const c = (id: string, src: string, dst: { d?: string; x?: string }, extra: object = {}) =>
+      create(ConversationSchema, {
+        id,
+        srcDeviceId: src,
+        dstDeviceId: dst.d ?? '',
+        dstExternalId: dst.x ?? '',
+        flowClass: 3,
+        remoteAccessAccount: 'integrator-ops',
+        ...extra,
+      });
+    const [p, ...rest] = buildAccessPaths(
+      [
+        c('1', 'vpn', { x: 'e1' }, { remoteAccessTool: 'ipsec' }),
+        c('2', 'client', { d: 'plc' }, { remoteAccessTool: 'openvpn', writesObserved: true }),
+        c('3', 'client', { d: 'eng' }, { remoteAccessTool: 'openvpn' }),
+      ],
+      new Map([
+        ['vpn', dev('vpn', 'z-ra')],
+        ['client', dev('client', 'z-ra')],
+        ['plc', dev('plc', 'z-ot')],
+        ['eng', dev('eng', 'z-ot')],
+      ]),
+      new Map([['e1', create(ExternalEndpointSchema, { id: 'e1', asOrg: 'Integrator' })]]),
+      new Map([
+        ['z-ot', zOt],
+        ['z-ra', zRa],
+      ]),
+    );
+    expect(rest).toEqual([]);
+    expect(p!.linkedByAccount).toBe(true);
+    expect(p!.entries.map((e) => e.id)).toEqual(['vpn', 'client']);
+    // e1~plc has no edge chain on the map ("No path over the visible edges").
+    expect(pathMapParams(p!)).toEqual({ lens: 'vendors', path: 'client~plc', sel: 'd:plc' });
+  });
+
+  it('counts OT entry points among the OT devices a third party reaches', () => {
+    const paths = samplePaths();
+    // TeamViewer lands directly on the OT HMI: it reaches nothing beyond, but it is in OT.
+    expect(paths[1]!.reached).toEqual([]);
+    expect(otDevicesTouched(paths)).toBe(2); // plc (hop 2) and hmi (entry point)
+    expect(otDevicesTouched([paths[1]!])).toBe(1);
+  });
 });
 
 // ------------------------------------------------------------------------------ coverage
+
+describe('coverage conversations per zone', () => {
+  it('counts third-party conversations, which the summary rows leave out', () => {
+    const summary = create(GetGraphSummaryResponseSchema, {
+      flows: [
+        create(FlowSummarySchema, { srcZoneId: 'office', dstZoneId: 'servers', conversations: 10 }),
+        create(FlowSummarySchema, { srcZoneId: 'cell', dstZoneId: 'cell', conversations: 4 }),
+        create(FlowSummarySchema, { srcZoneId: 'dmz', dstAsOrg: 'Microsoft', conversations: 3 }),
+      ],
+      thirdParty: [
+        create(ConversationSchema, { id: 't1', srcDeviceId: 'client', dstDeviceId: 'plc', flowClass: 3 }),
+        create(ConversationSchema, { id: 't2', srcDeviceId: 'vpn', dstExternalId: 'e1', flowClass: 3 }),
+      ],
+      thirdPartyDevices: [
+        create(DeviceSummarySchema, { id: 'client', zoneId: 'remote-access' }),
+        create(DeviceSummarySchema, { id: 'plc', zoneId: 'cell' }),
+        create(DeviceSummarySchema, { id: 'vpn', zoneId: 'dmz' }),
+      ],
+    });
+    const { byZone, total } = zoneConversations(summary);
+    expect(total).toBe(19);
+    expect(Object.fromEntries(byZone)).toEqual({
+      office: 10,
+      servers: 10,
+      cell: 5,
+      dmz: 4,
+      'remote-access': 1,
+    });
+    expect(zoneConversations(undefined).total).toBe(0);
+  });
+});
 
 describe('coverage verdict', () => {
   const now = TEST_NOW;

@@ -142,6 +142,16 @@ describe('remote access', () => {
     expect(map.getAttribute('href')).toContain('lens=vendors');
     expect(map.getAttribute('href')).toContain('path=');
     expect(screen.getByText('Paths with OT writes').nextElementSibling?.textContent).not.toBe('0');
+    // A vendor landing directly on an OT device (TeamViewer on an HMI) reaches OT too.
+    const tv = within(list).getByRole('article', { name: /TeamViewer/ });
+    expect(tv).toHaveTextContent(/hmi-c1-1\s*OT.*0 devices/);
+    // The tiles count entry points, as the "By device reached" view lists them.
+    const tile = (label: string) => Number(screen.getByText(label).nextElementSibling?.textContent);
+    const all = tile('Internal devices reached');
+    expect(tile('OT devices reached')).toBeLessThanOrEqual(all);
+    await user.click(screen.getByRole('radio', { name: /By device reached/ }));
+    const table = screen.getByRole('table', { name: 'Devices reachable by third parties' });
+    expect(within(table).getAllByRole('row')).toHaveLength(all + 1); // and the header
   });
 
   it('filters paths with the shared filter bar and answers "who can reach this device?"', async () => {
@@ -298,6 +308,10 @@ describe('collector health', () => {
     expect(cell2).toHaveTextContent('Not reporting');
     expect(cell2).toHaveTextContent('eth1: link down');
     expect(cell2).toHaveTextContent('51,002 observations');
+    // A component without a start time (optional on the wire) does not read "since —".
+    const agents = screen.getByRole('row', { name: 'Collector agents-office' });
+    expect(agents).toHaveTextContent('41 hosts reporting · 88,210 observations');
+    expect(agents).not.toHaveTextContent('since');
   });
 
   it('explains the visited-domains privacy switch in the zone policy', async () => {

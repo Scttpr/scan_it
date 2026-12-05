@@ -198,6 +198,8 @@ describe('app shell', () => {
     const devices = await screen.findByRole('group', { name: 'Devices' }, { timeout: 6000 });
     const first = within(devices).getAllByRole('option')[0]!;
     expect(first).toHaveAttribute('aria-selected', 'true');
+    // Same-named devices of look-alike OT cells are told apart by their zone.
+    expect(first).toHaveTextContent('ot-cell-1');
     expect(box).toHaveAttribute('aria-activedescendant', first.id);
     await user.keyboard('{ArrowRight}');
     const scope = await screen.findByRole('listbox', { name: /Actions for/ });

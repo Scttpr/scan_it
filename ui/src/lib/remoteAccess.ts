@@ -24,6 +24,8 @@ export interface ReachedDevice {
   hops: number;
   /** Writes to this device were observed on the path. */
   written: boolean;
+  /** The entry point it was reached from (the path's map trace starts there). */
+  from?: string;
 }
 
 export interface AccessPath {
@@ -118,6 +120,7 @@ export function buildAccessPaths(
   const used = new Set<string>();
   for (const p of paths.values()) {
     const seen = new Map<string, number>(p.entries.map((e) => [e.id, 0]));
+    const origin = new Map<string, string>(p.entries.map((e) => [e.id, e.id]));
     let frontier = p.entries.map((e) => e.id);
     for (let hop = 1; frontier.length && hop <= 6; hop++) {
       const next: string[] = [];
@@ -127,12 +130,13 @@ export function buildAccessPaths(
           used.add(c.id);
           if (!seen.has(c.dstDeviceId)) {
             seen.set(c.dstDeviceId, hop);
+            origin.set(c.dstDeviceId, origin.get(id) ?? id);
             next.push(c.dstDeviceId);
           }
         }
       frontier = next;
     }
-    for (const [id, hops] of seen) if (hops > 0) p.reached.push(reach(id, hops));
+    for (const [id, hops] of seen) if (hops > 0) p.reached.push(reach(id, hops, origin.get(id)));
   }
   // Internal third-party conversations no external path leads to.
   for (const c of third) {
@@ -142,12 +146,13 @@ export function buildAccessPaths(
     const p = paths.get(key) ?? paths.set(key, newPath(key, 'Unattributed third party', '', true)).get(key)!;
     entry(p, c.srcDeviceId);
     p.conversations.push(c);
-    if (!p.reached.some((r) => r.id === c.dstDeviceId)) p.reached.push(reach(c.dstDeviceId, 1));
+    if (!p.reached.some((r) => r.id === c.dstDeviceId))
+      p.reached.push(reach(c.dstDeviceId, 1, c.srcDeviceId));
   }
 
-  function reach(id: string, hops: number): ReachedDevice {
+  function reach(id: string, hops: number, from?: string): ReachedDevice {
     const device = devices.get(id);
-    return { id, device, zone: device && zones.get(device.zoneId), hops, written: false };
+    return { id, device, zone: device && zones.get(device.zoneId), hops, written: false, from };
   }
 
   // A VPN hands out its own addresses: the session then shows up as an internal device (the
@@ -211,6 +216,18 @@ export function buildAccessPaths(
 }
 
 // ------------------------------------------------------------------------------ filtering
+
+/**
+ * Distinct OT devices a third party reaches on these paths, entry points included: a vendor
+ * that lands directly on an OT workstation or SCADA server reaches OT as much as one that
+ * hops there.
+ */
+export function otDevicesTouched(paths: readonly AccessPath[]): number {
+  const ids = new Set<string>();
+  for (const p of paths)
+    for (const d of [...p.entries, ...p.reached]) if (d.zone?.kind === ZoneKind.OT) ids.add(d.id);
+  return ids.size;
+}
 
 /** Filter keys the Remote access page understands (the rest of the language is ignored). */
 export const PATH_FILTER_KEYS = ['vendor', 'tool', 'account', 'zone', 'kind', 'name', 'device'] as const;
@@ -351,10 +368,21 @@ export function pathTarget(p: AccessPath): string | undefined {
 /**
  * Map link parameters drawing one path with the third-party lens: from the vendor endpoint
  * (or the entry point when no endpoint was seen) to the path's target, which is selected.
+ *
+ * The trace starts at the vendor endpoint that talked to the entry point the target was
+ * reached from. An entry point joined by account (a VPN-assigned client address) has no
+ * conversation with the vendor endpoint, so the trace starts at that entry point instead:
+ * the map only follows edges.
  */
 export function pathMapParams(p: AccessPath): Record<string, string> {
   const target = pathTarget(p);
-  const from = p.externals[0]?.id ?? p.entries[0]?.id;
+  // The target is a device reached (from one entry point) or, when nothing was reached, an entry point.
+  const reached = p.reached.find((r) => r.id === target);
+  const via = reached ? (reached.from ?? p.entries[0]?.id) : target;
+  const vendor = p.externals.find((e) =>
+    p.conversations.some((c) => c.dstExternalId === e.id && c.srcDeviceId === via),
+  );
+  const from = vendor?.id ?? via ?? p.externals[0]?.id;
   const out: Record<string, string> = { lens: 'vendors' };
   if (from && target && from !== target) out.path = `${from}~${target}`;
   if (target) out.sel = `d:${target}`;
