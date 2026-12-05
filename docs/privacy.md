@@ -61,6 +61,9 @@ Retention values are the defaults inserted by the migrations.
 | Domains named in DNS and TLS by the passive sensor | `conversations.dst_domains`, `external_endpoints.domain` | **Yes, sensitive** on workstation segments | Name external endpoints | **Off**: needs `--sensor-collect-domains` on the collector **and** `collect_domains` on the zone (G16) | 3 | With the conversation | As destination domains |
 | Remote-access accounts (VPN user names, certificate names, WireGuard peer keys, firewall user fields) | `conversations.remote_access_account` | **Yes**: a vendor's staff member or an employee | Know who used a third-party access path | **Off** (`--collect-access-accounts` on the collector; no server switch yet, G18) | 5 | With the conversation: 180 days after last seen | Operator and admin |
 | Sightings held for review | `quarantined_sightings` | Contains whatever the held sighting contained, after scrubbing | Operator review of cross-zone sightings | On | 2 | 30 days (`quarantined_sightings`) | Operator and admin |
+| Change feed: what appeared, merged, split or moved, when, with old and new values | `change_events` | Yes for a personal device: when it first appeared and which address moved to it. Values come only from columns already stored and shown to every role; `detail` holds ids, flags and counts. No domain, process, account or banner is copied (G20) | Show what changed since the last visit; triage | On | 6 | 180 days (`change_events`); a deleted device's events go with it | All roles, with the same redactions as elsewhere (external domains G13, accounts G18). Opening one personal device's history writes `read.device` |
+| Device state history: zone, kind, name, vendor, model, OS, firmware, primary IP and MAC, over time | `device_history` | Yes for a personal device: a timeline of its addresses and names is tracking data. **For workstation and mobile devices the name and primary IP are not recorded** unless the site opts in (`sites.track_personal_history`, off by default) (G20) | Detect attribute changes (phase 2); draw the map as of a past date (phase 5) | On | 6 | Closed rows 365 days after they closed (`device_history`); the current row lives with the device | Not exposed by the API yet |
+| Per-collector freshness of each device | `device_coverage` | As addresses: says which collector saw a device when | Decide when a device is gone (phase 3) | Table only; not written yet | 6 | 30 days (`device_coverage`) | Not exposed |
 | Raw evidence: every sighting as JSON | `observations.payload` | Contains every class above that was collected | Audit of derived facts; re-derivation after a wrong merge | On | 1 | 30 days | Not exposed by the API |
 | Packet payloads, raw flow records, packet captures | Nowhere | — | Not collected | Never | — | — | — |
 
@@ -72,7 +75,9 @@ Retention values are the defaults inserted by the migrations.
 | Password hash (argon2id) | `users.password_hash` | Yes | Local login | Life of the account | Nobody through the API |
 | Admin actions and logins: actor, action, target, detail, client address; failed logins with the name that was tried | `audit_log` | Yes | Accountability | 365 days | Database only (no API yet) |
 | Sessions: hash of the identifier, user, times | `sessions` | Yes | Authentication | Deleted one day after expiry or revocation | Nobody through the API |
-| Who created a job, a token, a merge | `jobs.created_by`, `enrolment_tokens.created_by`, `merge_decisions.decided_by` | Yes | Accountability | None defined | Admin |
+| Who created a job, a token, a merge | `jobs.created_by`, `enrolment_tokens.created_by`, `merge_decisions.decided_by` | Yes | Accountability | Merges and moves 180 days (`merge_decisions`); human splits and pins, jobs and tokens: none defined | Admin |
+| What each user has seen of the change feed | `change_cursors` (user, site, last event id, time) | Yes: when a user last looked | "Unseen since your last visit" across browsers | Life of the account | The user (own cursor only) |
+| Triage of changes: state, reason, who, when | `change_triage.decided_by`, `reason` | Yes | Accountability of acknowledgements | With the event (180 days) | All roles (the reason and the author are shown) |
 
 ### Not collected
 
@@ -114,7 +119,7 @@ requirement below.
 | G4 | User names inside process paths | **Closed on the collector.** With user names off, the host inventory replaces the profile segment (`/home/<user>/...`, `C:\Users\<user>\...`). The server stores paths as received and does not repeat the redaction, so a collector that does not redact (an older version, a hand-made import) can still store a name. |
 | G5 | Read audit | **Partly closed.** For every role, opening a workstation or mobile device (`GetDevice`), one of its conversations (`GetConversation`) or its conversation list (`ListConversations` with `device:`) writes an audit row (`read.device`, `read.conversation`, `read.conversations`). Lists, the graph, search and exports are not audited; exports are made in the browser. |
 | G6 | Privacy switches per zone | **Closed.** Stored per zone, set with `scanit-server admin zone-policy`, audited, off by default. The collector needs its local policy to agree. |
-| G7 | Retention of operational records | **Partly closed.** Expired sessions and enrolment tokens are deleted. `jobs`, `merge_decisions` and `ingest_batches` are kept. |
+| G7 | Retention of operational records | **Partly closed.** Expired sessions and enrolment tokens are deleted. `merge_decisions` has a class (180 days, migration 0011) for merges and address moves; human split and pin decisions are kept because they stop automatic re-merges. `jobs` and `ingest_batches` are kept. |
 | G8 | Excluding a device or zone from communication mapping | **Open.** |
 | G9 | User names in raw evidence | **Closed.** The account name is removed before the observation is stored when the zone's switch is off, and `scanit-server migrate` scrubs evidence stored before the fix. |
 | G10 | Logs | Reviewed. At the default level neither binary logs user names, domains, process names, tokens, passwords, SNMP secrets or the database URL. The collector logs scan targets and device addresses; the server logs collector identifiers and client addresses. The flow receiver logs counters and at most one refused source address per minute. |
@@ -126,6 +131,7 @@ requirement below.
 | G16 | Domain switch on the server | **Closed.** The zone switch `collect_domains` (off by default, `admin zone-policy --collect-domains`) is sent to collectors and applied by the server to every source: with it off, no domain reaches raw evidence, conversations, external endpoints or enrichment (tested). The sensor also needs its local `--sensor-collect-domains`. |
 | G18 | Remote-access accounts | **Partly closed.** Accounts are sent only with the collector's `--collect-access-accounts` (off by default) and are withheld from viewers in every RPC; the `account:` filter is refused to viewers (tested). The zone switch `collect_access_accounts` exists in the contract but the server does not apply it yet (threat model F-43). |
 | G19 | Host agent | Reviewed. Process name and path (profile directory replaced unless user names are allowed), listening and connected sockets sampled every 15 s without volumes, installed software from the package databases; never arguments or environment. |
+| G20 | Change history | **Closed for phase 1.** `change_events` (180 days), `device_history` (365 days) and `device_coverage` (30 days) are their own retention classes; partitions of `change_events` are dropped like observations, and a device deleted by retention takes its events with it. Event values are copied only from columns every role already sees; `detail` holds ids, flags and counts. External domains are resolved at read time, so G13 applies to the feed. For workstation and mobile devices `device_history` stores no name or primary IP and `identity.moved` carries no address, unless the site sets `track_personal_history` (off by default, owner decision). Opening one personal device's history (`ListChanges` with `device_id`) writes `read.device`. New IT-to-internet conversations are counted per hour, not listed. The per-user cursor (`change_cursors`) records when a user last looked. Not exposed yet: `device_history` itself. |
 | G17 | Passive sensor | Reviewed. It keeps only the Zeek logs it maps: connections, DHCP (host names, client addresses), known hosts and services, software recognised in traffic (for example client programs and their versions), industrial protocol identification, and DNS and TLS names only with `--sensor-collect-domains`. No payload, no file extraction. Positions in the logs are kept in the state directory; in the supervised way rotated logs are deleted once read. |
 
 ## Personal data at a glance
@@ -149,6 +155,7 @@ evidence, not audited per read).
 | DHCP host names, software seen in traffic | Needs the sensor | None | With the device; software 180 days | Yes | Yes | No |
 | Raw evidence of all of the above | On | Scrubbed by the same switches before storage | 30 days | Not exposed | Not exposed | — |
 | Sightings held for review | On | Scrubbed by the same switches | 30 days | No | Yes | Decisions audited |
+| Change feed and device history of personal devices | On; names and addresses of workstations and mobiles not kept in history | `sites.track_personal_history` (off) | Events 180 days; history 365 days | Yes, with the usual redactions | Yes | Yes: `read.device` for one device's history |
 | scanit users: accounts, logins, failed logins, client addresses | On | None | Audit log 365 days; sessions until a day after expiry | No | Admin (database only) | — |
 
 ## DPIA summary an operator can reuse
@@ -271,8 +278,11 @@ Also:
   hourly. Change a value with SQL; there is no command for it yet.
 - **Access and erasure requests.** A person's data can be found by searching
   for their host name, addresses or user name. There is no dedicated export
-  or erasure function yet. Deleting a device removes its dependent rows;
-  raw observations age out in 30 days by default.
+  or erasure function yet. Deleting a device removes its dependent rows
+  (including `device_history`); its `change_events` rows have no foreign key
+  and must be deleted too (`delete from change_events where device_id = $1
+  or peer_device_id = $1`), as the retention task does. Raw observations age
+  out in 30 days by default.
 - **Records of processing.** Add scanit to your register, with the data
   classes above.
 - **Security of processing.** See [deployment.md](deployment.md) and
@@ -313,6 +323,7 @@ decision.
 | PRIV-18 | Strip user names from the raw evidence when the switch is off. | Server | Implemented (G9). |
 | PRIV-19 | A switch for SNMP `sysLocation`, and retention for attributes that are no longer observed. | Product lead, server | Proposal |
 | PRIV-20 | Withhold the domain of external endpoints from viewers on conversations of workstation and mobile devices, in every RPC that returns or searches it. | Server, UI | Implemented (G13). |
-| PRIV-21 | Retention for `quarantined_sightings`, `jobs`, `merge_decisions` and `attributes` that are no longer observed. | Product lead, server | Partly: `quarantined_sightings` has a class (30 days); the others are proposals (G7). |
+| PRIV-21 | Retention for `quarantined_sightings`, `jobs`, `merge_decisions` and `attributes` that are no longer observed. | Product lead, server | Partly: `quarantined_sightings` (30 days) and `merge_decisions` (180 days, merges and moves only) have a class; the others are proposals (G7). |
+| PRIV-24 | Change history: own retention classes, no new data class in events, no name or address timeline of personal devices unless the site opts in, read audit for a personal device's history. | Server | Implemented for phase 1 (G20). |
 | PRIV-22 | A per-zone switch for domains, applied by the server and required on the collector as well. | Server, collector | Implemented (G16). |
 | PRIV-23 | Remote-access accounts from VPN and firewall logs are personal data: off by default, gated like user names, with their own retention. | Collector, server | Partly: off by default on the collector and withheld from viewers; no zone switch on the server yet, no own retention class (accounts live with the conversation, 180 days) (G18). |

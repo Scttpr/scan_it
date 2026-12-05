@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	scanitv1 "scanit.local/scanit/gen/scanit/v1"
+	"scanit.local/scanit/internal/server/changes"
 	"scanit.local/scanit/internal/server/ident"
 	"scanit.local/scanit/internal/server/ingest"
 	"scanit.local/scanit/internal/server/jobsafety"
@@ -524,8 +525,21 @@ func (s adminService) SplitDevice(ctx context.Context, req *connect.Request[scan
 		if moved >= total {
 			return invalidArg("at least one identifier must stay on the original device")
 		}
-		if _, err := tx.Exec(ctx, `insert into merge_decisions (action, device_a, device_b, detail, reason, decided_by)
-			values ('split', $1, $2, $3, $4, $5)`, id, newID, map[string]any{"identifiers": detail}, reason, userFrom(ctx).Subject); err != nil {
+		var decision int64
+		if err := tx.QueryRow(ctx, `insert into merge_decisions (action, device_a, device_b, detail, reason, decided_by)
+			values ('split', $1, $2, $3, $4, $5) returning id`, id, newID, map[string]any{"identifiers": detail}, reason, userFrom(ctx).Subject).
+			Scan(&decision); err != nil {
+			return err
+		}
+		if err := changes.Identity(ctx, tx, changes.IdentityEvent{
+			Kind: "identity.split", DecisionID: decision,
+			DeviceID: id, PeerID: newID, DecidedBy: userFrom(ctx).Subject,
+		}); err != nil {
+			return err
+		}
+		// The split-off device is announced by identity.split, not as a new
+		// device: open its state record now (RefreshDevices fills it in).
+		if _, err := tx.Exec(ctx, "insert into device_history (device_id, valid_from) values ($1, now())", newID); err != nil {
 			return err
 		}
 		if err := ingest.RefreshDevices(ctx, tx, []string{id, newID}); err != nil {

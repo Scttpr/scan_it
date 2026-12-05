@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	scanitv1 "scanit.local/scanit/gen/scanit/v1"
+	"scanit.local/scanit/internal/server/changes"
 	"scanit.local/scanit/internal/server/ident"
 	"scanit.local/scanit/internal/server/model"
 )
@@ -349,10 +350,18 @@ func (b *batch) resolve(ctx context.Context, ids []ident.ID, obsZone *zoneInfo, 
 					r.id, target, at); err != nil {
 					return "", fmt.Errorf("move identifier: %w", err)
 				}
-				if _, err := b.tx.Exec(ctx, `insert into merge_decisions (action, device_a, device_b, detail, reason, decided_by)
-					values ('move', $1, $2, $3, 'address now held by another device', 'auto')`, target, other,
-					map[string]any{"kind": string(r.kind), "value": r.value, "zone_id": r.zone, "collector_id": b.col.ID}); err != nil {
+				var decision int64
+				if err := b.tx.QueryRow(ctx, `insert into merge_decisions (action, device_a, device_b, detail, reason, decided_by)
+					values ('move', $1, $2, $3, 'address now held by another device', 'auto') returning id`, target, other,
+					map[string]any{"kind": string(r.kind), "value": r.value, "zone_id": r.zone, "collector_id": b.col.ID}).Scan(&decision); err != nil {
 					return "", fmt.Errorf("record identifier move: %w", err)
+				}
+				if err := changes.Identity(ctx, b.tx, changes.IdentityEvent{
+					Kind: "identity.moved", DecisionID: decision,
+					DeviceID: target, PeerID: other, DecidedBy: "auto", Field: string(r.kind), Value: r.value,
+					CollectorID: b.col.ID, At: at,
+				}); err != nil {
+					return "", err
 				}
 				moved[r.id] = true
 				b.dirty[other] = struct{}{}

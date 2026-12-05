@@ -1234,7 +1234,9 @@ type ExternalEndpoint struct {
 	Country  string                 `protobuf:"bytes,6,opt,name=country,proto3" json:"country,omitempty"`   // ISO 3166-1 alpha-2
 	Category string                 `protobuf:"bytes,7,opt,name=category,proto3" json:"category,omitempty"` // e.g. "cloud", "vendor", "update", "unknown"
 	// True when the domain was withheld from the caller's role.
-	DomainRedacted bool `protobuf:"varint,8,opt,name=domain_redacted,json=domainRedacted,proto3" json:"domain_redacted,omitempty"`
+	DomainRedacted bool                   `protobuf:"varint,8,opt,name=domain_redacted,json=domainRedacted,proto3" json:"domain_redacted,omitempty"`
+	FirstSeen      *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=first_seen,json=firstSeen,proto3" json:"first_seen,omitempty"`
+	LastSeen       *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=last_seen,json=lastSeen,proto3" json:"last_seen,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -1323,6 +1325,20 @@ func (x *ExternalEndpoint) GetDomainRedacted() bool {
 		return x.DomainRedacted
 	}
 	return false
+}
+
+func (x *ExternalEndpoint) GetFirstSeen() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FirstSeen
+	}
+	return nil
+}
+
+func (x *ExternalEndpoint) GetLastSeen() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastSeen
+	}
+	return nil
 }
 
 type PhysicalLink struct {
@@ -5438,7 +5454,7 @@ const file_scanit_v1_query_proto_rawDesc = "" +
 	"decided_by\x18\x03 \x01(\tR\tdecidedBy\x12\x16\n" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\x12*\n" +
 	"\x02at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12\x1a\n" +
-	"\bundoable\x18\x06 \x01(\bR\bundoable\"\xd2\x01\n" +
+	"\bundoable\x18\x06 \x01(\bR\bundoable\"\xc6\x02\n" +
 	"\x10ExternalEndpoint\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x0e\n" +
 	"\x02ip\x18\x02 \x01(\tR\x02ip\x12\x16\n" +
@@ -5447,7 +5463,11 @@ const file_scanit_v1_query_proto_rawDesc = "" +
 	"\x06as_org\x18\x05 \x01(\tR\x05asOrg\x12\x18\n" +
 	"\acountry\x18\x06 \x01(\tR\acountry\x12\x1a\n" +
 	"\bcategory\x18\a \x01(\tR\bcategory\x12'\n" +
-	"\x0fdomain_redacted\x18\b \x01(\bR\x0edomainRedacted\"\x96\x02\n" +
+	"\x0fdomain_redacted\x18\b \x01(\bR\x0edomainRedacted\x129\n" +
+	"\n" +
+	"first_seen\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tfirstSeen\x127\n" +
+	"\tlast_seen\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\blastSeen\"\x96\x02\n" +
 	"\fPhysicalLink\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\va_device_id\x18\x02 \x01(\tR\taDeviceId\x12\x1f\n" +
@@ -5937,138 +5957,140 @@ var file_scanit_v1_query_proto_depIdxs = []int32{
 	9,   // 24: scanit.v1.Device.processes:type_name -> scanit.v1.DeviceProcess
 	12,  // 25: scanit.v1.Device.merge_history:type_name -> scanit.v1.MergeRecord
 	75,  // 26: scanit.v1.MergeRecord.at:type_name -> google.protobuf.Timestamp
-	80,  // 27: scanit.v1.PhysicalLink.kind:type_name -> scanit.v1.LinkKind
-	75,  // 28: scanit.v1.PhysicalLink.last_seen:type_name -> google.protobuf.Timestamp
-	81,  // 29: scanit.v1.Conversation.flow_class:type_name -> scanit.v1.FlowClass
-	77,  // 30: scanit.v1.Conversation.transport:type_name -> scanit.v1.Transport
-	75,  // 31: scanit.v1.Conversation.first_seen:type_name -> google.protobuf.Timestamp
-	75,  // 32: scanit.v1.Conversation.last_seen:type_name -> google.protobuf.Timestamp
-	74,  // 33: scanit.v1.Conversation.sources:type_name -> scanit.v1.Source
-	82,  // 34: scanit.v1.Conversation.remote_access_evidence:type_name -> scanit.v1.RemoteAccessEvidence
-	75,  // 35: scanit.v1.TimeRange.from:type_name -> google.protobuf.Timestamp
-	75,  // 36: scanit.v1.TimeRange.to:type_name -> google.protobuf.Timestamp
-	1,   // 37: scanit.v1.ListSitesResponse.sites:type_name -> scanit.v1.Site
-	2,   // 38: scanit.v1.ListZonesResponse.zones:type_name -> scanit.v1.Zone
-	10,  // 39: scanit.v1.ListDevicesResponse.devices:type_name -> scanit.v1.DeviceSummary
-	11,  // 40: scanit.v1.GetDeviceResponse.device:type_name -> scanit.v1.Device
-	0,   // 41: scanit.v1.GetGraphRequest.layers:type_name -> scanit.v1.GraphLayer
-	16,  // 42: scanit.v1.GetGraphRequest.window:type_name -> scanit.v1.TimeRange
-	2,   // 43: scanit.v1.GetGraphResponse.zones:type_name -> scanit.v1.Zone
-	10,  // 44: scanit.v1.GetGraphResponse.devices:type_name -> scanit.v1.DeviceSummary
-	13,  // 45: scanit.v1.GetGraphResponse.externals:type_name -> scanit.v1.ExternalEndpoint
-	14,  // 46: scanit.v1.GetGraphResponse.links:type_name -> scanit.v1.PhysicalLink
-	15,  // 47: scanit.v1.GetGraphResponse.conversations:type_name -> scanit.v1.Conversation
-	16,  // 48: scanit.v1.GetConversationRequest.window:type_name -> scanit.v1.TimeRange
-	75,  // 49: scanit.v1.FlowBucket.start:type_name -> google.protobuf.Timestamp
-	15,  // 50: scanit.v1.GetConversationResponse.conversation:type_name -> scanit.v1.Conversation
-	28,  // 51: scanit.v1.GetConversationResponse.buckets:type_name -> scanit.v1.FlowBucket
-	10,  // 52: scanit.v1.GetConversationResponse.src_device:type_name -> scanit.v1.DeviceSummary
-	10,  // 53: scanit.v1.GetConversationResponse.dst_device:type_name -> scanit.v1.DeviceSummary
-	13,  // 54: scanit.v1.GetConversationResponse.dst_external:type_name -> scanit.v1.ExternalEndpoint
-	16,  // 55: scanit.v1.GetGraphSummaryRequest.window:type_name -> scanit.v1.TimeRange
-	81,  // 56: scanit.v1.FlowSummary.flow_class:type_name -> scanit.v1.FlowClass
-	79,  // 57: scanit.v1.KindCount.kind:type_name -> scanit.v1.DeviceKind
-	32,  // 58: scanit.v1.ZoneKinds.kinds:type_name -> scanit.v1.KindCount
-	2,   // 59: scanit.v1.GetGraphSummaryResponse.zones:type_name -> scanit.v1.Zone
-	31,  // 60: scanit.v1.GetGraphSummaryResponse.flows:type_name -> scanit.v1.FlowSummary
-	34,  // 61: scanit.v1.GetGraphSummaryResponse.links:type_name -> scanit.v1.LinkSummary
-	15,  // 62: scanit.v1.GetGraphSummaryResponse.third_party:type_name -> scanit.v1.Conversation
-	10,  // 63: scanit.v1.GetGraphSummaryResponse.third_party_devices:type_name -> scanit.v1.DeviceSummary
-	13,  // 64: scanit.v1.GetGraphSummaryResponse.third_party_externals:type_name -> scanit.v1.ExternalEndpoint
-	33,  // 65: scanit.v1.GetGraphSummaryResponse.zone_kinds:type_name -> scanit.v1.ZoneKinds
-	16,  // 66: scanit.v1.ListConversationsRequest.window:type_name -> scanit.v1.TimeRange
-	15,  // 67: scanit.v1.ListConversationsResponse.conversations:type_name -> scanit.v1.Conversation
-	10,  // 68: scanit.v1.ListConversationsResponse.devices:type_name -> scanit.v1.DeviceSummary
-	13,  // 69: scanit.v1.ListConversationsResponse.externals:type_name -> scanit.v1.ExternalEndpoint
-	10,  // 70: scanit.v1.SearchHit.device:type_name -> scanit.v1.DeviceSummary
-	13,  // 71: scanit.v1.SearchHit.external:type_name -> scanit.v1.ExternalEndpoint
-	2,   // 72: scanit.v1.SearchHit.zone:type_name -> scanit.v1.Zone
-	39,  // 73: scanit.v1.SearchResponse.hits:type_name -> scanit.v1.SearchHit
-	1,   // 74: scanit.v1.CreateSiteResponse.site:type_name -> scanit.v1.Site
-	2,   // 75: scanit.v1.UpsertZoneRequest.zone:type_name -> scanit.v1.Zone
-	2,   // 76: scanit.v1.UpsertZoneResponse.zone:type_name -> scanit.v1.Zone
-	83,  // 77: scanit.v1.CreateEnrolmentTokenRequest.modes:type_name -> scanit.v1.CollectorMode
-	75,  // 78: scanit.v1.CreateEnrolmentTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
-	83,  // 79: scanit.v1.Collector.modes:type_name -> scanit.v1.CollectorMode
-	75,  // 80: scanit.v1.Collector.enrolled_at:type_name -> google.protobuf.Timestamp
-	75,  // 81: scanit.v1.Collector.last_seen:type_name -> google.protobuf.Timestamp
-	84,  // 82: scanit.v1.Collector.components:type_name -> scanit.v1.ComponentStatus
-	75,  // 83: scanit.v1.Collector.certificate_expires:type_name -> google.protobuf.Timestamp
-	47,  // 84: scanit.v1.ListCollectorsResponse.collectors:type_name -> scanit.v1.Collector
-	85,  // 85: scanit.v1.CreateJobRequest.job:type_name -> scanit.v1.Job
-	85,  // 86: scanit.v1.JobRecord.job:type_name -> scanit.v1.Job
-	86,  // 87: scanit.v1.JobRecord.status:type_name -> scanit.v1.JobStatus
-	75,  // 88: scanit.v1.JobRecord.created_at:type_name -> google.protobuf.Timestamp
-	75,  // 89: scanit.v1.JobRecord.started_at:type_name -> google.protobuf.Timestamp
-	75,  // 90: scanit.v1.JobRecord.finished_at:type_name -> google.protobuf.Timestamp
-	54,  // 91: scanit.v1.ListJobsResponse.jobs:type_name -> scanit.v1.JobRecord
-	11,  // 92: scanit.v1.MergeDevicesResponse.device:type_name -> scanit.v1.Device
-	87,  // 93: scanit.v1.SplitDeviceRequest.identifiers:type_name -> scanit.v1.Identifier
-	11,  // 94: scanit.v1.SplitDeviceResponse.original:type_name -> scanit.v1.Device
-	11,  // 95: scanit.v1.SplitDeviceResponse.created:type_name -> scanit.v1.Device
-	10,  // 96: scanit.v1.MergeCandidate.device_a:type_name -> scanit.v1.DeviceSummary
-	10,  // 97: scanit.v1.MergeCandidate.device_b:type_name -> scanit.v1.DeviceSummary
-	87,  // 98: scanit.v1.MergeCandidate.shared_identifiers:type_name -> scanit.v1.Identifier
-	75,  // 99: scanit.v1.MergeCandidate.created_at:type_name -> google.protobuf.Timestamp
-	61,  // 100: scanit.v1.ListMergeCandidatesResponse.candidates:type_name -> scanit.v1.MergeCandidate
-	11,  // 101: scanit.v1.UndoMergeResponse.survivor:type_name -> scanit.v1.Device
-	11,  // 102: scanit.v1.UndoMergeResponse.restored:type_name -> scanit.v1.Device
-	10,  // 103: scanit.v1.QuarantinedSighting.target_device:type_name -> scanit.v1.DeviceSummary
-	87,  // 104: scanit.v1.QuarantinedSighting.identifiers:type_name -> scanit.v1.Identifier
-	4,   // 105: scanit.v1.QuarantinedSighting.facts:type_name -> scanit.v1.Fact
-	75,  // 106: scanit.v1.QuarantinedSighting.observed_at:type_name -> google.protobuf.Timestamp
-	68,  // 107: scanit.v1.ListQuarantinedSightingsResponse.sightings:type_name -> scanit.v1.QuarantinedSighting
-	17,  // 108: scanit.v1.QueryService.ListSites:input_type -> scanit.v1.ListSitesRequest
-	19,  // 109: scanit.v1.QueryService.ListZones:input_type -> scanit.v1.ListZonesRequest
-	21,  // 110: scanit.v1.QueryService.ListDevices:input_type -> scanit.v1.ListDevicesRequest
-	23,  // 111: scanit.v1.QueryService.GetDevice:input_type -> scanit.v1.GetDeviceRequest
-	25,  // 112: scanit.v1.QueryService.GetGraph:input_type -> scanit.v1.GetGraphRequest
-	27,  // 113: scanit.v1.QueryService.GetConversation:input_type -> scanit.v1.GetConversationRequest
-	36,  // 114: scanit.v1.QueryService.ListConversations:input_type -> scanit.v1.ListConversationsRequest
-	30,  // 115: scanit.v1.QueryService.GetGraphSummary:input_type -> scanit.v1.GetGraphSummaryRequest
-	38,  // 116: scanit.v1.QueryService.Search:input_type -> scanit.v1.SearchRequest
-	41,  // 117: scanit.v1.AdminService.CreateSite:input_type -> scanit.v1.CreateSiteRequest
-	43,  // 118: scanit.v1.AdminService.UpsertZone:input_type -> scanit.v1.UpsertZoneRequest
-	45,  // 119: scanit.v1.AdminService.CreateEnrolmentToken:input_type -> scanit.v1.CreateEnrolmentTokenRequest
-	48,  // 120: scanit.v1.AdminService.ListCollectors:input_type -> scanit.v1.ListCollectorsRequest
-	50,  // 121: scanit.v1.AdminService.RevokeCollector:input_type -> scanit.v1.RevokeCollectorRequest
-	52,  // 122: scanit.v1.AdminService.CreateJob:input_type -> scanit.v1.CreateJobRequest
-	55,  // 123: scanit.v1.AdminService.ListJobs:input_type -> scanit.v1.ListJobsRequest
-	57,  // 124: scanit.v1.AdminService.MergeDevices:input_type -> scanit.v1.MergeDevicesRequest
-	59,  // 125: scanit.v1.AdminService.SplitDevice:input_type -> scanit.v1.SplitDeviceRequest
-	62,  // 126: scanit.v1.AdminService.ListMergeCandidates:input_type -> scanit.v1.ListMergeCandidatesRequest
-	64,  // 127: scanit.v1.AdminService.DismissMergeCandidate:input_type -> scanit.v1.DismissMergeCandidateRequest
-	66,  // 128: scanit.v1.AdminService.UndoMerge:input_type -> scanit.v1.UndoMergeRequest
-	69,  // 129: scanit.v1.AdminService.ListQuarantinedSightings:input_type -> scanit.v1.ListQuarantinedSightingsRequest
-	71,  // 130: scanit.v1.AdminService.ResolveQuarantinedSighting:input_type -> scanit.v1.ResolveQuarantinedSightingRequest
-	18,  // 131: scanit.v1.QueryService.ListSites:output_type -> scanit.v1.ListSitesResponse
-	20,  // 132: scanit.v1.QueryService.ListZones:output_type -> scanit.v1.ListZonesResponse
-	22,  // 133: scanit.v1.QueryService.ListDevices:output_type -> scanit.v1.ListDevicesResponse
-	24,  // 134: scanit.v1.QueryService.GetDevice:output_type -> scanit.v1.GetDeviceResponse
-	26,  // 135: scanit.v1.QueryService.GetGraph:output_type -> scanit.v1.GetGraphResponse
-	29,  // 136: scanit.v1.QueryService.GetConversation:output_type -> scanit.v1.GetConversationResponse
-	37,  // 137: scanit.v1.QueryService.ListConversations:output_type -> scanit.v1.ListConversationsResponse
-	35,  // 138: scanit.v1.QueryService.GetGraphSummary:output_type -> scanit.v1.GetGraphSummaryResponse
-	40,  // 139: scanit.v1.QueryService.Search:output_type -> scanit.v1.SearchResponse
-	42,  // 140: scanit.v1.AdminService.CreateSite:output_type -> scanit.v1.CreateSiteResponse
-	44,  // 141: scanit.v1.AdminService.UpsertZone:output_type -> scanit.v1.UpsertZoneResponse
-	46,  // 142: scanit.v1.AdminService.CreateEnrolmentToken:output_type -> scanit.v1.CreateEnrolmentTokenResponse
-	49,  // 143: scanit.v1.AdminService.ListCollectors:output_type -> scanit.v1.ListCollectorsResponse
-	51,  // 144: scanit.v1.AdminService.RevokeCollector:output_type -> scanit.v1.RevokeCollectorResponse
-	53,  // 145: scanit.v1.AdminService.CreateJob:output_type -> scanit.v1.CreateJobResponse
-	56,  // 146: scanit.v1.AdminService.ListJobs:output_type -> scanit.v1.ListJobsResponse
-	58,  // 147: scanit.v1.AdminService.MergeDevices:output_type -> scanit.v1.MergeDevicesResponse
-	60,  // 148: scanit.v1.AdminService.SplitDevice:output_type -> scanit.v1.SplitDeviceResponse
-	63,  // 149: scanit.v1.AdminService.ListMergeCandidates:output_type -> scanit.v1.ListMergeCandidatesResponse
-	65,  // 150: scanit.v1.AdminService.DismissMergeCandidate:output_type -> scanit.v1.DismissMergeCandidateResponse
-	67,  // 151: scanit.v1.AdminService.UndoMerge:output_type -> scanit.v1.UndoMergeResponse
-	70,  // 152: scanit.v1.AdminService.ListQuarantinedSightings:output_type -> scanit.v1.ListQuarantinedSightingsResponse
-	72,  // 153: scanit.v1.AdminService.ResolveQuarantinedSighting:output_type -> scanit.v1.ResolveQuarantinedSightingResponse
-	131, // [131:154] is the sub-list for method output_type
-	108, // [108:131] is the sub-list for method input_type
-	108, // [108:108] is the sub-list for extension type_name
-	108, // [108:108] is the sub-list for extension extendee
-	0,   // [0:108] is the sub-list for field type_name
+	75,  // 27: scanit.v1.ExternalEndpoint.first_seen:type_name -> google.protobuf.Timestamp
+	75,  // 28: scanit.v1.ExternalEndpoint.last_seen:type_name -> google.protobuf.Timestamp
+	80,  // 29: scanit.v1.PhysicalLink.kind:type_name -> scanit.v1.LinkKind
+	75,  // 30: scanit.v1.PhysicalLink.last_seen:type_name -> google.protobuf.Timestamp
+	81,  // 31: scanit.v1.Conversation.flow_class:type_name -> scanit.v1.FlowClass
+	77,  // 32: scanit.v1.Conversation.transport:type_name -> scanit.v1.Transport
+	75,  // 33: scanit.v1.Conversation.first_seen:type_name -> google.protobuf.Timestamp
+	75,  // 34: scanit.v1.Conversation.last_seen:type_name -> google.protobuf.Timestamp
+	74,  // 35: scanit.v1.Conversation.sources:type_name -> scanit.v1.Source
+	82,  // 36: scanit.v1.Conversation.remote_access_evidence:type_name -> scanit.v1.RemoteAccessEvidence
+	75,  // 37: scanit.v1.TimeRange.from:type_name -> google.protobuf.Timestamp
+	75,  // 38: scanit.v1.TimeRange.to:type_name -> google.protobuf.Timestamp
+	1,   // 39: scanit.v1.ListSitesResponse.sites:type_name -> scanit.v1.Site
+	2,   // 40: scanit.v1.ListZonesResponse.zones:type_name -> scanit.v1.Zone
+	10,  // 41: scanit.v1.ListDevicesResponse.devices:type_name -> scanit.v1.DeviceSummary
+	11,  // 42: scanit.v1.GetDeviceResponse.device:type_name -> scanit.v1.Device
+	0,   // 43: scanit.v1.GetGraphRequest.layers:type_name -> scanit.v1.GraphLayer
+	16,  // 44: scanit.v1.GetGraphRequest.window:type_name -> scanit.v1.TimeRange
+	2,   // 45: scanit.v1.GetGraphResponse.zones:type_name -> scanit.v1.Zone
+	10,  // 46: scanit.v1.GetGraphResponse.devices:type_name -> scanit.v1.DeviceSummary
+	13,  // 47: scanit.v1.GetGraphResponse.externals:type_name -> scanit.v1.ExternalEndpoint
+	14,  // 48: scanit.v1.GetGraphResponse.links:type_name -> scanit.v1.PhysicalLink
+	15,  // 49: scanit.v1.GetGraphResponse.conversations:type_name -> scanit.v1.Conversation
+	16,  // 50: scanit.v1.GetConversationRequest.window:type_name -> scanit.v1.TimeRange
+	75,  // 51: scanit.v1.FlowBucket.start:type_name -> google.protobuf.Timestamp
+	15,  // 52: scanit.v1.GetConversationResponse.conversation:type_name -> scanit.v1.Conversation
+	28,  // 53: scanit.v1.GetConversationResponse.buckets:type_name -> scanit.v1.FlowBucket
+	10,  // 54: scanit.v1.GetConversationResponse.src_device:type_name -> scanit.v1.DeviceSummary
+	10,  // 55: scanit.v1.GetConversationResponse.dst_device:type_name -> scanit.v1.DeviceSummary
+	13,  // 56: scanit.v1.GetConversationResponse.dst_external:type_name -> scanit.v1.ExternalEndpoint
+	16,  // 57: scanit.v1.GetGraphSummaryRequest.window:type_name -> scanit.v1.TimeRange
+	81,  // 58: scanit.v1.FlowSummary.flow_class:type_name -> scanit.v1.FlowClass
+	79,  // 59: scanit.v1.KindCount.kind:type_name -> scanit.v1.DeviceKind
+	32,  // 60: scanit.v1.ZoneKinds.kinds:type_name -> scanit.v1.KindCount
+	2,   // 61: scanit.v1.GetGraphSummaryResponse.zones:type_name -> scanit.v1.Zone
+	31,  // 62: scanit.v1.GetGraphSummaryResponse.flows:type_name -> scanit.v1.FlowSummary
+	34,  // 63: scanit.v1.GetGraphSummaryResponse.links:type_name -> scanit.v1.LinkSummary
+	15,  // 64: scanit.v1.GetGraphSummaryResponse.third_party:type_name -> scanit.v1.Conversation
+	10,  // 65: scanit.v1.GetGraphSummaryResponse.third_party_devices:type_name -> scanit.v1.DeviceSummary
+	13,  // 66: scanit.v1.GetGraphSummaryResponse.third_party_externals:type_name -> scanit.v1.ExternalEndpoint
+	33,  // 67: scanit.v1.GetGraphSummaryResponse.zone_kinds:type_name -> scanit.v1.ZoneKinds
+	16,  // 68: scanit.v1.ListConversationsRequest.window:type_name -> scanit.v1.TimeRange
+	15,  // 69: scanit.v1.ListConversationsResponse.conversations:type_name -> scanit.v1.Conversation
+	10,  // 70: scanit.v1.ListConversationsResponse.devices:type_name -> scanit.v1.DeviceSummary
+	13,  // 71: scanit.v1.ListConversationsResponse.externals:type_name -> scanit.v1.ExternalEndpoint
+	10,  // 72: scanit.v1.SearchHit.device:type_name -> scanit.v1.DeviceSummary
+	13,  // 73: scanit.v1.SearchHit.external:type_name -> scanit.v1.ExternalEndpoint
+	2,   // 74: scanit.v1.SearchHit.zone:type_name -> scanit.v1.Zone
+	39,  // 75: scanit.v1.SearchResponse.hits:type_name -> scanit.v1.SearchHit
+	1,   // 76: scanit.v1.CreateSiteResponse.site:type_name -> scanit.v1.Site
+	2,   // 77: scanit.v1.UpsertZoneRequest.zone:type_name -> scanit.v1.Zone
+	2,   // 78: scanit.v1.UpsertZoneResponse.zone:type_name -> scanit.v1.Zone
+	83,  // 79: scanit.v1.CreateEnrolmentTokenRequest.modes:type_name -> scanit.v1.CollectorMode
+	75,  // 80: scanit.v1.CreateEnrolmentTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	83,  // 81: scanit.v1.Collector.modes:type_name -> scanit.v1.CollectorMode
+	75,  // 82: scanit.v1.Collector.enrolled_at:type_name -> google.protobuf.Timestamp
+	75,  // 83: scanit.v1.Collector.last_seen:type_name -> google.protobuf.Timestamp
+	84,  // 84: scanit.v1.Collector.components:type_name -> scanit.v1.ComponentStatus
+	75,  // 85: scanit.v1.Collector.certificate_expires:type_name -> google.protobuf.Timestamp
+	47,  // 86: scanit.v1.ListCollectorsResponse.collectors:type_name -> scanit.v1.Collector
+	85,  // 87: scanit.v1.CreateJobRequest.job:type_name -> scanit.v1.Job
+	85,  // 88: scanit.v1.JobRecord.job:type_name -> scanit.v1.Job
+	86,  // 89: scanit.v1.JobRecord.status:type_name -> scanit.v1.JobStatus
+	75,  // 90: scanit.v1.JobRecord.created_at:type_name -> google.protobuf.Timestamp
+	75,  // 91: scanit.v1.JobRecord.started_at:type_name -> google.protobuf.Timestamp
+	75,  // 92: scanit.v1.JobRecord.finished_at:type_name -> google.protobuf.Timestamp
+	54,  // 93: scanit.v1.ListJobsResponse.jobs:type_name -> scanit.v1.JobRecord
+	11,  // 94: scanit.v1.MergeDevicesResponse.device:type_name -> scanit.v1.Device
+	87,  // 95: scanit.v1.SplitDeviceRequest.identifiers:type_name -> scanit.v1.Identifier
+	11,  // 96: scanit.v1.SplitDeviceResponse.original:type_name -> scanit.v1.Device
+	11,  // 97: scanit.v1.SplitDeviceResponse.created:type_name -> scanit.v1.Device
+	10,  // 98: scanit.v1.MergeCandidate.device_a:type_name -> scanit.v1.DeviceSummary
+	10,  // 99: scanit.v1.MergeCandidate.device_b:type_name -> scanit.v1.DeviceSummary
+	87,  // 100: scanit.v1.MergeCandidate.shared_identifiers:type_name -> scanit.v1.Identifier
+	75,  // 101: scanit.v1.MergeCandidate.created_at:type_name -> google.protobuf.Timestamp
+	61,  // 102: scanit.v1.ListMergeCandidatesResponse.candidates:type_name -> scanit.v1.MergeCandidate
+	11,  // 103: scanit.v1.UndoMergeResponse.survivor:type_name -> scanit.v1.Device
+	11,  // 104: scanit.v1.UndoMergeResponse.restored:type_name -> scanit.v1.Device
+	10,  // 105: scanit.v1.QuarantinedSighting.target_device:type_name -> scanit.v1.DeviceSummary
+	87,  // 106: scanit.v1.QuarantinedSighting.identifiers:type_name -> scanit.v1.Identifier
+	4,   // 107: scanit.v1.QuarantinedSighting.facts:type_name -> scanit.v1.Fact
+	75,  // 108: scanit.v1.QuarantinedSighting.observed_at:type_name -> google.protobuf.Timestamp
+	68,  // 109: scanit.v1.ListQuarantinedSightingsResponse.sightings:type_name -> scanit.v1.QuarantinedSighting
+	17,  // 110: scanit.v1.QueryService.ListSites:input_type -> scanit.v1.ListSitesRequest
+	19,  // 111: scanit.v1.QueryService.ListZones:input_type -> scanit.v1.ListZonesRequest
+	21,  // 112: scanit.v1.QueryService.ListDevices:input_type -> scanit.v1.ListDevicesRequest
+	23,  // 113: scanit.v1.QueryService.GetDevice:input_type -> scanit.v1.GetDeviceRequest
+	25,  // 114: scanit.v1.QueryService.GetGraph:input_type -> scanit.v1.GetGraphRequest
+	27,  // 115: scanit.v1.QueryService.GetConversation:input_type -> scanit.v1.GetConversationRequest
+	36,  // 116: scanit.v1.QueryService.ListConversations:input_type -> scanit.v1.ListConversationsRequest
+	30,  // 117: scanit.v1.QueryService.GetGraphSummary:input_type -> scanit.v1.GetGraphSummaryRequest
+	38,  // 118: scanit.v1.QueryService.Search:input_type -> scanit.v1.SearchRequest
+	41,  // 119: scanit.v1.AdminService.CreateSite:input_type -> scanit.v1.CreateSiteRequest
+	43,  // 120: scanit.v1.AdminService.UpsertZone:input_type -> scanit.v1.UpsertZoneRequest
+	45,  // 121: scanit.v1.AdminService.CreateEnrolmentToken:input_type -> scanit.v1.CreateEnrolmentTokenRequest
+	48,  // 122: scanit.v1.AdminService.ListCollectors:input_type -> scanit.v1.ListCollectorsRequest
+	50,  // 123: scanit.v1.AdminService.RevokeCollector:input_type -> scanit.v1.RevokeCollectorRequest
+	52,  // 124: scanit.v1.AdminService.CreateJob:input_type -> scanit.v1.CreateJobRequest
+	55,  // 125: scanit.v1.AdminService.ListJobs:input_type -> scanit.v1.ListJobsRequest
+	57,  // 126: scanit.v1.AdminService.MergeDevices:input_type -> scanit.v1.MergeDevicesRequest
+	59,  // 127: scanit.v1.AdminService.SplitDevice:input_type -> scanit.v1.SplitDeviceRequest
+	62,  // 128: scanit.v1.AdminService.ListMergeCandidates:input_type -> scanit.v1.ListMergeCandidatesRequest
+	64,  // 129: scanit.v1.AdminService.DismissMergeCandidate:input_type -> scanit.v1.DismissMergeCandidateRequest
+	66,  // 130: scanit.v1.AdminService.UndoMerge:input_type -> scanit.v1.UndoMergeRequest
+	69,  // 131: scanit.v1.AdminService.ListQuarantinedSightings:input_type -> scanit.v1.ListQuarantinedSightingsRequest
+	71,  // 132: scanit.v1.AdminService.ResolveQuarantinedSighting:input_type -> scanit.v1.ResolveQuarantinedSightingRequest
+	18,  // 133: scanit.v1.QueryService.ListSites:output_type -> scanit.v1.ListSitesResponse
+	20,  // 134: scanit.v1.QueryService.ListZones:output_type -> scanit.v1.ListZonesResponse
+	22,  // 135: scanit.v1.QueryService.ListDevices:output_type -> scanit.v1.ListDevicesResponse
+	24,  // 136: scanit.v1.QueryService.GetDevice:output_type -> scanit.v1.GetDeviceResponse
+	26,  // 137: scanit.v1.QueryService.GetGraph:output_type -> scanit.v1.GetGraphResponse
+	29,  // 138: scanit.v1.QueryService.GetConversation:output_type -> scanit.v1.GetConversationResponse
+	37,  // 139: scanit.v1.QueryService.ListConversations:output_type -> scanit.v1.ListConversationsResponse
+	35,  // 140: scanit.v1.QueryService.GetGraphSummary:output_type -> scanit.v1.GetGraphSummaryResponse
+	40,  // 141: scanit.v1.QueryService.Search:output_type -> scanit.v1.SearchResponse
+	42,  // 142: scanit.v1.AdminService.CreateSite:output_type -> scanit.v1.CreateSiteResponse
+	44,  // 143: scanit.v1.AdminService.UpsertZone:output_type -> scanit.v1.UpsertZoneResponse
+	46,  // 144: scanit.v1.AdminService.CreateEnrolmentToken:output_type -> scanit.v1.CreateEnrolmentTokenResponse
+	49,  // 145: scanit.v1.AdminService.ListCollectors:output_type -> scanit.v1.ListCollectorsResponse
+	51,  // 146: scanit.v1.AdminService.RevokeCollector:output_type -> scanit.v1.RevokeCollectorResponse
+	53,  // 147: scanit.v1.AdminService.CreateJob:output_type -> scanit.v1.CreateJobResponse
+	56,  // 148: scanit.v1.AdminService.ListJobs:output_type -> scanit.v1.ListJobsResponse
+	58,  // 149: scanit.v1.AdminService.MergeDevices:output_type -> scanit.v1.MergeDevicesResponse
+	60,  // 150: scanit.v1.AdminService.SplitDevice:output_type -> scanit.v1.SplitDeviceResponse
+	63,  // 151: scanit.v1.AdminService.ListMergeCandidates:output_type -> scanit.v1.ListMergeCandidatesResponse
+	65,  // 152: scanit.v1.AdminService.DismissMergeCandidate:output_type -> scanit.v1.DismissMergeCandidateResponse
+	67,  // 153: scanit.v1.AdminService.UndoMerge:output_type -> scanit.v1.UndoMergeResponse
+	70,  // 154: scanit.v1.AdminService.ListQuarantinedSightings:output_type -> scanit.v1.ListQuarantinedSightingsResponse
+	72,  // 155: scanit.v1.AdminService.ResolveQuarantinedSighting:output_type -> scanit.v1.ResolveQuarantinedSightingResponse
+	133, // [133:156] is the sub-list for method output_type
+	110, // [110:133] is the sub-list for method input_type
+	110, // [110:110] is the sub-list for extension type_name
+	110, // [110:110] is the sub-list for extension extendee
+	0,   // [0:110] is the sub-list for field type_name
 }
 
 func init() { file_scanit_v1_query_proto_init() }

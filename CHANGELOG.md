@@ -27,6 +27,20 @@ from its first release. No version has been released yet.
   now contains the built web app.
 - CI, CodeQL, dependency review and release workflows; Dependabot
   configuration; golangci-lint configuration.
+- Change history, phase 1 (`docs/design/change-history.md`): migration 0011
+  (`change_events`, `device_history`, `device_coverage`, cursors, triage,
+  expectations, `sites.track_personal_history`, retention classes for change
+  events, device history, coverage and merge decisions); `device.appeared`,
+  `conversation.appeared` (with hourly digests; new IT-to-internet
+  conversations are digest-only), `external.appeared`, `link.appeared` and
+  `identity.merged|split|moved` events written in the ingest transaction,
+  with OT-aware severity rules (`internal/server/changes`); a new
+  `ChangeService` (`ListChanges`, `CountChanges`, `MarkChangesSeen`,
+  `TriageChanges`); the event backfill (`scanit-server backfill-changes`, also
+  run by `migrate` and `serve --migrate`); demo events in `seed-demo`.
+- Filter key `new:<7d` (first seen) for devices, the graph and the
+  conversation list. `ExternalEndpoint` now carries `first_seen` and
+  `last_seen`.
 
 ### Changed
 

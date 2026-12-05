@@ -64,14 +64,16 @@ func scanZone(r pgx.CollectableRow) (*scanitv1.Zone, error) {
 	return z, nil
 }
 
-const externalColumns = `e.id, host(e.ip), e.domain, coalesce(e.asn, 0), e.as_org, e.country, e.category`
+const externalColumns = `e.id, host(e.ip), e.domain, coalesce(e.asn, 0), e.as_org, e.country, e.category, e.first_seen, e.last_seen`
 
 func scanExternal(r pgx.CollectableRow) (*scanitv1.ExternalEndpoint, error) {
 	e := &scanitv1.ExternalEndpoint{}
 	var asn int64
-	if err := r.Scan(&e.Id, &e.Ip, &e.Domain, &asn, &e.AsOrg, &e.Country, &e.Category); err != nil {
+	var first, last time.Time
+	if err := r.Scan(&e.Id, &e.Ip, &e.Domain, &asn, &e.AsOrg, &e.Country, &e.Category, &first, &last); err != nil {
 		return nil, err
 	}
+	e.FirstSeen, e.LastSeen = ts(first), ts(last)
 	e.Asn = uint32(max(min(asn, 1<<32-1), 0)) //nolint:gosec // clamped
 	return e, nil
 }

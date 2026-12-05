@@ -71,8 +71,14 @@ long-running installation has been measured.
 - Signed or encrypted offline bundles.
 - Maintenance windows for active jobs.
 - Rotation of the internal CA.
-- Retention for jobs, merge decisions and attributes that are no longer
-  observed.
+- Retention for jobs and for attributes that are no longer observed (merge
+  and move decisions age out after 180 days since migration 0011).
+- Change history, phase 1 only: the feed records appearances (devices,
+  conversations, external endpoints, links) and identity changes. Attribute
+  changes, zone-policy changes, disappearance ("gone"), maintenance windows
+  and the map as of a past date are later phases of
+  [design/change-history.md](design/change-history.md). The hourly cap on
+  materialised events is kept in memory, so it restarts with the server.
 - Commands to change retention periods or to delete one collector's facts
   (SQL only).
 - A published release, signed artefacts or container images.

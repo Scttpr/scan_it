@@ -25,6 +25,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	scanitv1 "scanit.local/scanit/gen/scanit/v1"
+	"scanit.local/scanit/internal/server/changes"
 	"scanit.local/scanit/internal/server/ident"
 	"scanit.local/scanit/internal/server/model"
 	"scanit.local/scanit/internal/server/store"
@@ -108,6 +109,7 @@ type Ingester struct {
 
 	mu      sync.Mutex
 	budgets map[string]*deviceBudget
+	events  map[string]*deviceBudget // materialised change events per site and hour
 }
 
 type deviceBudget struct {
@@ -309,6 +311,12 @@ type batch struct {
 	extDirty   map[string]struct{}     // external endpoints whose shown values must be recomputed
 	extPeer    map[string]bool         // external endpoint -> vendor or third-party peer
 	merged     map[string]string       // device merged away in this batch -> survivor
+	newConvs   map[string]struct{}     // conversations created in this batch (change feed)
+	newLinks   map[string]struct{}     // physical links created in this batch (change feed)
+	// materialised counts the change events this batch materialised
+	// (changes.MaxPerBatch); not reset with the caches, so a savepoint
+	// rollback can only make the cap stricter.
+	materialised int
 
 	evicted          int64 // rows removed by the per-device caps
 	quarantinedCount int   // sightings not applied because they concern another zone
@@ -371,6 +379,8 @@ func (b *batch) reset() {
 	b.extFacts = map[extFactKey]struct{}{}
 	b.extDirty = map[string]struct{}{}
 	b.extPeer = map[string]bool{}
+	b.newConvs = map[string]struct{}{}
+	b.newLinks = map[string]struct{}{}
 }
 
 // observeOne validates and applies one observation. In careful mode it runs
@@ -654,6 +664,9 @@ func (b *batch) flush(ctx context.Context) error {
 		}
 		b.dirty = map[string]struct{}{}
 	}
+	if err := b.flushChanges(ctx); err != nil {
+		return err
+	}
 	if len(b.obsRows) > 0 {
 		rows := make([][]any, 0, len(b.obsRows))
 		colID := mustUUID(b.col.ID)
@@ -674,6 +687,57 @@ func (b *batch) flush(ctx context.Context) error {
 		b.obsRows = b.obsRows[:0]
 	}
 	return nil
+}
+
+// flushChanges writes the appearance events of the conversations and links
+// created in this batch, inside the batch transaction (§5: a resent batch
+// returns early, a rolled-back one takes its events with it). Device
+// appearances are written by RefreshDevices.
+func (b *batch) flushChanges(ctx context.Context) error {
+	if len(b.newConvs) == 0 && len(b.newLinks) == 0 {
+		return nil
+	}
+	convs, err := changes.LoadNewConversations(ctx, b.tx, keys(b.newConvs))
+	if err != nil {
+		return err
+	}
+	em := &changes.Emitter{SiteID: b.site.id, Actor: "ingest", Limit: max(changes.MaxPerBatch-b.materialised, 0)}
+	em.Conversations(convs)
+	if err := em.Links(ctx, b.tx, keys(b.newLinks)); err != nil {
+		return err
+	}
+	em.Limit = b.ing.eventBudget(b.site.id, min(em.Limit, em.Len()))
+	n, err := em.Flush(ctx, b.tx)
+	if err != nil {
+		return err
+	}
+	b.materialised += n
+	b.newConvs = map[string]struct{}{}
+	b.newLinks = map[string]struct{}{}
+	return nil
+}
+
+// eventBudget takes up to want materialised change events from the site's
+// hourly budget (changes.MaxPerHour) and returns how many it may write.
+// Kept in memory like the new-device budget: a restart starts a new hour.
+func (i *Ingester) eventBudget(site string, want int) int {
+	if want <= 0 {
+		return 0
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	now := i.Now()
+	bud := i.events[site]
+	if bud == nil || now.Sub(bud.start) >= time.Hour || now.Before(bud.start) {
+		if i.events == nil || len(i.events) > 10000 {
+			i.events = map[string]*deviceBudget{}
+		}
+		bud = &deviceBudget{start: now}
+		i.events[site] = bud
+	}
+	n := min(want, max(changes.MaxPerHour-bud.created, 0))
+	bud.created += n
+	return n
 }
 
 func mustUUID(s string) pgtype.UUID {

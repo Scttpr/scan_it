@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"scanit.local/scanit/internal/server/changes"
 )
 
 // MergeDevices folds device `gone` into device `keep`: identifiers, facts
@@ -88,11 +90,19 @@ func MergeDevices(ctx context.Context, tx pgx.Tx, keep, gone, decidedBy, reason 
 	if err := mergeConversations(ctx, tx, keep, gone); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `insert into merge_decisions (action, device_a, device_b, detail, reason, decided_by)
-		values ('merge', $1, $2, $3, $4, $5)`, keep, gone, detail, reason, decidedBy); err != nil {
+	var decision int64
+	if err := tx.QueryRow(ctx, `insert into merge_decisions (action, device_a, device_b, detail, reason, decided_by)
+		values ('merge', $1, $2, $3, $4, $5) returning id`, keep, gone, detail, reason, decidedBy).Scan(&decision); err != nil {
 		return fmt.Errorf("merge: record decision: %w", err)
 	}
-	return nil
+	if err := changes.Identity(ctx, tx, changes.IdentityEvent{
+		Kind: "identity.merged", DecisionID: decision,
+		DeviceID: keep, PeerID: gone, DecidedBy: decidedBy,
+	}); err != nil {
+		return err
+	}
+	// the absorbed device's state record now says where it went
+	return changes.SyncDeviceHistory(ctx, tx, []string{gone})
 }
 
 func mergeLinks(ctx context.Context, tx pgx.Tx, keep, gone string) error {
@@ -304,10 +314,17 @@ func UndoMerge(ctx context.Context, tx pgx.Tx, decisionID int64, decidedBy, reas
 	if moved == 0 {
 		return "", "", fmt.Errorf("%w: none of the identifiers it brought are on the survivor any more", ErrCannotUndo)
 	}
-	if _, err := tx.Exec(ctx, `insert into merge_decisions (action, device_a, device_b, detail, reason, decided_by)
-		values ('split', $1, $2, $3, $4, $5)`, keep, gone, map[string]any{"undo_of": decisionID, "identifiers": detail.Moved},
-		reason, decidedBy); err != nil {
+	var split int64
+	if err := tx.QueryRow(ctx, `insert into merge_decisions (action, device_a, device_b, detail, reason, decided_by)
+		values ('split', $1, $2, $3, $4, $5) returning id`, keep, gone, map[string]any{"undo_of": decisionID, "identifiers": detail.Moved},
+		reason, decidedBy).Scan(&split); err != nil {
 		return "", "", fmt.Errorf("undo merge: %w", err)
+	}
+	if err := changes.Identity(ctx, tx, changes.IdentityEvent{
+		Kind: "identity.split", DecisionID: split,
+		DeviceID: keep, PeerID: gone, DecidedBy: decidedBy,
+	}); err != nil {
+		return "", "", err
 	}
 	if _, err := tx.Exec(ctx, `update merge_candidates set status = 'dismissed', resolved_by = $3, resolved_reason = $4, resolved_at = now()
 		where device_a = least($1::uuid, $2::uuid) and device_b = greatest($1::uuid, $2::uuid)`, keep, gone, decidedBy, reason); err != nil {

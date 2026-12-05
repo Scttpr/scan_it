@@ -104,8 +104,14 @@ func (b *batch) linkSighting(ctx context.Context, l *scanitv1.LinkSighting, obsZ
 		x := int32(v) //nolint:gosec // bounded above
 		vlan = &x
 	}
-	if _, err := b.tx.Exec(ctx, upsertLinkSQL, b.site.id, devA, ifA, devB, ifB, kind, vlan, source, at, at); err != nil {
+	var linkID string
+	var created bool
+	if err := b.tx.QueryRow(ctx, upsertLinkSQL+" returning id, old.id is null", b.site.id, devA, ifA, devB, ifB, kind, vlan, source, at, at).
+		Scan(&linkID, &created); err != nil {
 		return fmt.Errorf("store link: %w", err)
+	}
+	if created {
+		b.newLinks[linkID] = struct{}{}
 	}
 	return nil
 }
@@ -373,6 +379,7 @@ func (b *batch) conversationSighting(ctx context.Context, c *scanitv1.Conversati
 	}
 	convID, ok := b.convCache[key]
 	if !ok {
+		var created bool
 		// The protocol name, its decoded flag and sampling of an existing edge
 		// are settled when the batch is flushed (flushEdges).
 		if err := b.tx.QueryRow(ctx, `insert into conversations
@@ -381,11 +388,14 @@ func (b *batch) conversationSighting(ctx context.Context, c *scanitv1.Conversati
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 			on conflict (src_device, dst_device, dst_external, transport, dst_port) do update set
 				last_seen = greatest(conversations.last_seen, excluded.last_seen)
-			returning id`, b.site.id, key.src, nullable(key.dstDevice), nullable(key.dstExternal), class,
-			key.transport, int32(key.port), appProto, decoded, c.GetSampled(), bucket, end).Scan(&convID); err != nil { //nolint:gosec // port validated <= 65535
+			returning id, old.id is null`, b.site.id, key.src, nullable(key.dstDevice), nullable(key.dstExternal), class,
+			key.transport, int32(key.port), appProto, decoded, c.GetSampled(), bucket, end).Scan(&convID, &created); err != nil { //nolint:gosec // port validated <= 65535
 			return "", fmt.Errorf("store conversation: %w", err)
 		}
 		b.convCache[key] = convID
+		if created {
+			b.newConvs[convID] = struct{}{}
+		}
 	}
 	agg := b.convAgg[convID]
 	if agg == nil {

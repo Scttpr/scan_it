@@ -29,6 +29,10 @@
 //	provisional:true   only weak identifiers known
 //	seen:<7d           seen in the last 7 days; seen:>30d not seen for 30 days
 //	                   (units s, m, h, d, w; no operator means "<")
+//	new:<7d            first seen in the last 7 days; new:>30d first seen more
+//	                   than 30 days ago (same durations as seen:). In graph and
+//	                   conversation filters it is a flow term: the
+//	                   conversation's first sighting
 //	software:openssl   installed software, by product or "vendor product"
 //	speaks:modbus      takes part in a conversation with that application
 //	                   protocol, or lists it in its ot.protocols attribute
@@ -130,6 +134,9 @@ var keys = map[string]keyClass{
 	// device: selects by id. In a device list it is the device itself; in
 	// graph and conversation filters it is a flow term (either end).
 	"device": flowKey,
+	// new: is the device's first sighting in a device list, the
+	// conversation's in graph and conversation filters.
+	"new": flowKey,
 }
 
 // Parse parses a filter string. An empty string yields an empty query.
@@ -392,7 +399,7 @@ func Compile(q *Query, scope Scope, opt Options) (*SQL, error) {
 	var dev, flow []string
 	for _, t := range q.Terms {
 		class := keys[t.Key]
-		if t.Key == "device" && scope == ScopeDevices {
+		if (t.Key == "device" || t.Key == "new") && scope == ScopeDevices {
 			class = deviceKey
 		}
 		if class == flowKey && scope != ScopeGraph {
@@ -542,7 +549,12 @@ func (c *compiler) value(key string, v Value) (string, error) {
 		}
 		return "d.provisional = " + c.arg(b), nil
 	case "seen":
-		return c.seen(v)
+		return c.seen(v, "d.last_seen")
+	case "new":
+		if c.scope == ScopeDevices {
+			return c.seen(v, "d.first_seen")
+		}
+		return c.seen(v, "c.first_seen")
 	case "device":
 		id, err := uuid.Parse(v.Text)
 		if err != nil || v.Prefix || v.Suffix {
@@ -665,9 +677,10 @@ func (c *compiler) freeText(v Value) string {
 		" or " + identExists + "i.value like " + p + "))"
 }
 
-func (c *compiler) seen(v Value) (string, error) {
+// seen compiles a duration term (seen:, new:) against a timestamp column.
+func (c *compiler) seen(v Value, column string) (string, error) {
 	if v.Prefix || v.Suffix {
-		return "", errAt(v.Pos, "wildcards are not supported for \"seen\"")
+		return "", errAt(v.Pos, "wildcards are not supported for durations")
 	}
 	text := v.Text
 	op := byte('<')
@@ -699,9 +712,9 @@ func (c *compiler) seen(v Value) (string, error) {
 	}
 	at := c.now.Add(-time.Duration(n) * unit) //nolint:gosec // n is bounded to 100000 above
 	if op == '<' {
-		return "d.last_seen >= " + c.arg(at), nil
+		return column + " >= " + c.arg(at), nil
 	}
-	return "d.last_seen < " + c.arg(at), nil
+	return column + " < " + c.arg(at), nil
 }
 
 func (c *compiler) port(v Value) (string, error) {

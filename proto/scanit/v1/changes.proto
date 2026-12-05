@@ -1,0 +1,170 @@
+syntax = "proto3";
+
+package scanit.v1;
+
+import "google/protobuf/timestamp.proto";
+import "scanit/v1/model.proto";
+import "scanit/v1/query.proto";
+
+option go_package = "scanit.local/scanit/gen/scanit/v1;scanitv1";
+
+// The change feed (docs/design/change-history.md). Separate from
+// QueryService, which stays strictly read-only, because MarkChangesSeen is a
+// per-user write that every role may make. Minimum roles per RPC are listed
+// in docs/ARCHITECTURE.md.
+service ChangeService {
+  // The feed, newest first (by id = recording order). viewer.
+  rpc ListChanges(ListChangesRequest) returns (ListChangesResponse);
+  // Unseen counts for the home strip and badges. viewer.
+  rpc CountChanges(CountChangesRequest) returns (CountChangesResponse);
+  // Moves the caller's own cursor forward. viewer; never moves backwards.
+  rpc MarkChangesSeen(MarkChangesSeenRequest) returns (MarkChangesSeenResponse);
+  // Per-site triage of events. operator; audited.
+  rpc TriageChanges(TriageChangesRequest) returns (TriageChangesResponse);
+  // Maintenance windows that pre-mark events as expected. Not implemented
+  // yet (phase 4): the server answers Unimplemented.
+  rpc UpsertChangeExpectation(UpsertChangeExpectationRequest) returns (UpsertChangeExpectationResponse);
+  rpc ListChangeExpectations(ListChangeExpectationsRequest) returns (ListChangeExpectationsResponse);
+  rpc DeleteChangeExpectation(DeleteChangeExpectationRequest) returns (DeleteChangeExpectationResponse);
+}
+
+enum ChangeSeverity {
+  CHANGE_SEVERITY_UNSPECIFIED = 0;
+  CHANGE_SEVERITY_INFO = 1;
+  CHANGE_SEVERITY_NOTICE = 2;
+  CHANGE_SEVERITY_WARNING = 3;
+  CHANGE_SEVERITY_CRITICAL = 4;
+}
+
+message Change {
+  // Decimal change_events.id. Increases in recording order within a site.
+  string id = 1;
+  google.protobuf.Timestamp recorded_at = 2;
+  // When it happened (observation time, or first_seen for backfilled rows).
+  google.protobuf.Timestamp occurred_at = 3;
+  // "device.appeared", "conversation.appeared", "external.appeared",
+  // "link.appeared", "identity.merged", "identity.split", "identity.moved",
+  // "digest", and in later phases "device.changed", "device.gone", ...
+  string kind = 4;
+  ChangeSeverity severity = 5;
+  string zone_id = 6; // zone of the subject when it happened
+  string field = 7; // changed field; for "digest" the digested kind
+  string old_value = 8;
+  string new_value = 9;
+  DeviceSummary device = 10; // resolved through merges; unset if deleted
+  DeviceSummary peer_device = 11;
+  ExternalEndpoint external = 12; // domain withheld per role
+  string conversation_id = 13;
+  string actor = 14; // "ingest", "backfill", "seed", or a user subject
+  bool backfilled = 15;
+  bool unseen = 16; // id > the caller's cursor
+  string triage_state = 17; // "", "acknowledged", "expected", "investigating"
+  string triage_by = 18;
+  uint32 digest_count = 19; // kind "digest" only
+  string explain = 20; // why this severity, one sentence
+  repeated string redacted = 21; // names of withheld fields, e.g. "external.domain"
+  string link_id = 22;
+  string collector_id = 23;
+  string triage_reason = 24;
+  // Endpoints and protocol of the conversation, without volumes, processes
+  // or remote_access_account. Set for conversation.* events.
+  Conversation conversation = 25;
+  FlowClass flow_class = 26; // conversation.* and digest
+  // digest only: the hour the count covers, for expansion through
+  // ListConversations.
+  TimeRange digest_window = 27;
+  string decision_id = 28; // identity.*: merge_decisions id (UndoMerge)
+}
+
+message ListChangesRequest {
+  string site_id = 1;
+  // Keys: kind:<k> (prefix match, e.g. kind:device), severity:<info|notice|
+  // warning|critical> (minimum), zone:<id or name>, field:<name>,
+  // device:<id>, backfilled:<true|false>. Unknown keys are an error.
+  string filter = 2;
+  TimeRange window = 3; // on occurred_at; empty = no bound
+  ChangeSeverity min_severity = 4;
+  bool unseen_only = 5;
+  bool include_expected = 6; // default false hides triage_state "expected"
+  string device_id = 7; // device panel history; writes read.device
+  uint32 page_size = 8; // default 100, max 500
+  string page_token = 9;
+}
+
+message ListChangesResponse {
+  repeated Change changes = 1;
+  string next_page_token = 2;
+  uint32 total = 3; // capped at 10000
+  string seen_through = 4; // the caller's cursor ("0" when none)
+}
+
+message CountChangesRequest {
+  string site_id = 1;
+}
+
+message CountChangesResponse {
+  uint32 unseen = 1; // capped at 10000
+  uint32 unseen_critical = 2;
+  uint32 unseen_warning = 3;
+  uint32 open_triage = 4; // warning+critical in the last 30 days, untriaged
+  uint32 unseen_notice = 5;
+  string seen_through = 6;
+  string latest_id = 7; // newest event id in the site ("0" when empty)
+  google.protobuf.Timestamp seen_at = 8; // when the cursor last moved
+}
+
+message MarkChangesSeenRequest {
+  string site_id = 1;
+  string through_id = 2; // empty = latest
+}
+
+message MarkChangesSeenResponse {
+  string seen_through = 1;
+}
+
+message TriageChangesRequest {
+  repeated string ids = 1; // at most 500
+  // "acknowledged", "expected", "investigating", or "" to clear.
+  string state = 2;
+  string reason = 3;
+}
+
+message TriageChangesResponse {
+  uint32 updated = 1;
+}
+
+message ChangeExpectation {
+  string id = 1;
+  string site_id = 2;
+  string zone_id = 3;
+  string device_id = 4;
+  repeated string kinds = 5;
+  repeated string fields = 6;
+  google.protobuf.Timestamp starts_at = 7;
+  google.protobuf.Timestamp ends_at = 8;
+  string reason = 9;
+  string created_by = 10;
+  google.protobuf.Timestamp created_at = 11;
+}
+
+message UpsertChangeExpectationRequest {
+  ChangeExpectation expectation = 1;
+}
+
+message UpsertChangeExpectationResponse {
+  ChangeExpectation expectation = 1;
+}
+
+message ListChangeExpectationsRequest {
+  string site_id = 1;
+}
+
+message ListChangeExpectationsResponse {
+  repeated ChangeExpectation expectations = 1;
+}
+
+message DeleteChangeExpectationRequest {
+  string id = 1;
+}
+
+message DeleteChangeExpectationResponse {}
