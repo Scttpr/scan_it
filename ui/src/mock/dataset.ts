@@ -1670,6 +1670,66 @@ export function buildDataset(now: number): Dataset {
       conflictGroup: 'cg-1',
     }),
   ];
+
+  // ---- what's new: a few things first seen in the last hours (Plant Lyon) ----------------
+  // Built last so the random sequence of everything above is unchanged.
+  const fresh = <T extends { firstSeen?: unknown }>(x: T, agoMs: number): T => {
+    (x as { firstSeen: unknown }).firstSeen = ts(now - agoMs);
+    return x;
+  };
+  const freshConv = (agoMs: number) => fresh(conversations[conversations.length - 1]!, agoMs);
+  const laptop = fresh(
+    device(zSup, 'eng-laptop-07', DeviceKind.ENGINEERING_STATION, '10.100.0.87', {
+      vendor: 'Dell',
+      model: 'Latitude 5440',
+      os: 'Windows 11',
+      sources: [Source.ZEEK, Source.ARP],
+      stale: 6 * 60_000,
+    }),
+    3 * H,
+  );
+  const camera = fresh(
+    device(zOffice, 'cam-lobby-02', DeviceKind.IOT, '10.10.3.201', {
+      vendor: 'Hikvision',
+      model: 'DS-2CD2143',
+      sources: [Source.ARP, Source.NMAP],
+    }),
+    5 * H,
+  );
+  const anydesk = mkExt(
+    {
+      org: 'philandro Software GmbH',
+      asn: 202_486,
+      country: 'DE',
+      category: 'remote_access',
+      net: '195.181',
+      domains: [],
+    },
+    'relay-fr12.anydesk.example',
+    0,
+  );
+  const hik = mkExt(
+    { org: 'Hangzhou Hikvision', asn: 37_963, country: 'CN', category: 'cloud', net: '47.91', domains: [] },
+    'p2p.hik-connect.example',
+    0,
+  );
+  // A vendor reaches a cell PLC through an engineering laptop nobody had seen before.
+  conv(laptop, anydesk, 443, 'anydesk', {
+    cls: FlowClass.THIRD_PARTY,
+    tool: 'anydesk',
+    account: 'unknown',
+    srcProc: 'AnyDesk.exe',
+    sources: [Source.ZEEK],
+    scale: 3,
+  });
+  freshConv(150 * 60_000);
+  conv(laptop, cellPlcs[0]![1]!, 102, 's7comm', { writes: true, sources: [Source.ZEEK], scale: 0.8 });
+  freshConv(2 * H);
+  conv(camera, hik, 443, 'https', { scale: 0.5 });
+  freshConv(4 * H);
+  conv(workstations[3]!, scada1, 3389, 'rdp', { scale: 1.2, sources: [Source.FLOW, Source.FIREWALL_LOG] });
+  freshConv(6 * H);
+
   return {
     now,
     sites,
