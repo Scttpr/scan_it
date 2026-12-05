@@ -4,7 +4,7 @@
  * same view as the card's main action.
  */
 export type QuestionId =
-  'otInternet' | 'remote' | 'zoneModel' | 'monitoring' | 'inventory' | 'spof' | 'review';
+  'changes' | 'otInternet' | 'remote' | 'zoneModel' | 'monitoring' | 'inventory' | 'spof' | 'review';
 
 export interface HomeQuestion {
   id: QuestionId;
@@ -16,6 +16,12 @@ export interface HomeQuestion {
 }
 
 export const HOME_QUESTIONS: readonly HomeQuestion[] = [
+  {
+    id: 'changes',
+    question: 'What changed since I last looked?',
+    to: '/changes?unseen=1',
+    keywords: 'new since last visit history changes unseen appeared feed',
+  },
   {
     id: 'otInternet',
     question: 'Is anything in OT talking to the internet?',

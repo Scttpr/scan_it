@@ -8,6 +8,7 @@ import {
   CircleHelp,
   GitMerge,
   Globe,
+  History,
   House,
   KeyRound,
   Network,
@@ -105,6 +106,15 @@ export const NAV_PAGES: readonly NavPage[] = [
     key: 'c',
     group: 'assess',
     keywords: 'collectors sensors visibility blind spots',
+  },
+  {
+    to: '/changes',
+    label: 'Changes',
+    icon: History,
+    question: 'What changed since I last looked? New devices, conversations and peers, with why they matter.',
+    key: 'n',
+    group: 'act',
+    keywords: 'new since last visit history feed events alerts what changed unseen',
   },
   {
     to: '/review',

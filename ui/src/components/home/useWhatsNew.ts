@@ -1,29 +1,35 @@
 /**
- * Data for "What's new": items first seen after a cut-off, read newest first and stopped at
- * the cut-off, so the result is complete without reading the whole site.
+ * Data for "What's new".
  *
- * There is no first-seen filter key on the server (`seen:` is last seen), but ListDevices and
- * ListConversations sort by `first_seen`: paging `first_seen desc` until the first older row
- * gives exactly the new items. Shared with the tables' "New since" filter (same query keys).
+ * - The home strip reads the server's change feed (ChangeService): what is unseen by this
+ *   person (their cursor), or what happened in a span (24 h, 7 d), plus the unseen counts.
+ * - The tables' "New since…" filter and the map's New lens need the items themselves: they
+ *   read devices and conversations first seen after the cut-off, newest first and stopped at
+ *   the cut-off (`first_seen desc`), so the result is complete without reading the whole site.
  */
-import { useQuery } from '@tanstack/react-query';
-import { keepPreviousData } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
+import { changeFeedAvailable, useChangeCounts, useChangePage } from '@/api/changes';
 import { useApi } from '@/api/context';
 import { useZones } from '@/api/queries';
+import type { SeverityKey } from '@/components/changes/feed';
+import { badgeCounts, compareIds, severityCounts, severityMeta } from '@/components/changes/feed';
+import type { Change } from '@/gen/scanit/v1/changes_pb';
 import type { Conversation, DeviceSummary, ExternalEndpoint } from '@/gen/scanit/v1/query_pb';
-import { msToTs, tsToMs } from '@/lib/format';
+import { msToTs } from '@/lib/format';
+import type { SinceSpec } from '@/lib/since';
 import { isNew } from '@/lib/since';
 import { useSite } from '@/lib/site';
 
 import type { WhatsNew } from './whatsNew';
-import { summarizeNew } from './whatsNew';
+import { summarizeChanges } from './whatsNew';
 
-/** Upper bounds: beyond them the strip says "at least". */
+/** Upper bounds: beyond them the tables say "at least". */
 export const NEW_DEVICE_LIMIT = 5_000;
 export const NEW_CONVERSATION_LIMIT = 10_000;
-export const KNOWN_EXTERNAL_LIMIT = 20_000;
+/** Changes read for the home strip (one ListChanges page, the server maximum). */
+export const STRIP_CHANGE_LIMIT = 500;
 
 export interface NewDeviceSet {
   devices: DeviceSummary[];
@@ -125,81 +131,60 @@ export function useNewConversations(p: {
   });
 }
 
-/**
- * External endpoints with a conversation that started before `from` and was still active
- * after it: oldest first, stopped at the cut-off.
- */
-export function useKnownExternals(p: { siteId: string | undefined; from: Date | null; enabled?: boolean }) {
-  const { query } = useApi();
-  const fromMs = p.from?.getTime() ?? 0;
-  return useQuery({
-    queryKey: ['known-externals', p.siteId, fromMs],
-    queryFn: async ({ signal }): Promise<{ ids: Set<string>; capped: boolean }> => {
-      const ids = new Set<string>();
-      const window = { from: msToTs(fromMs), to: msToTs(Math.max(Date.now(), fromMs + 60_000)) };
-      let token = '';
-      let rows = 0;
-      for (;;) {
-        const res = await query.listConversations(
-          {
-            siteId: p.siteId!,
-            filter: 'external:true',
-            orderBy: 'first_seen',
-            pageSize: 1000,
-            pageToken: token,
-            window,
-          },
-          { signal },
-        );
-        let reached = false;
-        for (const c of res.conversations) {
-          if ((tsToMs(c.firstSeen) ?? 0) >= fromMs) {
-            reached = true;
-            break;
-          }
-          if (c.dstExternalId) ids.add(c.dstExternalId);
-        }
-        rows += res.conversations.length;
-        token = res.nextPageToken;
-        if (!token || reached) return { ids, capped: false };
-        if (rows >= KNOWN_EXTERNAL_LIMIT) return { ids, capped: true };
-      }
-    },
-    enabled: !!p.siteId && !!p.from && (p.enabled ?? true),
-    staleTime: 60_000,
-    placeholderData: keepPreviousData,
-  });
-}
-
 export type WhatsNewState =
   | { status: 'loading' }
+  | { status: 'unavailable' }
   | { status: 'error'; error: unknown; retry: () => void }
-  | { status: 'ready'; data: WhatsNew; capped: boolean; fetching: boolean };
+  | {
+      status: 'ready';
+      data: WhatsNew;
+      /** Per severity: the server's unseen counts for "last visit", else counted on the rows. */
+      severities: Record<SeverityKey, number>;
+      /** The worst changes (warning and above), worst then newest first. */
+      top: Change[];
+      /** Changes in scope (capped by the server at 10,000). */
+      total: number;
+      capped: boolean;
+      fetching: boolean;
+    };
 
-export function useWhatsNew(from: Date | null): WhatsNewState {
+const HOUR = 3600_000;
+
+export function useWhatsNew(since: { spec: SinceSpec; from: Date | null }): WhatsNewState {
   const { siteId } = useSite();
   const zones = useZones(siteId);
-  const devices = useNewDevices({ siteId, filter: '', from });
-  const convs = useNewConversations({ siteId, filter: '', from });
-  const hasExternal = !!convs.data?.conversations.some((c) => c.dstExternalId);
-  const known = useKnownExternals({ siteId, from, enabled: hasExternal });
-  const queries = [zones, devices, convs, ...(hasExternal ? [known] : [])];
+  const lastVisit = since.spec === 'lastvisit';
+  const counts = useChangeCounts(siteId);
+  // A span reads what happened from the cut-off on (the upper bound moves once an hour, so the
+  // query key stays stable).
+  const fromMs = since.from?.getTime() ?? 0;
+  const window =
+    !lastVisit && fromMs ? { from: fromMs, to: Math.ceil(Date.now() / HOUR) * HOUR + HOUR } : undefined;
+  const page = useChangePage({
+    siteId,
+    filter: '',
+    unseenOnly: lastVisit,
+    window,
+    pageSize: STRIP_CHANGE_LIMIT,
+    enabled: lastVisit || !!window,
+  });
+  const queries = [zones, counts, page];
 
+  const rows = page.data?.changes;
   const data = useMemo(
-    () =>
-      from && zones.data && devices.data && convs.data && (!hasExternal || known.data)
-        ? summarizeNew({
-            from,
-            zones: zones.data,
-            devices: devices.data.devices,
-            conversations: convs.data.conversations,
-            convDevices: convs.data.devices,
-            externals: convs.data.externals,
-            knownExternals: known.data?.ids ?? new Set(),
-          })
-        : undefined,
-    [from, zones.data, devices.data, convs.data, known.data, hasExternal],
+    () => (rows && zones.data ? summarizeChanges(rows, zones.data) : undefined),
+    [rows, zones.data],
   );
+  const top = useMemo(
+    () =>
+      (rows ?? [])
+        .filter((c) => severityMeta(c.severity).rank >= 3)
+        .sort((a, b) => b.severity - a.severity || compareIds(b.id, a.id))
+        .slice(0, 3),
+    [rows],
+  );
+  const unavailable = queries.find((q) => q.isError && !changeFeedAvailable(q.error));
+  if (unavailable) return { status: 'unavailable' };
   const failed = queries.find((q) => q.isError);
   if (failed)
     return {
@@ -207,11 +192,24 @@ export function useWhatsNew(from: Date | null): WhatsNewState {
       error: failed.error,
       retry: () => queries.forEach((q) => q.isError && void q.refetch()),
     };
-  if (!data) return { status: 'loading' };
+  if (!data || !rows || (lastVisit && !counts.data)) return { status: 'loading' };
+  const b = badgeCounts(counts.data);
+  const severities: Record<SeverityKey, number> = lastVisit
+    ? {
+        critical: b.critical,
+        warning: b.warning,
+        notice: b.notice,
+        info: Math.max(0, (counts.data?.unseen ?? 0) - b.total),
+      }
+    : severityCounts(rows);
+  const total = page.data?.total ?? rows.length;
   return {
     status: 'ready',
     data,
-    capped: !!devices.data?.capped || !!convs.data?.capped || !!known.data?.capped,
+    severities,
+    top,
+    total: lastVisit ? Math.max(total, counts.data?.unseen ?? 0) : total,
+    capped: total > rows.length,
     fetching: queries.some((q) => q.isFetching),
   };
 }

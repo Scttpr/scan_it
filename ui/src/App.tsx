@@ -22,6 +22,7 @@ const RemoteAccessPage = lazy(() =>
   import('@/pages/RemoteAccessPage').then((m) => ({ default: m.RemoteAccessPage })),
 );
 const CoveragePage = lazy(() => import('@/pages/CoveragePage').then((m) => ({ default: m.CoveragePage })));
+const ChangesPage = lazy(() => import('@/pages/ChangesPage').then((m) => ({ default: m.ChangesPage })));
 const HelpPage = lazy(() => import('@/pages/HelpPage').then((m) => ({ default: m.HelpPage })));
 
 function NotFound() {
@@ -76,6 +77,7 @@ function Root() {
                 { path: '/remote', element: <RemoteAccessPage user={user} /> },
                 { path: '/coverage', element: <CoveragePage /> },
                 { path: '/help', element: <HelpPage /> },
+                { path: '/changes', element: <ChangesPage /> },
                 { path: '/review', element: <ReviewPage user={user} /> },
                 { path: '/admin', element: <AdminPage user={user} /> },
                 { path: '*', element: <NotFound /> },

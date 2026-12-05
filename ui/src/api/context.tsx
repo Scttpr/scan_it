@@ -3,6 +3,7 @@ import { createClient } from '@connectrpc/connect';
 import type { ReactNode } from 'react';
 import { createContext, useContext, useMemo } from 'react';
 
+import { ChangeService } from '@/gen/scanit/v1/changes_pb';
 import { AdminService, QueryService } from '@/gen/scanit/v1/query_pb';
 
 import type { Backend } from './backend';
@@ -11,6 +12,8 @@ interface Api {
   backend: Backend;
   query: Client<typeof QueryService>;
   admin: Client<typeof AdminService>;
+  /** The change feed (`scanit.v1.ChangeService`): same transport, session and CSRF header. */
+  changes: Client<typeof ChangeService>;
 }
 
 const ApiContext = createContext<Api | null>(null);
@@ -21,6 +24,7 @@ export function ApiProvider({ backend, children }: { backend: Backend; children:
       backend,
       query: createClient(QueryService, backend.transport),
       admin: createClient(AdminService, backend.transport),
+      changes: createClient(ChangeService, backend.transport),
     }),
     [backend],
   );

@@ -82,7 +82,7 @@ export function HomePage({ user }: { user: User }) {
   const a = useHomeAnswers(user);
   const withGlobal = useWithGlobal();
   const since = useSince();
-  const fresh = useWhatsNew(since.from);
+  const fresh = useWhatsNew(since);
 
   return (
     <PageFrame

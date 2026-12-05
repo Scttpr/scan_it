@@ -3,6 +3,7 @@ import { create } from '@bufbuild/protobuf';
 import type { Transport as ConnectTransport, ServiceImpl } from '@connectrpc/connect';
 import { Code, ConnectError, createRouterTransport } from '@connectrpc/connect';
 
+import { ChangeService, ChangeSeverity } from '@/gen/scanit/v1/changes_pb';
 import { JobKind, JobStatus } from '@/gen/scanit/v1/collector_pb';
 import { DeviceKind, FlowClass, IdentifierKind, Source } from '@/gen/scanit/v1/model_pb';
 import type {
@@ -38,6 +39,7 @@ import { msToTs, tsToMs } from '@/lib/format';
 
 import type { Dataset } from './dataset';
 import { buildDataset, hashString, mulberry32 } from './dataset';
+import { createChangeLog } from './changes';
 import { buildDevice } from './detail';
 import type { CompiledFilter } from './filter-eval';
 import { cidrsOverlap, compileFilter, FilterError } from './filter-eval';
@@ -391,6 +393,9 @@ function compile(ds: Dataset, filter: string, zones: readonly Zone[]): CompiledF
 export function createMockServer(getRole: () => string | null, now: number = Date.now()): MockServer {
   const ds = buildDataset(now);
   let seq = 2000;
+  // The change feed; built now for the demo site (it dates a few demo devices' first sighting).
+  const changeLog = createChangeLog(ds);
+  changeLog.events('site-lyon');
 
   const authed = () => {
     if (!getRole()) throw new ConnectError('not signed in', Code.Unauthenticated);
@@ -877,6 +882,17 @@ export function createMockServer(getRole: () => string | null, now: number = Dat
         }
       }
       merges.push(record);
+      changeLog.record(keep.siteId, {
+        kind: 'identity.merged',
+        severity: ChangeSeverity.NOTICE,
+        occurredAt: record.at,
+        explain: 'A person merged two records: identity decisions by hand are worth a second look.',
+        zoneId: keep.zoneId,
+        deviceId: keep.id,
+        oldValue: gone.displayName,
+        actor: record.by,
+        decisionId: record.id,
+      });
       keep.provisional = keep.provisional && gone.provisional;
       keep.sources = [...new Set([...keep.sources, ...gone.sources])];
       mergedInto.set(gone.id, keep.id);
@@ -908,6 +924,16 @@ export function createMockServer(getRole: () => string | null, now: number = Dat
         provisional: !req.identifiers.some((i) => i.kind <= IdentifierKind.MAC),
       });
       ds.devices.push(created);
+      changeLog.record(original.siteId, {
+        kind: 'identity.split',
+        severity: ChangeSeverity.NOTICE,
+        occurredAt: Date.now(),
+        explain: 'A person split a record: identity decisions by hand are worth a second look.',
+        zoneId: original.zoneId,
+        deviceId: original.id,
+        peerId: created.id,
+        actor: getRole() ?? '',
+      });
       return { original: full, created: fullDevice(created) };
     },
     async listMergeCandidates(req) {
@@ -1005,6 +1031,14 @@ export function createMockServer(getRole: () => string | null, now: number = Dat
   const transport = createRouterTransport(({ service }) => {
     service(QueryService, query);
     service(AdminService, admin);
+    service(
+      ChangeService,
+      changeLog.service(getRole, (id) => {
+        let cur = id;
+        for (let i = 0; i < 8 && mergedInto.has(cur); i++) cur = mergedInto.get(cur)!;
+        return ds.devices.find((d) => d.id === cur);
+      }),
+    );
   });
   return { transport, dataset: ds };
 }

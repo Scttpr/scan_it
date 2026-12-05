@@ -13,14 +13,37 @@ import { useGlobalSearch } from '@/lib/url';
 import type { NavPage } from './nav';
 import { NAV_GROUPS, pageFor, visiblePages } from './nav';
 
-function RailLink({ page, collapsed, badge }: { page: NavPage; collapsed: boolean; badge?: number }) {
+/** A count on a rail entry. `tone` is the colour of the main number; `extra` a quieter second one. */
+export interface RailBadge {
+  count: number;
+  tone: 'danger' | 'warn' | 'accent';
+  /** Read by screen readers after the link name, e.g. "3 critical, 9 unseen changes". */
+  label: string;
+  /** Shown after the main count when expanded, e.g. the other unseen changes. */
+  extra?: number;
+}
+
+const BADGE_SOLID: Record<RailBadge['tone'], string> = {
+  danger: 'bg-danger text-surface',
+  warn: 'bg-warn text-surface',
+  accent: 'bg-accent text-accent-fg',
+};
+const BADGE_SOFT: Record<RailBadge['tone'], string> = {
+  danger: 'bg-danger text-surface',
+  warn: 'bg-warn-soft text-warn',
+  accent: 'bg-accent-soft text-accent',
+};
+
+const short = (n: number) => (n > 99 ? '99+' : String(n));
+
+function RailLink({ page, collapsed, badge }: { page: NavPage; collapsed: boolean; badge?: RailBadge }) {
   const search = useGlobalSearch();
   const { pathname } = useLocation();
   // Computed here, not with NavLink's className callback: the Tooltip trigger (Radix Slot)
   // merges class names as strings and would drop a callback.
   const isActive = pageFor(pathname)?.to === page.to;
   const Icon = page.icon;
-  const count = badge ? (badge > 99 ? '99+' : String(badge)) : '';
+  const count = badge?.count ? short(badge.count) : '';
   const link = (
     <Link
       to={{ pathname: page.to, search }}
@@ -42,21 +65,35 @@ function RailLink({ page, collapsed, badge }: { page: NavPage; collapsed: boolea
       <span aria-hidden className={cn('relative', isActive && 'text-accent')}>
         <Icon size={17} strokeWidth={isActive ? 2.25 : 2} />
         {collapsed && count && (
-          <span className="absolute -top-1.5 -right-2 min-w-4 rounded-full bg-warn px-1 text-center text-[10px] leading-4 font-semibold text-surface tabular-nums">
+          <span
+            className={cn(
+              'absolute -top-1.5 -right-2 min-w-4 rounded-full px-1 text-center text-[10px] leading-4 font-semibold tabular-nums ring-2 ring-surface',
+              BADGE_SOLID[badge!.tone],
+            )}
+          >
             {count}
           </span>
         )}
       </span>
       <span className={cn(collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate')}>{page.label}</span>
       {!collapsed && count && (
-        <span
-          aria-hidden
-          className="min-w-5 rounded-full bg-warn-soft px-1.5 text-center text-2xs leading-5 font-semibold text-warn tabular-nums"
-        >
-          {count}
+        <span aria-hidden className="flex shrink-0 items-center gap-1">
+          <span
+            className={cn(
+              'min-w-5 rounded-full px-1.5 text-center text-2xs leading-5 font-semibold tabular-nums',
+              BADGE_SOFT[badge!.tone],
+            )}
+          >
+            {count}
+          </span>
+          {!!badge!.extra && (
+            <span className="min-w-5 rounded-full bg-surface-3 px-1.5 text-center text-2xs leading-5 font-medium text-muted tabular-nums">
+              +{short(badge!.extra)}
+            </span>
+          )}
         </span>
       )}
-      {!!badge && <span className="sr-only">, {badge} to review</span>}
+      {!!badge?.count && <span className="sr-only">, {badge.label}</span>}
     </Link>
   );
   return (
@@ -82,12 +119,27 @@ export function Rail({
   onToggle,
   canReview,
   toReview,
+  changes,
 }: {
   collapsed: boolean;
   onToggle: () => void;
   canReview: boolean;
   toReview: number;
+  /** Unseen changes worth a badge (info left out); critical ones are drawn in red. */
+  changes?: { critical: number; warning: number; total: number };
 }) {
+  const badgeFor = (to: string): RailBadge | undefined => {
+    if (to === '/review' && toReview)
+      return { count: toReview, tone: 'warn', label: `${toReview} to review` };
+    if (to === '/changes' && changes?.total) {
+      const { critical, warning, total } = changes;
+      const label = `${critical ? `${critical} critical, ` : ''}${total} unseen ${total === 1 ? 'change' : 'changes'}`;
+      // Critical first and in red: the number that should make someone click.
+      if (critical) return { count: critical, tone: 'danger', label, extra: total - critical || undefined };
+      return { count: total, tone: warning ? 'warn' : 'accent', label };
+    }
+    return undefined;
+  };
   const pages = visiblePages(canReview);
   const top = NAV_GROUPS.filter((g) => g.id !== 'more');
   return (
@@ -124,12 +176,7 @@ export function Rail({
               </div>
               {collapsed && g.id !== top[0]!.id && <div aria-hidden className="mx-2 mb-1 h-px bg-border" />}
               {items.map((p) => (
-                <RailLink
-                  key={p.to}
-                  page={p}
-                  collapsed={collapsed}
-                  badge={p.to === '/review' ? toReview : undefined}
-                />
+                <RailLink key={p.to} page={p} collapsed={collapsed} badge={badgeFor(p.to)} />
               ))}
             </div>
           );

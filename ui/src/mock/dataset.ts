@@ -1730,6 +1730,22 @@ export function buildDataset(now: number): Dataset {
   conv(workstations[3]!, scada1, 3389, 'rdp', { scale: 1.2, sources: [Source.FLOW, Source.FIREWALL_LOG] });
   freshConv(6 * H);
 
+  // External endpoints carry their first and last conversation (ExternalEndpoint.first_seen).
+  const extSpan = new Map<string, [number, number]>();
+  for (const c of conversations) {
+    if (!c.dstExternalId) continue;
+    const f = Number(c.firstSeen?.seconds ?? 0n);
+    const l = Number(c.lastSeen?.seconds ?? 0n);
+    const s = extSpan.get(c.dstExternalId);
+    extSpan.set(c.dstExternalId, s ? [Math.min(s[0], f), Math.max(s[1], l)] : [f, l]);
+  }
+  for (const e of externals) {
+    const s = extSpan.get(e.id);
+    if (!s) continue;
+    e.firstSeen = ts(s[0] * 1000);
+    e.lastSeen = ts(s[1] * 1000);
+  }
+
   return {
     now,
     sites,
