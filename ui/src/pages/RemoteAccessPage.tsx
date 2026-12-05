@@ -22,9 +22,8 @@ import { PageBody, PageFrame, Segmented, VerdictTile } from '@/components/page/P
 import type { FacetDef } from '@/components/QueryBar';
 import { QueryBar } from '@/components/QueryBar';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui';
-import { ZoneKind } from '@/gen/scanit/v1/model_pb';
 import { countValues } from '@/lib/filter/facets';
-import { accessByDevice, buildAccessPaths, filterPaths } from '@/lib/remoteAccess';
+import { accessByDevice, buildAccessPaths, filterPaths, otDevicesTouched } from '@/lib/remoteAccess';
 import { useSite } from '@/lib/site';
 import { windowLabel } from '@/lib/time';
 import { useTimeWindow, useUrlState } from '@/lib/url';
@@ -115,10 +114,9 @@ export function RemoteAccessPage({ user }: { user: User }) {
   );
 
   const vendors = new Set(paths.filter((p) => !p.unattributed).map((p) => p.organisation)).size;
-  const reachedOt = new Set(
-    paths.flatMap((p) => p.reached.filter((r) => r.zone?.kind === ZoneKind.OT).map((r) => r.id)),
-  ).size;
-  const reachedAll = new Set(reachedDevs.map((r) => r.id)).size;
+  const reachedOt = otDevicesTouched(paths);
+  // Entry points count: the third party reaches them first (as on the "By device reached" view).
+  const reachedAll = new Set([...paths.flatMap((p) => p.entries), ...reachedDevs].map((r) => r.id)).size;
   const withWrites = paths.filter((p) => p.writes).length;
   const toggle = (key: string) => {
     const next = new Set(openKeys);

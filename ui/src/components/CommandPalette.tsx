@@ -31,7 +31,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { deviceKindLabel, zoneKindLabel } from '@/api/labels';
-import { useSearch } from '@/api/queries';
+import { useSearch, useZones } from '@/api/queries';
 import { NAV_PAGES, visiblePages } from '@/components/shell/nav';
 import type { LocalCommand, PaletteEntity, PaletteGroup, PaletteItem } from '@/components/shell/paletteModel';
 import { buildGroups, entityActions, globalActions, pushRecent } from '@/components/shell/paletteModel';
@@ -86,6 +86,7 @@ export function CommandPalette({
   const [recents, setRecents] = useState<PaletteEntity[]>([]);
   const { siteId } = useSite();
   const search = useSearch(siteId, scope ? '' : text);
+  const zones = useZones(siteId);
   const navigate = useNavigate();
   const location = useLocation();
   const global = useGlobalSearch();
@@ -103,52 +104,57 @@ export function CommandPalette({
     }
   }, [open, siteId]);
 
-  const hits = useMemo<PaletteEntity[]>(
-    () =>
-      (text.trim().length >= 2 ? (search.data ?? []) : []).flatMap((h): PaletteEntity[] => {
-        const t = h.target;
-        if (t.case === 'device') {
-          const d = t.value;
-          const title = d.displayName || d.primaryIp || d.id;
-          return [
-            {
-              kind: 'device',
-              id: d.id,
-              title,
-              detail: [deviceKindLabel(d.kind), d.vendor, d.primaryIp !== title && d.primaryIp]
-                .filter(Boolean)
-                .join(' · '),
-              hint: h.matched && h.matched !== title && h.matched !== d.primaryIp ? h.matched : undefined,
-            },
-          ];
-        }
-        if (t.case === 'zone') {
-          const z = t.value;
-          return [
-            {
-              kind: 'zone',
-              id: z.id,
-              title: z.name,
-              name: z.name,
-              detail: `${zoneKindLabel(z.kind)} · ${z.deviceCount} devices`,
-            },
-          ];
-        }
-        if (t.case === 'external') {
-          const e = t.value;
-          return [
-            {
-              kind: 'external',
-              id: e.id,
-              title: e.domain || e.ip,
-              detail: [e.domain && e.ip, e.asOrg, e.country].filter(Boolean).join(' · '),
-            },
-          ];
-        }
-        return [];
-      }),
-    [search.data, text],
-  );
+  const hits = useMemo<PaletteEntity[]>(() => {
+    // OT cells are often built alike (same names, same addresses): the zone tells them apart.
+    const zoneName = new Map((zones.data ?? []).map((z) => [z.id, z.name]));
+    return (text.trim().length >= 2 ? (search.data ?? []) : []).flatMap((h): PaletteEntity[] => {
+      const t = h.target;
+      if (t.case === 'device') {
+        const d = t.value;
+        const title = d.displayName || d.primaryIp || d.id;
+        return [
+          {
+            kind: 'device',
+            id: d.id,
+            title,
+            detail: [
+              deviceKindLabel(d.kind),
+              zoneName.get(d.zoneId),
+              d.vendor,
+              d.primaryIp !== title && d.primaryIp,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            hint: h.matched && h.matched !== title && h.matched !== d.primaryIp ? h.matched : undefined,
+          },
+        ];
+      }
+      if (t.case === 'zone') {
+        const z = t.value;
+        return [
+          {
+            kind: 'zone',
+            id: z.id,
+            title: z.name,
+            name: z.name,
+            detail: `${zoneKindLabel(z.kind)} · ${z.deviceCount} devices`,
+          },
+        ];
+      }
+      if (t.case === 'external') {
+        const e = t.value;
+        return [
+          {
+            kind: 'external',
+            id: e.id,
+            title: e.domain || e.ip,
+            detail: [e.domain && e.ip, e.asOrg, e.country].filter(Boolean).join(' · '),
+          },
+        ];
+      }
+      return [];
+    });
+  }, [search.data, text, zones.data]);
 
   const groups = useMemo<PaletteGroup[]>(() => {
     if (scope) {

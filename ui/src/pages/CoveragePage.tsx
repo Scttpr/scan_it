@@ -13,7 +13,13 @@ import { useApi } from '@/api/context';
 import { collectorModeLabel, sourceLabel } from '@/api/labels';
 import { useCollectors, useFetchAllDevices, useGraphSummary, useMe, useZones } from '@/api/queries';
 import type { VerdictTone } from '@/components/assess/logic';
-import { coverageVerdict, STALE_MS, WEAK_SHARE, zoneStatus } from '@/components/assess/logic';
+import {
+  coverageVerdict,
+  STALE_MS,
+  WEAK_SHARE,
+  zoneConversations,
+  zoneStatus,
+} from '@/components/assess/logic';
 import { SEEN_FROM_OUTSIDE_HINT, SimpleTable, Time, ZoneBadge } from '@/components/bits';
 import { WEAK_ID_HINT } from '@/components/columns';
 import { PageBody, PageFrame, VerdictTile } from '@/components/page/PageFrame';
@@ -164,12 +170,7 @@ export function CoveragePage() {
     links.data && !links.data.truncated
       ? new Set(links.data.links.flatMap((l) => [l.aDeviceId, l.bDeviceId]))
       : undefined;
-  const conv = new Map<string, number>();
-  for (const r of summary.data?.flows ?? []) {
-    conv.set(r.srcZoneId, (conv.get(r.srcZoneId) ?? 0) + r.conversations);
-    if (r.dstZoneId && r.dstZoneId !== r.srcZoneId)
-      conv.set(r.dstZoneId, (conv.get(r.dstZoneId) ?? 0) + r.conversations);
-  }
+  const { byZone: conv, total: convTotal } = zoneConversations(summary.data);
   const rows = large
     ? zones.data.map((zone, i): ZoneCoverage => {
         const cols = (collectors.data ?? []).filter((c) => c.zoneId === zone.id && !c.revoked);
@@ -285,7 +286,7 @@ export function CoveragePage() {
           <VerdictTile
             label="Devices"
             value={verdict.devices.toLocaleString()}
-            detail={`${(summary.data?.flows ?? []).reduce((a, r) => a + r.conversations, 0).toLocaleString()} conversations`}
+            detail={`${convTotal.toLocaleString()} conversations`}
           />
         </dl>
         <div className="mt-4">

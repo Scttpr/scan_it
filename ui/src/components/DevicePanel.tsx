@@ -178,7 +178,9 @@ export function DevicePanel({
 
   const facts = useMemo(() => bestFacts(d?.facts ?? []), [d?.facts]);
 
-  if (device.isLoading) return <LoadingState label="Loading device…" />;
+  // isPending, not isLoading: a first fetch cancelled by a remount leaves the query pending and
+  // idle, which must not read as "Device not found".
+  if (device.isPending) return <LoadingState label="Loading device…" />;
   if (device.isError)
     return (
       <ErrorState

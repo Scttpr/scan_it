@@ -7,7 +7,7 @@
  * attention or uncertain, ok (green) = good or safe, neutral (grey) = unknown or no opinion.
  */
 import { deviceKindLabel, sourceLabel } from '@/api/labels';
-import type { DeviceSummary, Zone } from '@/gen/scanit/v1/query_pb';
+import type { DeviceSummary, GetGraphSummaryResponse, Zone } from '@/gen/scanit/v1/query_pb';
 import { formatDateTime, tsToMs } from '@/lib/format';
 
 export type VerdictTone = 'danger' | 'warn' | 'ok' | 'neutral';
@@ -224,3 +224,27 @@ export function triageAction(e: {
 /** The next focused index, clamped to the queue. */
 export const stepIndex = (i: number, n: number, dir: 1 | -1): number =>
   n <= 0 ? 0 : Math.min(n - 1, Math.max(0, i + dir));
+
+/**
+ * Conversations per zone (as source or destination, once per zone) and in total, from the
+ * overview summary. The summary's zone rows leave third-party conversations out (they come
+ * one by one, with their ends), so those are counted from `thirdParty`: without them a
+ * zone reached only by vendors, such as a VPN client range, reads as having no traffic.
+ */
+export function zoneConversations(
+  summary: Pick<GetGraphSummaryResponse, 'flows' | 'thirdParty' | 'thirdPartyDevices'> | undefined,
+): { byZone: Map<string, number>; total: number } {
+  const byZone = new Map<string, number>();
+  let total = 0;
+  const add = (src: string, dst: string, n: number) => {
+    total += n;
+    if (src) byZone.set(src, (byZone.get(src) ?? 0) + n);
+    if (dst && dst !== src) byZone.set(dst, (byZone.get(dst) ?? 0) + n);
+  };
+  if (!summary) return { byZone, total };
+  for (const r of summary.flows) add(r.srcZoneId, r.dstZoneId, r.conversations);
+  const zoneOf = new Map(summary.thirdPartyDevices.map((d) => [d.id, d.zoneId]));
+  for (const c of summary.thirdParty)
+    add(zoneOf.get(c.srcDeviceId) ?? '', c.dstDeviceId ? (zoneOf.get(c.dstDeviceId) ?? '') : '', 1);
+  return { byZone, total };
+}

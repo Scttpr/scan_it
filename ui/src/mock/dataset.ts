@@ -1389,13 +1389,22 @@ export function buildDataset(now: number): Dataset {
   ];
 
   // ---- collectors and jobs -------------------------------------------------------------
-  /** A long-running part's health as the collector last reported it. */
-  const comp = (name: string, healthy: boolean, detail: string, sinceAgo: number, observations: number) =>
+  /**
+   * A long-running part's health as the collector last reported it. `since` is optional on
+   * the wire (the real server drops it when the collector did not send a valid one).
+   */
+  const comp = (
+    name: string,
+    healthy: boolean,
+    detail: string,
+    sinceAgo: number | undefined,
+    observations: number,
+  ) =>
     create(ComponentStatusSchema, {
       name,
       healthy,
       detail,
-      since: ts(now - sinceAgo),
+      since: sinceAgo === undefined ? undefined : ts(now - sinceAgo),
       observations: BigInt(observations),
     });
   const collector = (
@@ -1435,7 +1444,7 @@ export function buildDataset(now: number): Dataset {
     ),
     collector('col-2', 'col-office', zOffice, [CollectorMode.SCAN, CollectorMode.NETGEAR], 45_000),
     collector('col-7', 'agents-office', zOffice, [CollectorMode.AGENT], 25_000, false, [
-      comp('agent', true, '41 hosts reporting', 2 * D, 88_210),
+      comp('agent', true, '41 hosts reporting', undefined, 88_210),
     ]),
     collector('col-3', 'sensor-ot-sup', zSup, [CollectorMode.SENSOR, CollectorMode.NETGEAR], 30_000, false, [
       comp('sensor', true, 'capturing on eth1 (SPAN), 0 drops', 9 * D, 412_904),

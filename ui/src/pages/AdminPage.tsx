@@ -670,7 +670,13 @@ function CollectorsTab({ canRevoke }: { canRevoke: boolean }) {
                               <span className="text-muted">{p.healthy ? 'healthy' : 'unhealthy'}</span>
                             </span>
                             <span className="block text-muted">
-                              {p.detail && <>{p.detail} · </>}since <Time ms={tsToMs(p.since)} /> ·{' '}
+                              {p.detail && <>{p.detail} · </>}
+                              {/* The collector may not report when the component started. */}
+                              {p.since && (
+                                <>
+                                  since <Time ms={tsToMs(p.since)} /> ·{' '}
+                                </>
+                              )}
                               {Number(p.observations).toLocaleString()} observations
                             </span>
                           </li>

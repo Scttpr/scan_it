@@ -1067,8 +1067,11 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
     // Edges on which writes to OT devices were observed: a "W" badge at the curve's apex
     // (shape and letter, not colour alone; explained in the legend and the tooltip).
-    // Routed trunks carry their own badge (drawTrunkBadges).
+    // Routed trunks carry their own badge (drawTrunkBadges). In a real OT cell most HMI and
+    // SCADA links write, so badges that would overlap one already drawn are skipped: the
+    // edge itself stays emphasised and its tooltip still says it writes.
     const routedEdges = routingRef.current?.byEdge;
+    const badges: Array<[number, number]> = [];
     for (const e of model.edges) {
       if (!g.hasEdge(e.id) || routedEdges?.has(e.id) || !edgeFlags(e).writes) continue;
       const a = r.getNodeDisplayData(e.source);
@@ -1081,6 +1084,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       const my = (va.y + vb.y) / 2 - (vb.x - va.x) * k * 0.5;
       if (mx < -10 || my < -10 || mx > W + 10 || my > H + 10) continue;
       if (lit !== null && !litRef.current.edges.includes(e.id)) continue;
+      if (badges.some(([x, y]) => Math.abs(x - mx) < 20 && Math.abs(y - my) < 20)) continue;
+      badges.push([mx, my]);
       obstacles.push({ rect: [mx - 9, my - 9, mx + 9, my + 9] });
       ctx.beginPath();
       ctx.arc(mx, my, 8, 0, Math.PI * 2);
