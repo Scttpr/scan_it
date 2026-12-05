@@ -55,7 +55,12 @@ describe('lenses', () => {
     const inOt = (id: string) => ot.has(m.nodeById.get(id)?.zoneId ?? '');
     expect(m.edges.length).toBeGreaterThan(0);
     for (const e of m.edges) expect(inOt(e.source) || inOt(e.target)).toBe(true);
-    expect(m.nodes.some((n) => n.zoneId === 'zone-office')).toBe(false);
+    // Other zones appear only as direct context (e.g. an office workstation reaching SCADA).
+    for (const n of m.nodes.filter((x) => !inOt(x.id)))
+      expect(
+        m.edges.some((e) => (e.source === n.id && inOt(e.target)) || (e.target === n.id && inOt(e.source))),
+      ).toBe(true);
+    expect(m.nodes.some((n) => n.zoneId === 'zone-guest')).toBe(false);
   });
 });
 

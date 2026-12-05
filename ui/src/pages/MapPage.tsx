@@ -61,6 +61,10 @@ import { clusterNodeId, groupId, zoneNodeId } from '@/graph/model';
 import { shortestPath } from '@/graph/path';
 import type { ProtoChip } from '@/graph/protoFilter';
 import { activeProtocols, clearProtocols, toggleProtocol, visibleProtocols } from '@/graph/protoFilter';
+import { writesOnly, writeTargets } from '@/graph/writes';
+import { newHighlight } from '@/graph/newness';
+import { useNewConversations, useNewDevices } from '@/components/home/useWhatsNew';
+import { SINCE_CHOICES, sinceLink, useSince } from '@/lib/since';
 import { cn } from '@/lib/cn';
 import { appendTerm, formatTerm, hasFlowTerms } from '@/lib/filter/tokenize';
 import { useSite } from '@/lib/site';
@@ -125,6 +129,7 @@ export function MapPage() {
   const zonesRaw = params.get('z');
   const clustersRaw = params.get('c') ?? '';
   const pathRaw = params.get('path') ?? '';
+  const writesOn = params.get('w') === '1';
 
   const [multi, setMulti] = useState<ReadonlySet<string>>(new Set());
   const [pathFrom, setPathFrom] = useState<string | null>(null);
@@ -134,9 +139,10 @@ export function MapPage() {
   const [pins, setPins] = useState<Record<string, Point>>({});
   // Arriving with a selected device ("show on map" from a table): centre on it once drawn.
   const [pendingZoom, setPendingZoom] = useState<readonly string[] | null>(null);
+  // A path in the link wins: the camera frames the whole path instead (see below).
   const [pendingCenter, setPendingCenter] = useState<string | null>(() => {
     const s0 = params.get('sel') ?? '';
-    return s0.startsWith('d:') ? s0.slice(2) : null;
+    return s0.startsWith('d:') && !params.get('path') ? s0.slice(2) : null;
   });
 
   const zones = useZones(siteId);
@@ -260,7 +266,7 @@ export function MapPage() {
     }),
     [layers],
   );
-  const model = useMemo(() => {
+  const lensModel = useMemo(() => {
     const opts = {
       expandedZones,
       expandedGroups: expanded,
@@ -298,6 +304,34 @@ export function MapPage() {
     focusId,
     hops,
   ]);
+  // Devices written to in this view, and "Writes only" (`w=1`): the write flows alone.
+  const writeTargetCount = useMemo(() => (lensModel ? writeTargets(lensModel).size : 0), [lensModel]);
+  const model = useMemo(
+    () => (lensModel && writesOn ? writesOnly(lensModel) : lensModel),
+    [lensModel, writesOn],
+  );
+  // "New" lens: items first seen after the cut-off, read with Home's queries (the overview
+  // has no first-seen dates), then placed on whatever the map draws (graph/newness.ts).
+  const since = useSince();
+  const newOn = !!lens.highlightNew;
+  const newDevices = useNewDevices({
+    siteId,
+    filter: hasFlowTerms(q) ? '' : q,
+    from: since.from,
+    enabled: newOn,
+  });
+  const newConvs = useNewConversations({ siteId, filter: q, from: since.from, enabled: newOn });
+  const highlight = useMemo(
+    () =>
+      newOn && model && newDevices.data && newConvs.data
+        ? newHighlight(model, {
+            devices: newDevices.data.devices,
+            conversations: newConvs.data.conversations,
+            zoneOf: (id) => newConvs.data.devices.get(id)?.zoneId,
+          })
+        : undefined,
+    [newOn, model, newDevices.data, newConvs.data],
+  );
   /** What the panels can name and list: everything loaded for this view. */
   const panelData = useMemo(
     () =>
@@ -386,8 +420,46 @@ export function MapPage() {
 
   // Arriving on the OT lens (link, palette): frame the OT zones once drawn.
   useEffect(() => {
-    if (lens.expandOt && otZoneIds.length) setPendingZoom(otZoneIds);
+    if (lens.expandOt && otZoneIds.length && !pathRaw) setPendingZoom(otZoneIds);
+    // A path set later frames itself; only the lens and its zones re-trigger this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lens.expandOt, otZoneIds]);
+
+  // A traced path (also arriving from Remote access with `path=` and `sel=`): frame its nodes
+  // once drawn, in the canvas as narrowed by the side panel. Keyed by the nodes and their
+  // positions, so it re-frames when a folded end gets its own node or the layout moves.
+  const pathFrameKey = useMemo(
+    () =>
+      path
+        ? path.nodes
+            .map((id) => {
+              const q = positions.get(id);
+              return q ? `${id}@${Math.round(q.x)},${Math.round(q.y)}` : id;
+            })
+            .join('|')
+        : '',
+    [path, positions],
+  );
+  useEffect(() => {
+    if (!pathFrameKey || !path) return;
+    const ids = path.nodes;
+    let tries = 0;
+    let t = 0;
+    const attempt = () => {
+      // The renderer is lazy: wait for it rather than drop the framing.
+      if (!canvas.current && tries++ < 12) {
+        t = window.setTimeout(attempt, 250);
+        return;
+      }
+      canvas.current?.frameNodes(ids);
+      setPendingCenter(null);
+      setPendingZoom(null);
+    };
+    t = window.setTimeout(attempt, 520);
+    return () => window.clearTimeout(t);
+    // path is read through pathFrameKey (same nodes, same positions).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathFrameKey]);
 
   useEffect(() => {
     if (pendingCenter && model?.nodeById.has(pendingCenter)) {
@@ -873,6 +945,25 @@ export function MapPage() {
                   }
                   onIsolate={(d) => selectedSingle && isolate(selectedSingle.id, d)}
                   onTrace={() => selectedSingle && startTrace(selectedSingle.id)}
+                  newSince={
+                    newOn
+                      ? {
+                          label: since.fallback ? `${since.label} (no earlier visit known)` : since.label,
+                          devices: newDevices.data?.devices.length,
+                          conversations: newConvs.data?.conversations.length,
+                          capped: !!newDevices.data?.capped || !!newConvs.data?.capped,
+                          spec: since.spec,
+                          choices: SINCE_CHOICES,
+                          onPick: (sp) => since.setSince(sp),
+                          listHref: sinceLink('/devices', since.spec),
+                        }
+                      : undefined
+                  }
+                  writes={{
+                    targets: writeTargetCount,
+                    on: writesOn,
+                    onToggle: () => patch({ w: writesOn ? null : '1' }),
+                  }}
                   protocols={
                     layers.includes('i') || layers.includes('e')
                       ? {
@@ -910,6 +1001,7 @@ export function MapPage() {
                   escapeHandledByPage
                   focusNode={model.focus?.start}
                   hero={lens.hero}
+                  highlight={highlight}
                 />
                 <NodeMenu
                   state={nodeMenu}

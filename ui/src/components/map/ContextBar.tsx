@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { Link } from 'react-router';
 
 import { Kbd, Popover, PopoverContent, PopoverTrigger } from '@/components/ui';
 import type { Lens } from '@/graph/lens';
@@ -60,6 +61,25 @@ export interface ContextBarProps {
   selection?: { label: string; canIsolate: boolean };
   onIsolate: (dir: FocusDir) => void;
   onTrace: () => void;
+  /**
+   * "Writes only": isolates the flows on which writes to OT devices were observed. Shown
+   * when the view has some (`targets` = devices written to), or while it is on.
+   */
+  writes?: { targets: number; on: boolean; onToggle: () => void };
+  /** "New" lens: the cut-off, what is new since then, and a way to change the cut-off. */
+  newSince?: {
+    /** Reads after "since": "your last visit (2026-12-04 18:20)", "24 hours ago". */
+    label: string;
+    /** undefined while loading. */
+    devices?: number;
+    conversations?: number;
+    capped: boolean;
+    spec: string;
+    choices: ReadonlyArray<{ spec: string; label: string }>;
+    onPick: (spec: string) => void;
+    /** The new devices as a table (Devices page, `new=1`). */
+    listHref: string;
+  };
   /** Protocol quick filter: chips for the protocols on screen, writing `proto:` to the filter. */
   protocols?: {
     items: ProtoChip[];
@@ -206,7 +226,7 @@ function ProtoChips({ items, active, onToggle, onClear }: NonNullable<ContextBar
     );
   };
   return (
-    <div role="group" aria-label="Show only a protocol" className="ml-auto flex flex-wrap items-center gap-1">
+    <div role="group" aria-label="Show only a protocol" className="flex flex-wrap items-center gap-1">
       <span className="pr-0.5 text-xs text-muted">Protocols</span>
       {head.map(chip)}
       {rest.length > 0 && (
@@ -227,6 +247,90 @@ function ProtoChips({ items, active, onToggle, onClear }: NonNullable<ContextBar
       )}
       {active.length > 0 && <Close label="Show every protocol" onClick={onClear} />}
     </div>
+  );
+}
+
+/** The map's write marker: a "W" in a disc (shape and letter, not colour alone). */
+export const WriteGlyph = ({ inverted }: { inverted?: boolean }) => (
+  <span
+    aria-hidden
+    className={cn(
+      'inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-extrabold',
+      inverted ? 'bg-accent-fg text-accent' : 'bg-fg text-bg',
+    )}
+  >
+    W
+  </span>
+);
+
+function WritesToggle({ targets, on, onToggle }: NonNullable<ContextBarProps['writes']>) {
+  const n = `${targets} device${targets === 1 ? '' : 's'} written to`;
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onToggle}
+      title={
+        on
+          ? 'Showing only the flows that write to OT devices. Click to show every flow'
+          : `Show only the flows that write to OT devices (values or state changed, not only read) · ${n}`
+      }
+      className={cn(
+        'flex h-6 items-center gap-1.5 rounded-full border pr-2 pl-1 text-xs whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-focus',
+        on
+          ? 'border-accent bg-accent font-semibold text-accent-fg'
+          : 'border-border bg-surface text-fg hover:border-accent hover:bg-accent-soft',
+      )}
+    >
+      <WriteGlyph inverted={on} />
+      Writes only
+      <span className={cn('tabular-nums', on ? 'opacity-85' : 'text-muted')}>{targets}</span>
+    </button>
+  );
+}
+
+function NewSince(n: NonNullable<ContextBarProps['newSince']>) {
+  const known = n.devices !== undefined && n.conversations !== undefined;
+  const nothing = known && n.devices === 0 && n.conversations === 0;
+  const more = n.capped ? '+' : '';
+  return (
+    <>
+      <span className="text-xs text-muted">since {n.label}</span>
+      <Seg label="New since">
+        {n.choices.map((c) => (
+          <SegButton key={c.spec} pressed={n.spec === c.spec} onClick={() => n.onPick(c.spec)}>
+            {c.label}
+          </SegButton>
+        ))}
+      </Seg>
+      <span className="text-xs tabular-nums" role="status">
+        {!known ? (
+          <span className="text-muted">Looking for new items…</span>
+        ) : nothing ? (
+          <span className="text-muted">Nothing new: try a longer span</span>
+        ) : (
+          <>
+            <b className="font-semibold">
+              {n.devices}
+              {more} new device{n.devices === 1 ? '' : 's'}
+            </b>
+            <span className="text-muted"> · </span>
+            <b className="font-semibold">
+              {n.conversations}
+              {more} new conversation{n.conversations === 1 ? '' : 's'}
+            </b>
+          </>
+        )}
+      </span>
+      {known && !!n.devices && (
+        <Link
+          to={n.listHref}
+          className="rounded text-xs text-accent underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          List them
+        </Link>
+      )}
+    </>
   );
 }
 
@@ -369,14 +473,19 @@ export function ContextBar(p: ContextBarProps) {
         <LensIcon size={14} aria-hidden style={{ color }} />
         {p.lens.label}
       </button>
-      {tail ?? (
-        <span className="hidden items-center gap-1 pr-1 text-xs text-muted sm:flex">
-          {p.lens.question}
-          <span aria-hidden>·</span>
-          right-click a node for actions, <Kbd>Esc</Kbd> steps back
-        </span>
-      )}
-      {p.protocols && <ProtoChips {...p.protocols} />}
+      {p.newSince && <NewSince {...p.newSince} />}
+      {tail ??
+        (!p.newSince && (
+          <span className="hidden items-center gap-1 pr-1 text-xs text-muted sm:flex">
+            {p.lens.question}
+            <span aria-hidden>·</span>
+            right-click a node for actions, <Kbd>Esc</Kbd> steps back
+          </span>
+        ))}
+      <div className="ml-auto flex flex-wrap items-center gap-2">
+        {p.writes && (p.writes.targets > 0 || p.writes.on) && <WritesToggle {...p.writes} />}
+        {p.protocols && <ProtoChips {...p.protocols} />}
+      </div>
     </nav>
   );
 }

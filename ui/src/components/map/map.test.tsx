@@ -47,4 +47,30 @@ describe('map lenses and focus', () => {
     await user.click(first);
     expect(decodeURIComponent(currentLocation())).toContain(`q=proto:${proto}`);
   });
+
+  it('isolates the write flows from the context bar', async () => {
+    const user = userEvent.setup();
+    renderApp(<MapPage />, { route: '/map?site=site-lyon&lens=ot' });
+    const bar = await screen.findByRole('navigation', { name: 'Map context' });
+    const toggle = await within(bar).findByRole('button', { name: /Writes only/ }, { timeout: 4000 });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await user.click(toggle);
+    expect(currentLocation()).toContain('w=1');
+    expect(within(bar).getByRole('button', { name: /Writes only/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows what is new since the cut-off under the New lens', async () => {
+    const user = userEvent.setup();
+    renderApp(<MapPage />, { route: '/map?site=site-lyon&lens=new&since=7d' });
+    const group = await screen.findByRole('radiogroup', { name: 'Lens' });
+    expect(within(group).getByRole('radio', { name: 'New' })).toBeChecked();
+    const bar = await screen.findByRole('navigation', { name: 'Map context' });
+    await waitFor(() => expect(bar).toHaveTextContent(/\d+ new devices? · \d+ new conversations?/), {
+      timeout: 4000,
+    });
+    await user.click(
+      within(within(bar).getByRole('group', { name: 'New since' })).getByRole('button', { name: '24 h' }),
+    );
+    expect(currentLocation()).toContain('since=24h');
+  });
 });

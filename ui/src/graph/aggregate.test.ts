@@ -142,7 +142,9 @@ describe('expanding', () => {
       expandedClusters: new Set([cluster.clusterKey!]),
     });
     expect(unfolded.nodeById.has(clusterNodeId(cluster.clusterKey!))).toBe(false);
-    expect(unfolded.nodes.filter((n) => n.type === 'device' && n.zoneId === 'zone-office')).toHaveLength(151);
+    expect(unfolded.nodes.filter((n) => n.type === 'device' && n.zoneId === 'zone-office')).toHaveLength(
+      res.devices.filter((d) => d.zoneId === 'zone-office').length,
+    );
     expect(
       aggregateGraph(res, { expandedZones: open, clusterMin: 0 }).nodes.some((n) => n.type === 'cluster'),
     ).toBe(false);

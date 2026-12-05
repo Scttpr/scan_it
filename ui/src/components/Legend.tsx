@@ -81,6 +81,13 @@ const Box = ({ color, dash }: { color: string; dash?: string }) => (
   </svg>
 );
 
+/** The map's "W" marker: a disc with the letter, in the text colour (both themes). */
+const WriteMark = () => (
+  <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-fg text-[9px] font-extrabold text-bg">
+    W
+  </span>
+);
+
 /** Same colours and shapes as the map, read from the same CSS variables. */
 export function Legend() {
   return (
@@ -102,6 +109,30 @@ export function Legend() {
           </Swatch>
           <Swatch label="Third-party access (dashed; tooltip names tool and account)">
             <Line color="var(--edge-third-party)" dash="5 3" width={2.6} arrow />
+          </Swatch>
+          <Swatch label="Writes to OT observed: the edge runs inside an outline (trunks too)">
+            <svg width="28" height="10" viewBox="0 0 28 10">
+              <line
+                x1="2"
+                y1="5"
+                x2="26"
+                y2="5"
+                stroke="var(--fg)"
+                strokeOpacity="0.55"
+                strokeWidth="6"
+                strokeLinecap="round"
+              />
+              <line x1="2" y1="5" x2="26" y2="5" stroke="var(--bg)" strokeWidth="3.6" strokeLinecap="round" />
+              <line
+                x1="2"
+                y1="5"
+                x2="26"
+                y2="5"
+                stroke="var(--edge-internal)"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+              />
+            </svg>
           </Swatch>
           <Swatch label="Trunk: every connection of one kind between two zones, routed around the boxes; the badge counts conversations (or links)">
             <svg width="28" height="14" viewBox="0 0 28 14">
@@ -140,6 +171,20 @@ export function Legend() {
           </Swatch>
           <Swatch label="Provisional, inferred, seen from outside">
             <Shape shape="circle" dashed />
+          </Swatch>
+          <Swatch label="Written to: writes to this device were observed (hover: who wrote)">
+            <svg width="18" height="16" viewBox="0 0 18 16">
+              <rect x="1" y="5" width="10" height="10" rx="2" fill="var(--muted)" />
+              <circle cx="12" cy="5.5" r="5" fill="var(--fg)" stroke="var(--bg)" strokeWidth="1.2" />
+              <text x="12" y="8.3" textAnchor="middle" fontSize="7.5" fontWeight="800" fill="var(--bg)">
+                W
+              </text>
+            </svg>
+          </Swatch>
+          <Swatch label="New since the cut-off (New lens); zones show how many">
+            <span className="rounded-full bg-accent px-1 text-[8px] leading-3 font-extrabold text-bg">
+              NEW
+            </span>
           </Swatch>
           <Swatch label="Isolated around (focus)">
             <svg width="16" height="16" viewBox="0 0 16 16">
@@ -208,12 +253,14 @@ export function Legend() {
             host-agent sightings: the agent samples open connections and has no byte counters, so these edges
             show how often they were seen, never a volume (drawn at a fixed width)
           </dd>
-          <dt aria-label="W badge">
-            <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-fg text-[9px] font-extrabold text-bg">
-              W
-            </span>
+          <dt aria-label="W marker">
+            <WriteMark />
           </dt>
-          <dd>writes to OT devices observed on that edge or path (values or state changed, not only read)</dd>
+          <dd>
+            writes to OT devices observed (values or state changed, not only read): on the map, one W per
+            written-to device and an outline on the write flows; "Writes only" isolates them. Tooltips say{' '}
+            <span className="font-mono">W!</span>
+          </dd>
           <dt aria-label="Dashed ring">
             <Shape shape="circle" dashed />
           </dt>

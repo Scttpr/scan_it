@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Cable, Factory, Globe, Handshake, LayoutGrid, Workflow } from 'lucide-react';
+import { Cable, Factory, Globe, Handshake, LayoutGrid, Sparkles, Workflow } from 'lucide-react';
 import { useRef } from 'react';
 
 import type { LensKey } from '@/graph/lens';
@@ -13,6 +13,7 @@ export const LENS_ICON: Record<LensKey, { icon: LucideIcon; color: string }> = {
   internet: { icon: Globe, color: 'var(--edge-internet)' },
   vendors: { icon: Handshake, color: 'var(--edge-third-party)' },
   ot: { icon: Factory, color: 'var(--zone-ot)' },
+  new: { icon: Sparkles, color: 'var(--accent)' },
 };
 
 /**
