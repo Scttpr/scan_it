@@ -1,6 +1,6 @@
 # Change history — design proposal
 
-**Status:** Proposed
+**Status:** Approved (2026-12-05), decisions in §15
 **Date:** 2026-12-05
 **Scope:** server (`internal/server`), schema (`db/migrations/0011_*`), contract (`proto/scanit/v1/query.proto`), UI (`ui/src`)
 
@@ -327,7 +327,19 @@ Limits:
 | **4. Expectations and digests** | `change_expectations` (maintenance windows); digest rows and caps tuned on the 50k seed (`seed-demo --scale`) |
 | **5. Time travel** | `as_of` on `GetGraph`/`GetDevice`; time scrubber; link presence |
 
-## 15. Open questions for the owner
+## 15. Decisions (owner, 2026-12-05)
+
+1. **Personal devices:** IP and host-name history of `workstation` and `mobile` devices is off by default; a per-site opt-in (`sites.track_personal_history boolean not null default false`) turns it on.
+2. **Retention:** `change_events` 180 days, `device_history` 365 days; `merge_decisions` gets the same retention class as `change_events` in 0011.
+3. **Passive "gone" threshold:** 7 days default for `passive_only` zones.
+4. **Triage:** operators and above only; viewers read.
+5. **Materialisation:** new IT-to-internet conversations are digest-only (hourly counts).
+6. **Placement:** a new `ChangeService` (`proto/scanit/v1/changes.proto`). `QueryService` stays strictly read-only and `AdminService` stays operator/admin actions; `MarkChangesSeen` (a per-user write by any role) is the reason. RPCs from §7 move there with the same role rules.
+7. **Phase 7 queue:** events are emitted in the ingest transaction for now; revisit if the queue is introduced.
+
+The original questions follow for the record.
+
+### Original open questions
 
 1. **Personal devices.** Should the IP and hostname history of workstation and mobile devices be off by default (proposed), and is a per-site opt-in acceptable to the DPO guidance in `docs/privacy.md`?
 2. **Default retention.** 180 days for events and 365 for `device_history`? Should `merge_decisions` get the same class now?
