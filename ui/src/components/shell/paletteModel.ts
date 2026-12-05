@@ -7,6 +7,8 @@ import { formatTerm } from '@/lib/filter/tokenize';
 import { LENSES } from '@/graph/lens';
 import { zoneNodeId } from '@/graph/model';
 
+import { HOME_QUESTIONS } from '@/components/home/questions';
+
 import type { NavPage } from './nav';
 
 export type EntityKind = 'device' | 'zone' | 'external';
@@ -264,6 +266,7 @@ export function buildGroups({ text, hits, recents, pages, actions }: BuildInput)
   push('devices', 'Devices', byKind('device'));
   push('zones', 'Zones', byKind('zone'));
   push('external', 'External endpoints', byKind('external'));
+  push('questions', 'Questions', questionItems(q, pages));
   push(
     'pages',
     'Pages',
@@ -280,4 +283,24 @@ export function buildGroups({ text, hits, recents, pages, actions }: BuildInput)
 /** Recent list after using an entity: most recent first, no duplicates, bounded. */
 export function pushRecent(list: readonly PaletteEntity[], e: PaletteEntity, max = 8): PaletteEntity[] {
   return [e, ...list.filter((r) => !(r.kind === e.kind && r.id === e.id))].slice(0, max);
+}
+
+/**
+ * The home page's questions matching a query ("internet", "vendor", "single point…"), each
+ * going straight to the view that answers it. Questions about pages the user cannot open
+ * (Review for viewers) are left out.
+ */
+export function questionItems(q: string, pages: readonly NavPage[]): PaletteItem[] {
+  const words = q.trim();
+  if (!words) return [];
+  const label = (to: string) => pages.find((p) => p.to !== '/' && to.startsWith(p.to))?.label;
+  return HOME_QUESTIONS.filter((h) => !h.operatorsOnly || pages.some((p) => p.to === '/review'))
+    .filter((h) => matches(words, h.question, h.keywords, 'ask question'))
+    .map((h) => ({
+      id: `ask:${h.id}`,
+      icon: 'page:/',
+      title: h.question,
+      detail: label(h.to) ? `Answered in ${label(h.to)} · live answer on Home` : 'Live answer on Home',
+      to: h.to,
+    }));
 }
