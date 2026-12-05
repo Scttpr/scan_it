@@ -1,0 +1,96 @@
+# golangci-lint v2 configuration (matches golangci-lint 2.15 in the dev shell).
+# Verify after editing: nix develop -c golangci-lint config verify
+# Owner: security and open-source team. Changes go through review.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  # standard = errcheck, govet, ineffassign, staticcheck, unused
+  default: standard
+  enable:
+    - bodyclose # HTTP response bodies are closed
+    - errorlint # errors.Is / errors.As / %w are used correctly
+    - gosec # security checks
+    - misspell
+    - noctx # no HTTP request, SQL query or exec without a context
+    - nolintlint # every //nolint names a linter and gives a reason
+    - revive
+    - rowserrcheck # sql.Rows.Err is checked
+    - sqlclosecheck # sql.Rows and sql.Stmt are closed
+  settings:
+    errcheck:
+      check-type-assertions: true
+    govet:
+      enable:
+        - nilness
+        - unusedwrite
+    gosec:
+      excludes:
+        - G104 # unchecked errors: errcheck already reports them
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+      # Tolerated for now: gosec versions differ in what they report, and test
+      # files are excluded from gosec below. Tighten to false once the code
+      # settles.
+      allow-unused: true
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: var-declaration
+        - name: var-naming
+  exclusions:
+    generated: strict
+    presets:
+      - std-error-handling
+    paths:
+      - gen
+      - ui
+    rules:
+      # Tests may build fixtures and call helpers without the production rules.
+      - path: _test\.go
+        linters:
+          - gosec
+          - noctx
+          - bodyclose
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - scanit.local/scanit
+  exclusions:
+    generated: strict
+    paths:
+      - gen
+      - ui
+
+issues:
+  # Report everything; a truncated list hides repeated mistakes.
+  max-issues-per-linter: 0
+  max-same-issues: 0

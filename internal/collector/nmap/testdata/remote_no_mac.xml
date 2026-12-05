@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<!-- Nmap 7.80 scan initiated Mon Jan  8 14:02:11 2024 as: nmap -oX remote.xml -sT -p 22,80,443,3389,502 10.20.30.10-12 -->
+<nmaprun scanner="nmap" args="nmap -oX remote.xml -sT -p 22,80,443,3389,502 10.20.30.10-12" start="1704722531" startstr="Mon Jan  8 14:02:11 2024" version="7.80" xmloutputversion="1.04">
+<scaninfo type="connect" protocol="tcp" numservices="5" services="22,80,443,502,3389"/>
+<verbose level="0"/>
+<debugging level="0"/>
+<host starttime="1704722531" endtime="1704722533"><status state="up" reason="syn-ack" reason_ttl="0"/>
+<address addr="10.20.30.10" addrtype="ipv4"/>
+<hostnames>
+<hostname name="hmi-line2.ot.example.net" type="PTR"/>
+<hostname name="HMI-LINE2" type="user"/>
+</hostnames>
+<ports>
+<port protocol="tcp" portid="22"><state state="closed" reason="conn-refused" reason_ttl="0"/><service name="ssh" method="table" conf="3"/></port>
+<port protocol="tcp" portid="80"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="http" method="table" conf="3"/></port>
+<port protocol="tcp" portid="443"><state state="closed" reason="conn-refused" reason_ttl="0"/><service name="https" method="table" conf="3"/></port>
+<port protocol="tcp" portid="502"><state state="closed" reason="conn-refused" reason_ttl="0"/><service name="mbap" method="table" conf="3"/></port>
+<port protocol="tcp" portid="3389"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="ms-wbt-server" method="table" conf="3"/></port>
+</ports>
+<times srtt="18021" rttvar="12011" to="100000"/>
+</host>
+<host starttime="1704722531" endtime="1704722533"><status state="up" reason="syn-ack" reason_ttl="0"/>
+<address addr="10.20.30.11" addrtype="ipv4"/>
+<hostnames>
+</hostnames>
+<ports>
+<port protocol="tcp" portid="22"><state state="filtered" reason="no-response" reason_ttl="0"/><service name="ssh" method="table" conf="3"/></port>
+<port protocol="tcp" portid="80"><state state="filtered" reason="no-response" reason_ttl="0"/><service name="http" method="table" conf="3"/></port>
+<port protocol="tcp" portid="443"><state state="filtered" reason="no-response" reason_ttl="0"/><service name="https" method="table" conf="3"/></port>
+<port protocol="tcp" portid="502"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="mbap" method="table" conf="3"/></port>
+<port protocol="tcp" portid="3389"><state state="filtered" reason="no-response" reason_ttl="0"/><service name="ms-wbt-server" method="table" conf="3"/></port>
+</ports>
+<times srtt="20110" rttvar="15000" to="100000"/>
+</host>
+<host starttime="1704722531" endtime="1704722534"><status state="down" reason="conn-refused" reason_ttl="0"/>
+<address addr="10.20.30.12" addrtype="ipv4"/>
+</host>
+<runstats><finished time="1704722534" timestr="Mon Jan  8 14:02:14 2024" elapsed="3.02" summary="Nmap done at Mon Jan  8 14:02:14 2024; 3 IP addresses (2 hosts up) scanned in 3.02 seconds" exit="success"/><hosts up="2" down="1" total="3"/>
+</runstats>
+</nmaprun>

@@ -1,0 +1,2 @@
+{"ts":1793606400.9,"uid":"Ch1","id.orig_h":"192.0.2.70","id.orig_p":1234,"id.resp_h":"192.0.2.71","id.resp_p":502,"unit":999,"func":"WRITE_SINGLE_COIL"}
+{"ts":1793606400.9,"uid":"Ch1","id.orig_h":"192.0.2.70","id.orig_p":1234,"id.resp_h":"192.0.2.71","id.resp_p":502,"unit":7,"func":"READ_COILS"}

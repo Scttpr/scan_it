@@ -1,0 +1,72 @@
+# Zeek as a passive sensor for scanit, in its own service: the layout to use
+# under systemd. Zeek holds the two capture capabilities; the collector
+# holds none and only reads Zeek's logs with --sensor-logs.
+#
+# Sample, not tested with a live capture by the project. Adapt the interface.
+#
+# Install:      /etc/systemd/system/zeek-scanit.service
+# User:         /etc/sysusers.d/zeek-scanit.conf          (deploy/systemd/zeek-scanit.sysusers.conf)
+# Site script:  /etc/zeek-scanit/site.zeek                 (deploy/zeek/site.zeek, root:root 0644)
+# Interface:    /etc/zeek-scanit/zeek-scanit.env          (CAPTURE_INTERFACE=eth1; the interface has no IP address)
+# Logs:         /var/lib/zeek-scanit/current               (JSON; readable by group scanit-collector)
+# Clean-up:     /etc/tmpfiles.d/zeek-scanit.conf          (deploy/systemd/zeek-scanit.tmpfiles.conf)
+#
+# Collector side, in /etc/scanit/collector/collector.env:
+#   SCANIT_SENSOR_LOGS=/var/lib/zeek-scanit/current
+#
+# Zeek is started from its distribution path. Check that the binary and its
+# script directories are owned by root and not writable by anyone else.
+
+[Unit]
+Description=Zeek passive sensor for scanit (listens only)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+EnvironmentFile=/etc/zeek-scanit/zeek-scanit.env
+# -C ignores checksums (offloading NICs). The site script keeps JSON logs,
+# disables payload-carrying streams and rotates hourly into ../rotated.
+ExecStart=/usr/bin/zeek -i ${CAPTURE_INTERFACE} -C /etc/zeek-scanit/site.zeek
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=30s
+
+User=zeek-scanit
+# The collector's group, so that it can read the logs (and nothing else).
+Group=scanit-collector
+StateDirectory=zeek-scanit zeek-scanit/current zeek-scanit/rotated
+StateDirectoryMode=0750
+WorkingDirectory=%S/zeek-scanit/current
+UMask=0027
+
+# The two capabilities Zeek needs to open the capture interface, and no
+# other. Ambient capabilities work with NoNewPrivileges.
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+NoNewPrivileges=yes
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+# Packet sockets for capture, netlink to look up interfaces, UNIX for logging.
+RestrictAddressFamilies=AF_PACKET AF_NETLINK AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+
+MemoryMax=2G
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

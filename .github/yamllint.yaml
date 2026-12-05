@@ -1,0 +1,15 @@
+# yamllint configuration for the workflows, the issue templates and deploy/.
+# Used by the "Lint configuration files" job of ci.yml:
+#   yamllint -c .github/yamllint.yaml .github deploy
+extends: default
+rules:
+  # Pinned actions carry a one-space "# vX.Y.Z" comment, as Dependabot writes it.
+  comments:
+    min-spaces-from-content: 1
+  document-start: disable
+  # Issue templates hold long prose lines.
+  line-length:
+    max: 200
+  # "on:" is a workflow key, not a boolean.
+  truthy:
+    check-keys: false

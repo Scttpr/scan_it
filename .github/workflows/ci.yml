@@ -1,0 +1,227 @@
+# Continuous integration. Mirrors the Makefile targets.
+# Every third-party action is pinned to a full commit SHA; the comment gives
+# the release it corresponds to. Dependabot keeps both up to date.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# No permission by default; each job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CGO_ENABLED: "0"
+  # A build must never rewrite go.mod or go.sum.
+  GOFLAGS: -mod=readonly
+  GOTOOLCHAIN: local
+
+jobs:
+  go:
+    name: Go build, vet, test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: scanit
+          POSTGRES_DB: scanit
+          # Throwaway database inside the job. Not a secret.
+          POSTGRES_PASSWORD: scanit-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --username=scanit --dbname=scanit"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgres://scanit:scanit-ci@127.0.0.1:5432/scanit?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Verify module checksums
+        run: go mod verify
+      - name: Build all packages
+        run: go build ./...
+      - name: Build static binaries (make build)
+        run: make build
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -count=1 ./...
+      - name: Test with the race detector
+        env:
+          CGO_ENABLED: "1"
+        run: go test -count=1 -race ./...
+      - name: go.mod and go.sum are unchanged and tidy
+        env:
+          GOFLAGS: -mod=mod
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+
+  lint:
+    name: golangci-lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          # Same version as the Nix dev shell.
+          version: v2.15.0
+
+  vuln:
+    name: govulncheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  proto:
+    name: Contract (buf lint, buf breaking)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # buf breaking compares against the main branch.
+          fetch-depth: 0
+      - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
+        with:
+          # Same version as the Nix dev shell. Only install buf; the commands
+          # below are the ones developers run.
+          version: 1.75.0
+          setup_only: true
+      - name: buf lint
+        run: buf lint
+      - name: buf format check
+        run: buf format --diff --exit-code
+      - name: buf breaking against main
+        if: github.event_name == 'pull_request'
+        run: buf breaking --against ".git#ref=origin/main"
+
+  generated:
+    name: Generated code is up to date
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The dev shell pins the exact generator versions, so regenerate in it.
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Regenerate Go code
+        run: nix develop -c make gen
+      - name: Regenerate TypeScript code
+        working-directory: ui
+        run: nix develop -c sh -c 'pnpm install --frozen-lockfile && pnpm gen'
+      - name: Fail if generated files differ
+        run: git diff --exit-code -- gen ui/src/gen
+
+  ui:
+    name: UI typecheck, lint, test, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          # Same version as the Nix dev shell.
+          version: 12.9.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - name: Install with the frozen lockfile
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Lint
+        run: pnpm lint
+      - name: Test
+        run: pnpm test
+      - name: Build
+        run: pnpm build
+
+  config-lint:
+    name: Lint workflows, YAML, Containerfiles, scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The dev shell pins actionlint, yamllint, hadolint and shellcheck.
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: actionlint
+        run: nix develop -c actionlint
+      - name: yamllint
+        run: nix develop -c yamllint -c .github/yamllint.yaml .github deploy
+      - name: hadolint
+        run: nix develop -c hadolint deploy/container/Containerfile.server deploy/container/Containerfile.collector
+      - name: shellcheck
+        run: nix develop -c sh -c 'shellcheck scripts/*.sh'
+
+  docs:
+    name: Markdown lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
+        with:
+          config: .github/.markdownlint-cli2.yaml
+          globs: |
+            *.md
+            docs/**/*.md
+            deploy/**/*.md
+            .github/**/*.md

@@ -1,0 +1,12 @@
+{
+  "passive_only": true,
+  "allowed_cidrs": [],
+  "denied_cidrs": [],
+  "max_packets_per_second": 50,
+  "max_nmap_timing": 2,
+  "max_target_addresses": 256,
+  "allow_process_args": false,
+  "allow_usernames": false,
+  "allow_service_detection": false,
+  "allow_os_detection": false
+}

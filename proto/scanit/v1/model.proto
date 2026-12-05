@@ -1,0 +1,256 @@
+syntax = "proto3";
+
+package scanit.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "scanit.local/scanit/gen/scanit/v1;scanitv1";
+
+// ---------------------------------------------------------------------------
+// Shared vocabulary. Collectors emit *sightings* (raw facts with a source);
+// the server derives devices, links and conversations from them.
+// ---------------------------------------------------------------------------
+
+// Which adapter produced a fact. Every stored fact keeps its source.
+enum Source {
+  SOURCE_UNSPECIFIED = 0;
+  SOURCE_NMAP = 1;
+  SOURCE_SNMP = 2;
+  SOURCE_LLDP = 3;
+  SOURCE_CDP = 4;
+  SOURCE_MAC_TABLE = 5;
+  SOURCE_ARP = 6;
+  SOURCE_FLOW = 7; // NetFlow / sFlow / IPFIX
+  SOURCE_ZEEK = 8;
+  SOURCE_AGENT = 9;
+  SOURCE_IMPORT = 10; // CSV, config files, offline bundles
+  SOURCE_MANUAL = 11;
+  SOURCE_DNS_LOG = 12;
+  SOURCE_FIREWALL_LOG = 13;
+  SOURCE_VPN_LOG = 14;
+}
+
+// Identifier kinds, ordered roughly from strongest to weakest for merging.
+enum IdentifierKind {
+  IDENTIFIER_KIND_UNSPECIFIED = 0;
+  IDENTIFIER_KIND_AGENT_ID = 1; // strong
+  IDENTIFIER_KIND_SERIAL = 2; // strong
+  IDENTIFIER_KIND_MAC = 3; // good
+  IDENTIFIER_KIND_FQDN = 4; // weak
+  IDENTIFIER_KIND_HOSTNAME = 5; // weak
+  IDENTIFIER_KIND_IP = 6; // weak, only unique within a zone
+}
+
+enum DeviceKind {
+  DEVICE_KIND_UNSPECIFIED = 0;
+  DEVICE_KIND_SERVER = 1;
+  DEVICE_KIND_WORKSTATION = 2;
+  DEVICE_KIND_SWITCH = 3;
+  DEVICE_KIND_ROUTER = 4;
+  DEVICE_KIND_FIREWALL = 5;
+  DEVICE_KIND_ACCESS_POINT = 6;
+  DEVICE_KIND_PRINTER = 7;
+  DEVICE_KIND_IOT = 8;
+  DEVICE_KIND_PLC = 9;
+  DEVICE_KIND_HMI = 10;
+  DEVICE_KIND_RTU = 11;
+  DEVICE_KIND_ENGINEERING_STATION = 12;
+  DEVICE_KIND_HISTORIAN = 13;
+  DEVICE_KIND_VIRTUAL_IP = 14;
+  DEVICE_KIND_UNKNOWN_SWITCH = 15; // inferred, never observed directly
+  DEVICE_KIND_MOBILE = 16;
+  DEVICE_KIND_HYPERVISOR = 17;
+}
+
+enum ZoneKind {
+  ZONE_KIND_UNSPECIFIED = 0;
+  ZONE_KIND_IT = 1;
+  ZONE_KIND_OT = 2;
+  ZONE_KIND_DMZ = 3;
+  ZONE_KIND_GUEST = 4;
+}
+
+enum LinkKind {
+  LINK_KIND_UNSPECIFIED = 0;
+  LINK_KIND_LLDP = 1;
+  LINK_KIND_CDP = 2;
+  LINK_KIND_MAC_TABLE = 3; // end device seen on an access port
+  LINK_KIND_MANUAL = 4;
+  LINK_KIND_INFERRED = 5;
+}
+
+// Direction class of a conversation edge.
+enum FlowClass {
+  FLOW_CLASS_UNSPECIFIED = 0;
+  FLOW_CLASS_INTERNAL = 1; // both ends are devices we know
+  FLOW_CLASS_INTERNET = 2; // one end is external
+  FLOW_CLASS_THIRD_PARTY = 3; // vendor / maintenance access path
+}
+
+enum Transport {
+  TRANSPORT_UNSPECIFIED = 0;
+  TRANSPORT_TCP = 1;
+  TRANSPORT_UDP = 2;
+  TRANSPORT_ICMP = 3;
+  TRANSPORT_OTHER = 4;
+}
+
+message Identifier {
+  IdentifierKind kind = 1;
+  // Canonical form: MAC lower-case colon separated, IP in canonical text
+  // form, hostnames lower-case without trailing dot.
+  string value = 2;
+}
+
+// A single characteristic of a device. Well-known keys: vendor, model,
+// os_family, os_version, firmware, device_kind, description, location,
+// contact. Unknown keys are stored and displayed as-is.
+message Attribute {
+  string key = 1;
+  string value = 2;
+  // 0..100, how much the adapter trusts this value (nmap OS guess ~40,
+  // agent-reported OS 95).
+  uint32 confidence = 3;
+}
+
+message InterfaceSighting {
+  string name = 1;
+  string mac = 2;
+  repeated string ips = 3; // with or without prefix length
+  uint32 vlan = 4;
+  string description = 5;
+  uint64 speed_bps = 6;
+  bool up = 7;
+}
+
+message ServiceSighting {
+  string ip = 1;
+  Transport transport = 2;
+  uint32 port = 3;
+  string name = 4; // e.g. "ssh", "modbus"
+  string product = 5;
+  string version = 6;
+  string banner = 7; // truncated by collectors to 512 bytes
+  bool tls = 8; // the service is wrapped in TLS
+}
+
+// What is known about an address outside every zone. Enrichment only: it
+// never creates a device.
+message ExternalSighting {
+  string ip = 1;
+  string domain = 2;
+  uint32 asn = 3;
+  string as_org = 4;
+  string country = 5; // ISO 3166-1 alpha-2
+  string category = 6; // e.g. "cloud", "vendor", "update"
+}
+
+message SoftwareSighting {
+  string vendor = 1;
+  string product = 2;
+  string version = 3;
+  string cpe = 4; // optional
+  string purl = 5; // optional
+}
+
+message ProcessSighting {
+  string name = 1;
+  string path = 2;
+  // Privacy: collectors never send command-line arguments or environment
+  // unless explicitly enabled by policy; user is the account name only.
+  string user = 3;
+  repeated ListeningSocket listening = 4;
+}
+
+message ListeningSocket {
+  string ip = 1;
+  Transport transport = 2;
+  uint32 port = 3;
+}
+
+// "I saw a device and here is what I learned about it."
+message DeviceSighting {
+  repeated Identifier identifiers = 1; // at least one
+  repeated Attribute attributes = 2;
+  repeated InterfaceSighting interfaces = 3;
+  repeated ServiceSighting services = 4;
+  repeated SoftwareSighting software = 5;
+  repeated ProcessSighting processes = 6;
+}
+
+// One end of a link or conversation: identify it by whatever is known.
+message Endpoint {
+  repeated Identifier identifiers = 1;
+  string interface_name = 2; // for physical links
+}
+
+// "These two things are physically connected."
+message LinkSighting {
+  Endpoint a = 1;
+  Endpoint b = 2;
+  LinkKind kind = 3;
+  uint32 vlan = 4;
+}
+
+// "A talked to B", already aggregated by the collector into a time bucket.
+// Raw flow records and packet payloads never leave the collector.
+message ConversationSighting {
+  Endpoint src = 1; // initiator
+  Endpoint dst = 2; // responder; an IP outside all zones means external
+  Transport transport = 3;
+  uint32 dst_port = 4;
+  string app_proto = 5; // e.g. "http", "modbus", "s7comm", "dnp3"
+  google.protobuf.Timestamp bucket_start = 6;
+  uint32 bucket_seconds = 7; // normally 60
+  uint64 bytes_out = 8; // src -> dst
+  uint64 bytes_in = 9; // dst -> src
+  uint64 packets = 10;
+  uint64 flows = 11;
+  // Optional context from the observer.
+  string dst_domain = 12; // from DNS or TLS server name
+  string src_process = 13; // agent only
+  string dst_process = 14; // agent only
+  FlowClass class_hint = 15; // e.g. THIRD_PARTY when seen in a VPN log
+  // True when app_proto was decoded from the traffic (passive sensor);
+  // false when it is only a guess from the port number (flow export).
+  bool app_proto_decoded = 16;
+  // True when the counters are estimates scaled from sampled packets.
+  bool sampled = 17;
+  // Industrial protocols only: the initiator was seen writing values or
+  // changing state on the responder (not just reading).
+  bool writes_observed = 18;
+  // Third-party access context, when the observer knows it: the remote
+  // access product or tunnel ("teamviewer", "anydesk", "ipsec", "openvpn",
+  // "rdp-gateway", ...) and the account or vendor name from the access log.
+  string remote_access_tool = 19;
+  string remote_access_account = 20;
+  // How remote_access_tool was established.
+  RemoteAccessEvidence remote_access_evidence = 21;
+  // True when the edge only says "seen at least once": no byte or packet
+  // counts exist (host agent socket sampling). Not the same as sampled.
+  bool presence_only = 22;
+  // True when the external end initiated the conversation (the reporter
+  // still puts the internal host in src).
+  bool inbound = 23;
+}
+
+enum RemoteAccessEvidence {
+  REMOTE_ACCESS_EVIDENCE_UNSPECIFIED = 0;
+  REMOTE_ACCESS_EVIDENCE_LOG = 1; // VPN, firewall or gateway log entry
+  REMOTE_ACCESS_EVIDENCE_PROCESS = 2; // the tool's process owned the socket
+  REMOTE_ACCESS_EVIDENCE_DOMAIN = 3; // known relay domain: a hint
+  REMOTE_ACCESS_EVIDENCE_PORT = 4; // well-known port only: a weak hint
+}
+
+message Observation {
+  Source source = 1;
+  google.protobuf.Timestamp observed_at = 2;
+  // Zone the fact belongs to. Empty means "the collector's own zone".
+  string zone = 3;
+  oneof kind {
+    DeviceSighting device = 10;
+    LinkSighting link = 11;
+    ConversationSighting conversation = 12;
+    ExternalSighting external = 13;
+  }
+}

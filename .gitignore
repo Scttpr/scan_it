@@ -1,0 +1,12 @@
+/bin/
+/ui/node_modules/
+/ui/dist/
+/.direnv/
+/result
+*.pem
+*.key
+*.env
+.env*
+/data/
+*.pcap
+*.pcapng

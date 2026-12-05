@@ -1,0 +1,109 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/).
+The project intends to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
+from its first release. No version has been released yet.
+
+## [Unreleased]
+
+### Added
+
+- API contract `proto/scanit/v1` (collector, query and admin services) and
+  generated Go code.
+- Database schema `db/migrations/0001_init.sql`, with a retention table and
+  default retention periods per data class.
+- Nix dev shell, Makefile targets and a throwaway PostgreSQL script.
+- Project documentation: architecture, threat model, OT safety, privacy,
+  deployment, licensing.
+- Community files: licence (Apache-2.0), notice, contributing guide, code of
+  conduct, security policy, governance.
+- Deployment files: hardened systemd units, Containerfiles, a compose file,
+  and proposed formats for the collector's local policy and credentials.
+- `scripts/quickstart.sh` (`make up`, `make demo`, `make down`): the compose
+  stack in one command, with generated secrets, an admin account, the demo
+  site and a sample import through a collector container. The server image
+  now contains the built web app.
+- CI, CodeQL, dependency review and release workflows; Dependabot
+  configuration; golangci-lint configuration.
+
+### Changed
+
+- Deployment files and documentation now use the real commands, flags and
+  file formats of the server and the collector: `scanit-server serve`,
+  `migrate`, `admin create-user`, `admin create-token`, `admin zone-policy`;
+  `scanit-collector enroll`, `run`, `import`, `bundle`; one JSON file for
+  SNMP credentials.
+- The compose file serves the user API over TLS from the server's internal
+  CA, because the server refuses plain HTTP outside loopback.
+- README status table and quick start reflect the delivered first milestone.
+- Privacy and OT safety documents state what the code does today and list
+  the known gaps found in review.
+
+- Third security round (documentation and deployment): `docs/collection.md`,
+  an operator's guide to each collection path (active scan, SNMP, flow
+  export, host inventory, file import, offline bundles); and
+  `docs/release-checklist.md`, what remains before a first release.
+- The compose file and the server image check the server's health with
+  `scanit-server healthcheck`; the compose file can bind the collector port
+  to one address (`SCANIT_COLLECTOR_ADDR`).
+- Deployment documentation covers `--trusted-proxies`,
+  `--push-rate-per-minute`, `--max-new-devices-per-hour`, `/healthz`,
+  `admin undo-merge`, `admin zone-summary`, the incremental
+  `admin zone-policy` and its detection switches, the CA fingerprint printed
+  by `admin create-token`, the collector's flow receiver flags, `import
+  --replay` and idempotent imports.
+- The collector's local policy documentation and sample files cover
+  `allow_service_detection` and `allow_os_detection` and the hard maxima;
+  the warning about an unbounded server packet rate is removed because the
+  collector now caps it.
+- CI lints the workflows, YAML files, Containerfiles and shell scripts.
+- Fifth security round (documentation and deployment): `docs/operations.md`
+  (review queues, conflicting authority, revocation, certificates, retention,
+  backup and restore of the database and the CA, compromise) and
+  `docs/limitations.md` (everything unproven or not done); the collection
+  guide covers the host agent per operating system, access logs per format
+  and remote-access hints; the deployment guide covers the separate Zeek
+  service, Windows service registration and upgrade notes; a sample Zeek
+  service (`deploy/systemd/zeek-scanit.service`, sysusers and tmpfiles
+  files, `deploy/zeek/site.zeek`); the README quick start was followed
+  literally and corrected (token modes, a committed nmap fixture); the
+  privacy page has a final personal-data table and a reusable DPIA summary.
+- Fourth security round (documentation): the collection guide covers the
+  passive sensor (three ways to run it, privileges on Zeek only, the
+  addressed-interface refusal, which industrial protocols are decoded with
+  stock Zeek and which only with the untested ICSNPP packages, limits) and
+  the enrolment mode each path needs; the deployment guide covers running
+  Zeek in its own service, the commands that need `--data-dir`, the review
+  queue and its retention class; the licensing page covers Zeek and the
+  ICSNPP packages; the README status table shows phase 3 delivered with
+  limits.
+
+### Security
+
+- Internal security review of the first milestone; open findings are tracked
+  in `docs/threat-model.md` under "Code review status".
+- Third internal review: verification of the fixes for findings F-01 to F-18
+  (twelve fixed, five partly fixed, one note still open) and review of the
+  flow receiver, the nmap XML parser, SNMP decoding, CSV import, bundles,
+  the spool, certificate renewal and the newer server RPCs. New findings
+  F-19 to F-31 (one high, six medium) are listed in the threat model;
+  `docs/privacy.md` and the OT safety "Known gaps" table were updated to the
+  code as it stands.
+- Fifth internal review: of the round-four findings, F-23, F-32 to F-40
+  are fixed; F-19 and F-25 partly (conflicts are queued and nothing is
+  deleted, but the first placement stays until review; the known-device
+  cookie survives a password change). First review of the host agent,
+  access-log adapters, remote-access detection, per-source volumes,
+  account redaction and migrations 0007 to 0009, with the upgrade path
+  tested on a populated database. New findings F-41 to F-49: one high (a
+  host agent can attach its identity to another device), two medium.
+- Fourth internal review: of the round-three findings, F-20, F-21 (across
+  sites), F-22, F-24, F-26, F-27, F-28, F-29 and F-30 are fixed; F-23, F-25
+  and F-31 partly; F-19 (zone authority, first come) is still open. First
+  review of the passive sensor, the review queue, the ranking cache and
+  migrations 0005 and 0006. New findings F-32 to F-40 (three medium) are in
+  the threat model; privacy and OT safety pages updated.
+- No release exists. Nothing in this repository has had an independent
+  security review.

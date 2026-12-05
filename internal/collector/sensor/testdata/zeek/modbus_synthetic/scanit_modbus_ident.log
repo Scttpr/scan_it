@@ -1,0 +1,5 @@
+{"ts":1793606400.155,"uid":"CMSw0820LTRG9DZtw8","id.orig_h":"192.0.2.20","id.orig_p":49152,"id.resp_h":"192.0.2.10","id.resp_p":502,"unit":1,"object_id":0,"object_value":"Example Automation"}
+{"ts":1793606400.155,"uid":"CMSw0820LTRG9DZtw8","id.orig_h":"192.0.2.20","id.orig_p":49152,"id.resp_h":"192.0.2.10","id.resp_p":502,"unit":1,"object_id":1,"object_value":"EA-PLC-200"}
+{"ts":1793606400.155,"uid":"CMSw0820LTRG9DZtw8","id.orig_h":"192.0.2.20","id.orig_p":49152,"id.resp_h":"192.0.2.10","id.resp_p":502,"unit":1,"object_id":2,"object_value":"V3.1"}
+{"ts":1793606400.155,"uid":"CMSw0820LTRG9DZtw8","id.orig_h":"192.0.2.20","id.orig_p":49152,"id.resp_h":"192.0.2.10","id.resp_p":502,"unit":1,"object_id":4,"object_value":"EA Controller 200"}
+{"ts":1793606400.155,"uid":"CMSw0820LTRG9DZtw8","id.orig_h":"192.0.2.20","id.orig_p":49152,"id.resp_h":"192.0.2.10","id.resp_p":502,"unit":1,"object_id":5,"object_value":"PLC-200/24DC"}

@@ -1,0 +1,23 @@
+# markdownlint-cli2 configuration for the whole repository.
+# Kept under .github/ and passed with --config.
+config:
+  default: true
+  # Prose is wrapped near 80 columns; tables, code and long links are exempt.
+  MD013:
+    line_length: 100
+    tables: false
+    code_blocks: false
+    headings: false
+  # The same subsection titles recur under different parents.
+  MD024:
+    siblings_only: true
+  # Pull request and issue templates start with a comment, not a heading.
+  MD041: false
+  # Table pipes are not aligned by hand.
+  MD060: false
+ignores:
+  # Owned by the product lead; one fenced block there has no language (MD040).
+  - "docs/ARCHITECTURE.md"
+  - "**/node_modules/**"
+  - "ui/**"
+  - "gen/**"

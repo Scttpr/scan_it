@@ -1,0 +1,63 @@
+name: Bug report
+description: Something does not work as documented.
+title: "bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security problems and unsafe behaviour towards OT devices are not reported here.** See SECURITY.md.
+
+        Do not paste real inventory data. Replace addresses, host names, serial numbers and site names before you attach anything.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Collector
+        - Server
+        - UI
+        - Deployment files
+        - Documentation
+        - Build or CI
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Output of the binary's version command, or the commit hash.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: Steps, commands, and scrubbed input files if any.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system and architecture, PostgreSQL version, engine versions (for example nmap), how scanit is run (systemd, container, dev shell).
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant log lines, scrubbed.
+      render: text
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirmation
+      options:
+        - label: This is not a security vulnerability and not an OT safety problem.
+          required: true
+        - label: I removed real addresses, names and secrets from everything above.
+          required: true

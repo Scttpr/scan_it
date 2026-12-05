@@ -1,0 +1,15 @@
+scanit
+Copyright 2026 The scanit Authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+"The scanit Authors" means the individuals and organisations that have
+contributed to this repository, as recorded in its version control history.
+
+scanit runs third-party programs (for example nmap) as separate processes.
+Those programs are not part of this work, are not distributed with it, and
+remain under their own licences. See docs/licensing.md.
+
+Libraries compiled into the scanit binaries and the web application keep
+their own licences and notices. The release process is intended to publish a
+software bill of materials (SBOM) that lists them.

@@ -1,0 +1,3 @@
+{"ts":1370200442.323173,"uids":["CnuZ9q4XTKKFIJPrVj","CNnDXp1K8eP6e8SWS3","CBgDaY30qRvUyOpesg","CBvFTxrIS7TCRnTSl"],"client_addr":"128.2.6.97","server_addr":"128.2.6.152","mac":"90:b1:1c:99:49:29","host_name":"btest.is.cool","domain":"cmu.edu","requested_addr":"128.2.6.189","assigned_addr":"128.2.6.189","lease_time":900.0,"server_message":"requested address not available","msg_types":["DISCOVER","OFFER","REQUEST","NAK","REQUEST","ACK","DECLINE"],"duration":3.0587968826293945}
+{"ts":1370200447.422207,"uids":["CNnDXp1K8eP6e8SWS3"],"mac":"90:b1:1c:99:49:29","host_name":"btest.is.cool","requested_addr":"128.2.6.189","msg_types":["INFORM"],"duration":0.0}
+{"ts":1370200446.402928,"uids":["CNnDXp1K8eP6e8SWS3"],"mac":"90:b1:1c:99:49:29","msg_types":["RELEASE"],"duration":0.0}

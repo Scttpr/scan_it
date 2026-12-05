@@ -1,0 +1,29 @@
+# Blocks pull requests that add a dependency with a known vulnerability or a
+# licence outside the allow-list. Needs the repository's dependency graph.
+name: Dependency review
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  review:
+    name: Dependency review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+          # Permissive licences only. Anything else needs a maintainer
+          # decision recorded in the pull request. See docs/licensing.md.
+          allow-licenses: >-
+            Apache-2.0, MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC,
+            MPL-2.0, 0BSD, Unlicense, CC0-1.0, BlueOak-1.0.0,
+            Python-2.0, Unicode-3.0, Unicode-DFS-2016, Zlib

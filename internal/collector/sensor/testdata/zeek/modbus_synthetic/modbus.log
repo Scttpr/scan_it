@@ -1,0 +1,8 @@
+{"ts":1793606400.152,"uid":"CMSw0820LTRG9DZtw8","id.orig_h":"192.0.2.20","id.orig_p":49152,"id.resp_h":"192.0.2.10","id.resp_p":502,"tid":1,"unit":1,"func":"ENCAP_INTERFACE_TRANSPORT","pdu_type":"REQ"}
+{"ts":1793606400.155,"uid":"CMSw0820LTRG9DZtw8","id.orig_h":"192.0.2.20","id.orig_p":49152,"id.resp_h":"192.0.2.10","id.resp_p":502,"tid":1,"unit":1,"func":"ENCAP_INTERFACE_TRANSPORT","pdu_type":"RESP"}
+{"ts":1793606400.206,"uid":"CMSw0820LTRG9DZtw8","id.orig_h":"192.0.2.20","id.orig_p":49152,"id.resp_h":"192.0.2.10","id.resp_p":502,"tid":2,"unit":1,"func":"READ_HOLDING_REGISTERS","pdu_type":"REQ"}
+{"ts":1793606400.209,"uid":"CMSw0820LTRG9DZtw8","id.orig_h":"192.0.2.20","id.orig_p":49152,"id.resp_h":"192.0.2.10","id.resp_p":502,"tid":2,"unit":1,"func":"READ_HOLDING_REGISTERS","pdu_type":"RESP"}
+{"ts":1793606400.26,"uid":"CMSw0820LTRG9DZtw8","id.orig_h":"192.0.2.20","id.orig_p":49152,"id.resp_h":"192.0.2.10","id.resp_p":502,"tid":3,"unit":1,"func":"WRITE_SINGLE_REGISTER","pdu_type":"REQ"}
+{"ts":1793606400.263,"uid":"CMSw0820LTRG9DZtw8","id.orig_h":"192.0.2.20","id.orig_p":49152,"id.resp_h":"192.0.2.10","id.resp_p":502,"tid":3,"unit":1,"func":"WRITE_SINGLE_REGISTER","pdu_type":"RESP"}
+{"ts":1793606400.438,"uid":"CzPptNTUOYxX8bkg","id.orig_h":"192.0.2.30","id.orig_p":50000,"id.resp_h":"192.0.2.10","id.resp_p":502,"tid":1,"unit":2,"func":"READ_INPUT_REGISTERS","pdu_type":"REQ"}
+{"ts":1793606400.441,"uid":"CzPptNTUOYxX8bkg","id.orig_h":"192.0.2.30","id.orig_p":50000,"id.resp_h":"192.0.2.10","id.resp_p":502,"tid":1,"unit":2,"func":"READ_INPUT_REGISTERS","pdu_type":"RESP"}

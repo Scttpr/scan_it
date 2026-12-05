@@ -1,0 +1,82 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { Network } from 'lucide-react';
+import { useState } from 'react';
+
+import { useApi } from '@/api/context';
+import { Button, Field, InlineError, Input, Spinner } from '@/components/ui';
+
+export function LoginPage() {
+  const { backend } = useApi();
+  const qc = useQueryClient();
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  return (
+    <div className="flex h-full items-center justify-center p-4">
+      <form
+        className="flex w-full max-w-sm flex-col gap-4 rounded-lg border border-border bg-surface p-6 shadow-pop"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError('');
+          backend.auth
+            .login(username, password)
+            .then(() => qc.invalidateQueries({ queryKey: ['me'] }))
+            .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Sign-in failed'))
+            .finally(() => {
+              setBusy(false);
+              setPassword('');
+            });
+        }}
+      >
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-md bg-fg text-bg" aria-hidden>
+            <Network size={19} />
+          </div>
+          <div>
+            <h1 className="text-lg leading-tight font-semibold">scanit</h1>
+            <p className="text-xs text-muted">IT / OT infrastructure map</p>
+          </div>
+        </div>
+        <Field label="Username">
+          {(id) => (
+            <Input
+              id={id}
+              name="username"
+              autoComplete="username"
+              autoFocus
+              required
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+          )}
+        </Field>
+        <Field label="Password">
+          {(id) => (
+            <Input
+              id={id}
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          )}
+        </Field>
+        {error && <InlineError message={error} />}
+        <Button type="submit" variant="primary" disabled={busy}>
+          {busy && <Spinner />} Sign in
+        </Button>
+        {backend.mock && (
+          <p className="rounded-md bg-warn-soft px-2.5 py-1.5 text-xs text-warn">
+            Demo build with mock data. Sign in as <b>admin</b>, <b>operator</b> or <b>viewer</b> with the
+            password <b>demo</b>.
+          </p>
+        )}
+      </form>
+    </div>
+  );
+}
