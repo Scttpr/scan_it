@@ -41,7 +41,7 @@ pnpm build                                                  # production build i
 - `VITE_SCANIT_MOCK=1` selects the mock. It is read at build time; without it the mock
   code is not part of the bundle.
 - The app uses history-based routing (`/map`, `/devices`, `/devices/:id`, `/flows`,
-  `/external`, `/remote`, `/coverage`, `/review`, `/admin`, `/help`): the web server must answer unknown paths with `index.html`.
+  `/external`, `/remote`, `/coverage`, `/changes`, `/review`, `/admin`, `/help`): the web server must answer unknown paths with `index.html`.
 - All requests are sent with `credentials: 'include'`; every RPC and the login / logout
   calls carry `X-Scanit-Csrf: 1`. Nothing secret is kept in web storage (only theme,
   column choices, query history, saved queries and moved map nodes).

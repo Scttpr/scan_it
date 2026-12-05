@@ -1,12 +1,15 @@
 /**
- * "Since your last visit": the first thing on the home page. Four counts — new devices, new
- * conversations across zones, new external destinations, new vendor paths — each a link to
- * the view that lists them, with the cut-off kept in the URL (`since`). "Nothing new" is a
- * good state and says so in green.
+ * "Since your last visit": the first thing on the home page, fed by the server's change feed
+ * (ChangeService). The header counts unseen changes by severity (critical in red) and opens
+ * the Changes page; four tiles — new devices, new conversations across zones, new external
+ * peers, new vendor paths — link to the views that list them, with the cut-off kept in the
+ * URL (`since`); the worst changes are listed underneath. "Nothing new" is a good state and
+ * says so in green.
  */
 import {
   AlertTriangle,
   ArrowRight,
+  History,
   Check,
   CheckCheck,
   Eye,
@@ -19,16 +22,23 @@ import {
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
+import type { SentenceContext } from '@/components/changes/feed';
+import { changeLinks, changeSentence, occurredMs } from '@/components/changes/feed';
+import { SeverityMark, SeverityPill } from '@/components/changes/SeverityMark';
 import { AxisLabel } from '@/components/flows/FlowMatrix';
 import { cellTerms, encodeCell } from '@/components/flows/matrix';
 import { Badge, errorMessage } from '@/components/ui';
 import { cn } from '@/lib/cn';
-import { formatDateTime } from '@/lib/format';
+import type { Change } from '@/gen/scanit/v1/changes_pb';
+import { formatDateTime, formatRelative } from '@/lib/format';
 import { formatTerm } from '@/lib/filter/tokenize';
 import type { SinceSpec, UseSince } from '@/lib/since';
 import { SINCE_CHOICES, sinceLink } from '@/lib/since';
+import { useSite } from '@/lib/site';
 
 import type { VerdictTone } from './answers';
+import { useZones } from '@/api/queries';
+
 import { useWithGlobal } from './QuestionCard';
 import type { WhatsNewState } from './useWhatsNew';
 import type { WhatsNew } from './whatsNew';
@@ -44,7 +54,7 @@ export function sinceHeading(s: Pick<UseSince, 'spec' | 'fallback' | 'lastVisit'
       ? {
           title: 'New in the last 7 days',
           empty: 'Nothing new in the last 7 days',
-          detail: 'first visit on this browser',
+          detail: 'no earlier visit recorded',
         }
       : {
           title: 'Since your last visit',
@@ -335,12 +345,59 @@ function Tiles({ data, spec, capped }: { data: WhatsNew; spec: SinceSpec; capped
   );
 }
 
+/** The worst unseen changes, one line each, linking to where they can be seen. */
+function TopChanges({
+  changes,
+  ctx,
+  more,
+}: {
+  changes: readonly Change[];
+  ctx: SentenceContext;
+  more: string;
+}) {
+  const withGlobal = useWithGlobal();
+  const now = Date.now();
+  return (
+    <div className="border-t border-border px-4 py-2.5">
+      <h3 className="mb-1 text-2xs font-semibold tracking-wider text-muted uppercase">Worst first</h3>
+      <ul className="flex flex-col" aria-label="Most important changes">
+        {changes.map((c) => {
+          const s = changeSentence(c, ctx);
+          const to = changeLinks(c, ctx).map ?? more;
+          return (
+            <li key={c.id} className="min-w-0">
+              <Link
+                to={withGlobal(to)}
+                className="group flex min-w-0 items-center gap-2 rounded-sm py-1 text-sm"
+                title={c.explain}
+              >
+                <SeverityMark severity={c.severity} size={15} />
+                <span className="min-w-0 flex-1 truncate group-hover:underline">{s.text}</span>
+                <span className="shrink-0 text-xs text-muted tabular-nums">
+                  {formatRelative(occurredMs(c), now)}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 export function WhatsNewStrip({ since, state }: { since: UseSince; state: WhatsNewState }) {
   const withGlobal = useWithGlobal();
+  const { siteId } = useSite();
+  const zones = useZones(siteId);
   const head = sinceHeading(since);
   const ready = state.status === 'ready' ? state : undefined;
-  const empty = !!ready?.data.empty;
+  const sev = ready?.severities;
+  const worth = sev ? sev.critical + sev.warning + sev.notice : 0;
+  const empty = !!ready && ready.data.empty && worth === 0;
+  const lastVisit = since.spec === 'lastvisit';
   const mapLink = sinceLink('/map?lens=new', since.spec, false);
+  const changesLink = lastVisit ? '/changes?unseen=1' : '/changes';
+  const ctx: SentenceContext = { zoneById: new Map((zones.data ?? []).map((z) => [z.id, z])) };
   return (
     <section
       aria-labelledby="whats-new-title"
@@ -355,7 +412,7 @@ export function WhatsNewStrip({ since, state }: { since: UseSince; state: WhatsN
       <header
         className={cn(
           'flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5',
-          !empty && state.status !== 'error' && 'border-b border-border',
+          !empty && state.status !== 'error' && state.status !== 'unavailable' && 'border-b border-border',
         )}
       >
         <h2 id="whats-new-title" className="flex min-w-0 items-baseline gap-2 text-[15px] font-semibold">
@@ -369,23 +426,42 @@ export function WhatsNewStrip({ since, state }: { since: UseSince; state: WhatsN
             <span className="text-sm font-normal text-muted tabular-nums">({head.detail})</span>
           )}
         </h2>
+        {ready && worth > 0 && sev && (
+          <span className="flex flex-wrap items-center gap-1.5" data-testid="whats-new-severity">
+            {sev.critical > 0 && <SeverityPill severity="critical" count={sev.critical} />}
+            {sev.warning > 0 && <SeverityPill severity="warning" count={sev.warning} />}
+            {sev.notice > 0 && <SeverityPill severity="notice" count={sev.notice} />}
+          </span>
+        )}
         {ready?.fetching && <span className="text-xs text-muted">updating…</span>}
         <span className="flex-1" />
+        {ready && (
+          <Link
+            to={withGlobal(changesLink)}
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border-strong bg-surface px-2 text-xs font-medium hover:bg-surface-2"
+          >
+            <History size={13} aria-hidden />
+            {lastVisit && ready.total > 0
+              ? `Open ${ready.total.toLocaleString('en')} ${ready.total === 1 ? 'change' : 'changes'}`
+              : 'Open Changes'}
+          </Link>
+        )}
         {!empty && ready && (
           <Link
             to={withGlobal(mapLink)}
             className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border-strong bg-surface px-2 text-xs font-medium hover:bg-surface-2"
           >
-            <Network size={13} aria-hidden /> Show what's new on the map
+            <Network size={13} aria-hidden /> Show on the map
           </Link>
         )}
         <SinceSelector spec={since.spec} onChange={(s) => since.setSince(s)} />
-        {since.spec === 'lastvisit' && ready && !empty && (
+        {lastVisit && ready && ready.total > 0 && (
           <button
             type="button"
             onClick={since.markSeen}
-            className="text-xs font-medium text-muted underline-offset-2 hover:text-fg hover:underline"
-            title="Start counting from now"
+            disabled={since.markingSeen}
+            className="text-xs font-medium text-muted underline-offset-2 hover:text-fg hover:underline disabled:opacity-50"
+            title="Move your cursor to the newest change: counting starts again from now"
           >
             Mark all as seen
           </button>
@@ -401,6 +477,11 @@ export function WhatsNewStrip({ since, state }: { since: UseSince; state: WhatsN
           ))}
         </div>
       )}
+      {state.status === 'unavailable' && (
+        <p className="px-4 pb-3 text-sm text-muted">
+          This server does not record changes yet: open Devices or Flows and use “New since…” instead.
+        </p>
+      )}
       {state.status === 'error' && (
         <p className="flex items-center gap-2 px-4 pb-3 text-sm text-danger">
           Could not read what is new: {errorMessage(state.error)}
@@ -411,11 +492,16 @@ export function WhatsNewStrip({ since, state }: { since: UseSince; state: WhatsN
       )}
       {ready && empty && (
         <p className="px-4 pb-3 text-sm text-fg/80">
-          No new device, no new conversation across zones, no new external destination and no new vendor path
-          {since.spec === 'lastvisit' && !since.fallback ? ' since you last looked' : ''}.
+          No new device, no new conversation across zones, no new external peer and no new vendor path
+          {lastVisit && !since.fallback ? ' since you last looked' : ''}.
+          {ready.data.digested > 0 &&
+            ` ${ready.data.digested.toLocaleString('en')} routine new ${ready.data.digested === 1 ? 'conversation was' : 'conversations were'} counted.`}
         </p>
       )}
       {ready && !empty && <Tiles data={ready.data} spec={since.spec} capped={ready.capped} />}
+      {ready && !empty && ready.top.length > 0 && (
+        <TopChanges changes={ready.top} ctx={ctx} more={changesLink} />
+      )}
     </section>
   );
 }

@@ -1,49 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { msToTs } from './format';
-import {
-  DEFAULT_SINCE_MS,
-  isNew,
-  lastVisitOf,
-  markSeenState,
-  resolveSince,
-  sinceLink,
-  sinceParam,
-  touchVisit,
-  VISIT_GAP_MS,
-} from './since';
+import { DEFAULT_SINCE_MS, isNew, resolveSince, sinceLink, sinceParam } from './since';
 
 const NOW = Date.UTC(2026, 11, 5, 12, 0, 0);
 const H = 3600_000;
-
-describe('visit tracking', () => {
-  it('starts with no previous visit', () => {
-    expect(touchVisit(null, NOW)).toEqual({ prev: null, last: NOW });
-    expect(lastVisitOf(null, NOW)).toBeNull();
-  });
-
-  it('keeps the cut-off while the current visit goes on', () => {
-    let s = touchVisit({ prev: NOW - 48 * H, last: NOW - 5 * 60_000 }, NOW);
-    expect(s.prev).toBe(NOW - 48 * H);
-    // Browsing for an hour, one page every 10 minutes: the diff is not erased.
-    for (let t = 10; t <= 60; t += 10) s = touchVisit(s, NOW + t * 60_000);
-    expect(s.prev).toBe(NOW - 48 * H);
-    expect(s.last).toBe(NOW + 60 * 60_000);
-  });
-
-  it('starts a new visit after a gap: the previous visit ends at its last activity', () => {
-    const s = touchVisit({ prev: NOW - 48 * H, last: NOW - 3 * H }, NOW);
-    expect(s).toEqual({ prev: NOW - 3 * H, last: NOW });
-    // Read without writing gives the same answer.
-    expect(lastVisitOf({ prev: NOW - 48 * H, last: NOW - 3 * H }, NOW)).toBe(NOW - 3 * H);
-    expect(lastVisitOf({ prev: NOW - 48 * H, last: NOW - VISIT_GAP_MS + 1 }, NOW)).toBe(NOW - 48 * H);
-  });
-
-  it('"mark as seen" moves the cut-off to now and survives the current visit', () => {
-    const s = touchVisit(markSeenState(NOW), NOW + 10 * 60_000);
-    expect(s.prev).toBe(NOW);
-  });
-});
 
 describe('resolveSince', () => {
   it('uses the last visit by default', () => {

@@ -4,8 +4,10 @@ import { Suspense, useCallback, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 
 import type { User } from '@/api/backend';
+import { useChangeCounts } from '@/api/changes';
 import { useApi } from '@/api/context';
 import { useMergeCandidates, useQuarantine } from '@/api/queries';
+import { badgeCounts } from '@/components/changes/feed';
 import { CommandPalette } from '@/components/CommandPalette';
 import { groupLabel, pageFor } from '@/components/shell/nav';
 import { Orientation, tourDone } from '@/components/shell/Orientation';
@@ -99,6 +101,7 @@ export function AppShell({ user }: { user: User }) {
   const review = useMergeCandidates(site?.id, canReview);
   const quarantined = useQuarantine(site?.id, canReview);
   const toReview = (review.data?.total ?? 0) + (quarantined.data?.total ?? 0);
+  const changeCounts = useChangeCounts(site?.id);
   const page = pageFor(location.pathname);
   const detail = page && location.pathname !== page.to;
 
@@ -141,7 +144,13 @@ export function AppShell({ user }: { user: User }) {
       >
         Skip to content
       </a>
-      <Rail collapsed={collapsed} onToggle={toggleRail} canReview={canReview} toReview={toReview} />
+      <Rail
+        collapsed={collapsed}
+        onToggle={toggleRail}
+        canReview={canReview}
+        toReview={toReview}
+        changes={changeCounts.data ? badgeCounts(changeCounts.data) : undefined}
+      />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-surface px-3">

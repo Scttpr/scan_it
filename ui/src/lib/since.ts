@@ -5,17 +5,18 @@
  *   parameter: pages that link to a "new" view pass it explicitly (`sinceParam`).
  *   URL `new=1`: the table shows only items first seen after the cut-off.
  *
- * The last visit is remembered per signed-in user in local storage (like query history: one
- * person's visits must not shape what the next person on the same browser sees). A visit is
- * a run of activity without a gap longer than `VISIT_GAP_MS`; the cut-off is the end of the
- * previous visit, so browsing during the current one does not erase what is new.
+ * "Last visit" is the person's change cursor on the server (ChangeService, per user and
+ * site, so it follows them across browsers): the moment they last marked the change feed as
+ * seen (`CountChanges.seen_at`). It moves only when they look at the top of the Changes page
+ * or say "Mark all as seen", so browsing does not erase what is new. Without a cursor (or on
+ * a server without the change feed) the cut-off is the last 7 days.
  */
 import type { Timestamp } from '@bufbuild/protobuf/wkt';
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useMemo } from 'react';
 
-import { useMe } from '@/api/queries';
+import { useChangeCounts, useMarkSeen } from '@/api/changes';
 import { formatDateTime, tsToMs } from '@/lib/format';
-import { loadJson, saveJson } from '@/lib/storage';
+import { useSite } from '@/lib/site';
 import { useUrlState } from '@/lib/url';
 
 export type SinceSpec = 'lastvisit' | '24h' | '7d' | (string & {});
@@ -30,43 +31,10 @@ export const SINCE_CHOICES: ReadonlyArray<{ spec: SinceSpec; label: string }> = 
 
 const H = 3600_000;
 const D = 24 * H;
-/** Without activity for this long, the next page view starts a new visit. */
-export const VISIT_GAP_MS = 30 * 60_000;
-/** Used when no previous visit is known (first visit on this browser). */
+/** Used when no previous visit is known (the change cursor never moved). */
 export const DEFAULT_SINCE_MS = 7 * D;
 
 // ------------------------------------------------------------------------------ pure logic
-
-export interface VisitState {
-  /** End of the previous visit (ms), null on the first visit. */
-  prev: number | null;
-  /** Last activity of the current visit (ms). */
-  last: number;
-}
-
-function validState(s: unknown): VisitState | null {
-  if (!s || typeof s !== 'object') return null;
-  const { prev, last } = s as Record<string, unknown>;
-  if (typeof last !== 'number' || !Number.isFinite(last)) return null;
-  return { prev: typeof prev === 'number' && Number.isFinite(prev) ? prev : null, last };
-}
-
-/** Records activity at `now`: extends the current visit, or starts a new one after a gap. */
-export function touchVisit(s: VisitState | null, now: number, gap = VISIT_GAP_MS): VisitState {
-  if (!s) return { prev: null, last: now };
-  if (now - s.last > gap) return { prev: s.last, last: now };
-  return { prev: s.prev, last: Math.max(s.last, now) };
-}
-
-/** The previous visit's end as seen at `now` (what `touchVisit` would make it), without writing. */
-export function lastVisitOf(s: VisitState | null, now: number, gap = VISIT_GAP_MS): number | null {
-  return s ? touchVisit(s, now, gap).prev : null;
-}
-
-/** "Mark everything as seen": the cut-off moves to now. */
-export function markSeenState(now: number): VisitState {
-  return { prev: now, last: now };
-}
 
 export interface ResolvedSince {
   spec: SinceSpec;
@@ -150,53 +118,6 @@ export function sinceLink(to: string, spec: SinceSpec, onlyNew = true): string {
   return out ? `${path}?${out}` : path;
 }
 
-// ------------------------------------------------------------------------------ store
-
-const STORE_KEY = 'visits';
-const listeners = new Set<() => void>();
-const keyOf = (subject: string) => `${STORE_KEY}.${subject}`;
-
-function read(subject: string): VisitState | null {
-  return validState(loadJson<unknown>(keyOf(subject), null));
-}
-
-function write(subject: string, s: VisitState) {
-  saveJson(keyOf(subject), s);
-  listeners.forEach((l) => l());
-}
-
-function subscribe(l: () => void) {
-  listeners.add(l);
-  const onStorage = (e: StorageEvent) => {
-    if (!e.key || e.key.includes(STORE_KEY)) l();
-  };
-  window.addEventListener('storage', onStorage);
-  return () => {
-    listeners.delete(l);
-    window.removeEventListener('storage', onStorage);
-  };
-}
-
-/** Records activity for the signed-in user now, on an interval while visible, and on leaving. */
-function useVisitTracker(subject: string | undefined) {
-  useEffect(() => {
-    if (!subject) return;
-    const touch = () => write(subject, touchVisit(read(subject), Date.now()));
-    touch();
-    const id = window.setInterval(() => {
-      if (document.visibilityState === 'visible') touch();
-    }, 60_000);
-    const onHide = () => touch();
-    window.addEventListener('pagehide', onHide);
-    document.addEventListener('visibilitychange', onHide);
-    return () => {
-      window.clearInterval(id);
-      window.removeEventListener('pagehide', onHide);
-      document.removeEventListener('visibilitychange', onHide);
-    };
-  }, [subject]);
-}
-
 // ------------------------------------------------------------------------------ hooks
 
 export interface UseSince {
@@ -207,24 +128,23 @@ export interface UseSince {
   label: string;
   /** No previous visit known: `from` is the default span. */
   fallback: boolean;
-  /** End of the previous visit, when known. */
+  /** When the person last marked the change feed as seen, when known. */
   lastVisit: Date | null;
   /** Changes the URL; null or `lastvisit` removes the parameter. */
   setSince: (spec: SinceSpec | null) => void;
-  /** Moves the last visit to now (only meaningful for `lastvisit`). */
+  /** Moves the person's change cursor to the newest change of the site. */
   markSeen: () => void;
+  markingSeen: boolean;
 }
 
 export function useSince(): UseSince {
   const { params, patch } = useUrlState();
-  const subject = useMe().data?.subject || undefined;
-  useVisitTracker(subject);
+  const { siteId } = useSite();
+  const counts = useChangeCounts(siteId);
+  const mark = useMarkSeen();
   const minute = Math.floor(Date.now() / 60_000) * 60_000;
-  const lastVisit = useSyncExternalStore(
-    subscribe,
-    () => (subject ? lastVisitOf(read(subject), Date.now()) : null),
-    () => null,
-  );
+  const seenAt = tsToMs(counts.data?.seenAt);
+  const lastVisit = seenAt && seenAt > 0 ? seenAt : null;
   const raw = params.get(SINCE_PARAM);
   const r = useMemo(() => resolveSince(raw, minute, lastVisit), [raw, minute, lastVisit]);
   const setSince = useCallback(
@@ -232,9 +152,10 @@ export function useSince(): UseSince {
       patch({ [SINCE_PARAM]: spec ? sinceParam(spec) || null : null }, { replace: true }),
     [patch],
   );
+  const { mutate } = mark;
   const markSeen = useCallback(() => {
-    if (subject) write(subject, markSeenState(Date.now()));
-  }, [subject]);
+    if (siteId) mutate({ siteId });
+  }, [siteId, mutate]);
   return {
     spec: r.spec,
     from: r.from,
@@ -243,6 +164,7 @@ export function useSince(): UseSince {
     lastVisit: lastVisit === null ? null : new Date(lastVisit),
     setSince,
     markSeen,
+    markingSeen: mark.isPending,
   };
 }
 

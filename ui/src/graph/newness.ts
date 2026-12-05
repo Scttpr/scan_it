@@ -4,7 +4,7 @@
  * Where the data comes from: the overview (GetGraphSummary) carries no first-seen dates for
  * zone-to-zone traffic and lists devices only for expanded zones, so the new items are read
  * separately (ListDevices / ListConversations sorted by `first_seen desc`, stopped at the
- * cut-off; the same queries as Home's "What's new"). This module maps them onto whatever the
+ * cut-off; the same queries as the tables' "New since…"). This module maps them onto whatever the
  * map draws at its current level of detail: a new device folded into a collapsed zone lights
  * that zone and counts in its "3 new" badge; a new conversation lights the edge between the
  * nodes that stand for its two ends, aggregated or not.
