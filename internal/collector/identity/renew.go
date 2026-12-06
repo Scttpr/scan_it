@@ -80,8 +80,8 @@ func (id *Identity) Renew(ctx context.Context, stateDir, _ string, o ClientOptio
 
 	// Stage both files, then swap: key first, certificate second. Load
 	// completes the swap if the process dies in between. The CA returned
-	// with a renewal is deliberately not adopted: trust anchors only change
-	// at enrolment, with the operator present.
+	// with a renewal is not adopted here: anchors change through the CA
+	// bundle of PollJobs (UpdateTrust) or at enrolment.
 	keyPath, certPath := filepath.Join(stateDir, keyFile), filepath.Join(stateDir, certFile)
 	if err := writeAtomic(keyPath+nextSuffix, keyPEM); err != nil {
 		return nil, fmt.Errorf("renew: %w", err)
@@ -96,5 +96,5 @@ func (id *Identity) Renew(ctx context.Context, stateDir, _ string, o ClientOptio
 	if err := os.Rename(certPath+nextSuffix, certPath); err != nil {
 		return nil, fmt.Errorf("renew: %w", err)
 	}
-	return &Identity{State: id.State, cert: pair, roots: id.roots}, nil
+	return &Identity{State: id.State, cert: pair, anchors: id.anchors, roots: id.roots}, nil
 }

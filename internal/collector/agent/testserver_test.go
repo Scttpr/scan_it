@@ -61,7 +61,10 @@ type fakeServer struct {
 	queue        []*scanitv1.Job // handed out once
 	polls        int
 	pollErr      error
-	pollSerials  []string // serial of the client certificate on each poll
+	pollSerials  []string   // serial of the client certificate on each poll
+	caBundle     []byte     // ca_bundle_pem of each poll response
+	askRenew     bool       // renew_certificate until a renewal happened
+	pollTrusted  [][]string // trusted_ca_sha256 of each poll
 
 	pushErr      error // returned by every push while set
 	pushFailures int   // number of next pushes to fail with Unavailable
@@ -221,12 +224,14 @@ func (f *fakeServer) PollJobs(ctx context.Context, req *connect.Request[scanitv1
 	f.polls++
 	f.pollSerials = append(f.pollSerials, p.SerialNumber.String())
 	f.pollHeld = append(f.pollHeld, req.Msg.GetRunningJobIds())
+	f.pollTrusted = append(f.pollTrusted, req.Msg.GetTrustedCaSha256())
 	if f.pollErr != nil {
 		return nil, f.pollErr
 	}
 	jobs := f.queue
 	f.queue = nil
-	return connect.NewResponse(&scanitv1.PollJobsResponse{Jobs: jobs, Policy: f.policy, PollIntervalSeconds: f.pollInterval}), nil
+	return connect.NewResponse(&scanitv1.PollJobsResponse{Jobs: jobs, Policy: f.policy, PollIntervalSeconds: f.pollInterval,
+		CaBundlePem: f.caBundle, RenewCertificate: f.askRenew && f.renewCalls == 0}), nil
 }
 
 func (f *fakeServer) ReportJob(ctx context.Context, req *connect.Request[scanitv1.ReportJobRequest]) (*connect.Response[scanitv1.ReportJobResponse], error) {
