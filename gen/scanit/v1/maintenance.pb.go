@@ -415,9 +415,13 @@ type ZoneWindowState struct {
 	OpenUntil *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=open_until,json=openUntil,proto3" json:"open_until,omitempty"`
 	OpenLabel string                 `protobuf:"bytes,5,opt,name=open_label,json=openLabel,proto3" json:"open_label,omitempty"`
 	// The next occurrence that starts within 8 days, if any.
-	NextStart     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=next_start,json=nextStart,proto3" json:"next_start,omitempty"`
-	NextEnd       *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=next_end,json=nextEnd,proto3" json:"next_end,omitempty"`
-	NextLabel     string                 `protobuf:"bytes,8,opt,name=next_label,json=nextLabel,proto3" json:"next_label,omitempty"`
+	NextStart *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=next_start,json=nextStart,proto3" json:"next_start,omitempty"`
+	NextEnd   *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=next_end,json=nextEnd,proto3" json:"next_end,omitempty"`
+	NextLabel string                 `protobuf:"bytes,8,opt,name=next_label,json=nextLabel,proto3" json:"next_label,omitempty"`
+	// IANA zone of the weekly window the occurrence comes from, for display;
+	// empty for a one-off window.
+	OpenTimeZone  string `protobuf:"bytes,9,opt,name=open_time_zone,json=openTimeZone,proto3" json:"open_time_zone,omitempty"`
+	NextTimeZone  string `protobuf:"bytes,10,opt,name=next_time_zone,json=nextTimeZone,proto3" json:"next_time_zone,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -504,6 +508,20 @@ func (x *ZoneWindowState) GetNextEnd() *timestamppb.Timestamp {
 func (x *ZoneWindowState) GetNextLabel() string {
 	if x != nil {
 		return x.NextLabel
+	}
+	return ""
+}
+
+func (x *ZoneWindowState) GetOpenTimeZone() string {
+	if x != nil {
+		return x.OpenTimeZone
+	}
+	return ""
+}
+
+func (x *ZoneWindowState) GetNextTimeZone() string {
+	if x != nil {
+		return x.NextTimeZone
 	}
 	return ""
 }
@@ -913,7 +931,7 @@ const file_scanit_v1_maintenance_proto_rawDesc = "" +
 	"\bschedule\"|\n" +
 	"\fOneOffWindow\x127\n" +
 	"\tstarts_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\bstartsAt\x123\n" +
-	"\aends_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x06endsAt\"\xf4\x02\n" +
+	"\aends_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x06endsAt\"\xc0\x03\n" +
 	"\x0fZoneWindowState\x12\x17\n" +
 	"\azone_id\x18\x01 \x01(\tR\x06zoneId\x12'\n" +
 	"\x0frequires_window\x18\x02 \x01(\bR\x0erequiresWindow\x124\n" +
@@ -926,7 +944,10 @@ const file_scanit_v1_maintenance_proto_rawDesc = "" +
 	"next_start\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tnextStart\x125\n" +
 	"\bnext_end\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\anextEnd\x12\x1d\n" +
 	"\n" +
-	"next_label\x18\b \x01(\tR\tnextLabel\"8\n" +
+	"next_label\x18\b \x01(\tR\tnextLabel\x12$\n" +
+	"\x0eopen_time_zone\x18\t \x01(\tR\fopenTimeZone\x12$\n" +
+	"\x0enext_time_zone\x18\n" +
+	" \x01(\tR\fnextTimeZone\"8\n" +
 	"\x1dListMaintenanceWindowsRequest\x12\x17\n" +
 	"\asite_id\x18\x01 \x01(\tR\x06siteId\"\xee\x01\n" +
 	"\x1eListMaintenanceWindowsResponse\x126\n" +
