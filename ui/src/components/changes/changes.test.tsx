@@ -122,6 +122,9 @@ describe('change sentences', () => {
         .text,
     ).toBe('Record “plc-old (nmap)” was merged into plc-c1-02');
     expect(
+      changeSentence(ch({ id: '6b', kind: 'identity.merged', device: plc, oldValue: 'plc-c1-02' }), ctx).text,
+    ).toBe('A duplicate record of plc-c1-02 was merged into it');
+    expect(
       changeSentence(
         ch({
           id: '7',
