@@ -71,14 +71,20 @@ Retention values are the defaults inserted by the migrations.
 
 | Data class | Where | Personal? | Purpose | Default retention | Visible to |
 |---|---|---|---|---|---|
-| Account: subject, e-mail, role, last login | `users` | Yes | Authentication and authorisation | Life of the account | Admin |
+| Account: subject, display name, e-mail, role, created, last login, disabled, pending password change | `users` | Yes | Authentication and authorisation | Life of the account (until an admin deletes it) | Admin (Admin > Users); the user sees their own |
+| Single sign-on identity: issuer and `sub` of the ID token; the name, e-mail and display name it carried at the last sign-in | `users.issuer`, `users.oidc_subject`, `subject`, `email`, `display_name` | Yes | Recognise the same person at each sign-in | Life of the account | Admin |
 | Password hash (argon2id) | `users.password_hash` | Yes | Local login | Life of the account | Nobody through the API |
-| Admin actions and logins: actor, action, target, detail, client address; failed logins with the name that was tried | `audit_log` | Yes | Accountability | 365 days | Database only (no API yet) |
+| Admin actions and logins: actor, action, target, detail, client address; failed logins with the name that was tried; user administration (who changed which account, old and new role); single sign-on sign-ins and refusals (with the reason, and the account name for a refused role) | `audit_log` | Yes | Accountability | 365 days | Database only (no API yet) |
 | Sessions: hash of the identifier, user, times | `sessions` | Yes | Authentication | Deleted one day after expiry or revocation | Nobody through the API |
 | Who created a job, a token, a merge | `jobs.created_by`, `enrolment_tokens.created_by`, `merge_decisions.decided_by` | Yes | Accountability | Merges and moves 180 days (`merge_decisions`); human splits and pins, jobs and tokens: none defined | Admin |
 | What a merge moved, for its undo: the ids of the rows that moved, a copy of the merged-away device's attributes, and of the kept device's attributes for the keys they shared | `merge_decisions.detail.undo` | Like `attributes` (a host name, an SNMP location or contact when the zone allows it) | Undo a wrong merge faithfully | Deleted when the merge is undone; otherwise with the decision (180 days) | Not exposed by the API |
 | What each user has seen of the change feed | `change_cursors` (user, site, last event id, time) | Yes: when a user last looked | "Unseen since your last visit" across browsers | Life of the account | The user (own cursor only) |
 | Triage of changes: state, reason, who, when | `change_triage.decided_by`, `reason` | Yes | Accountability of acknowledgements | With the event (180 days) | All roles (the reason and the author are shown) |
+
+Single sign-on: of the ID token, scanit keeps only the issuer, `sub`,
+`preferred_username` (as the account name of a new account), `email` and
+`name`. The claim used for the role (such as group names) is read at
+sign-in and not stored; neither are the tokens themselves.
 
 ### Not collected
 

@@ -16,11 +16,48 @@ when something is compromised. Installation is in
 |---|---|
 | `viewer` | Read the map, devices, conversations and summaries. Process lists of workstations and mobiles, remote-access accounts and domains contacted by personal machines are withheld. |
 | `operator` | Everything a viewer can, without the withholding; create jobs; work the review queues (merge candidates, quarantined sightings, undo a merge). |
-| `admin` | Everything; sites, zones and their policies, enrolment tokens, revoking collectors. |
+| `admin` | Everything; sites, zones and their policies, enrolment tokens, revoking collectors, users. |
 
-Accounts are created and changed on the server host with
-`scanit-server admin create-user`. Running it again for an existing account
-changes its role or password and ends its sessions.
+## Users
+
+Admins manage accounts in the web app, **Admin > Users**. The table lists
+every account with its kind (local or single sign-on), role, status, last
+sign-in and active sessions. Every change is written to the audit log with
+the admin who made it.
+
+| Task | Web app (Admin > Users, row actions) | Server host |
+|---|---|---|
+| Create a local account | **New local user**: name, optional display name and e-mail, role. scanit shows a one-time password once | `admin create-user` (you choose the password) |
+| Change a role | **Change role…** (local accounts) | `admin create-user` again with `--role` |
+| Reset a forgotten password | **Reset password…**: a new one-time password, shown once | `admin set-password` |
+| End every session of an account | **Sign out everywhere…** | `admin revoke-sessions --username` |
+| Keep someone out | **Disable…**; **Enable** lets them back in | `admin create-user` enables a disabled account again |
+| Remove an account | **Delete…** (the audit log keeps its name) | none |
+| Change one's own password | Account menu > **Change password** (local accounts, any role) | `admin set-password` |
+
+- **One-time passwords.** A new local account and a reset password get a
+  random one-time password (20 characters). It is shown once in the web
+  app, never stored in clear, never logged. Hand it over by a safe channel.
+  Whoever signs in with it can do nothing but choose their own password
+  (at least 12 characters), and the server enforces that.
+- **What ends sessions.** A role change, a disable and a password reset end
+  every session of the account and forget its known browsers. Changing
+  one's own password ends one's other sessions.
+- **Safety rules.** An admin cannot demote, disable, delete or reset their
+  own account, and nobody can demote, disable or delete the last active
+  admin: make another account admin first.
+- **Single sign-on accounts** are created at their first sign-in. Their
+  role, name and e-mail come from the identity provider at every sign-in,
+  so they cannot be edited here, and they have no scanit password. Disable
+  such an account to keep its owner out whatever the provider says;
+  deleting it only lasts until their next sign-in. Removing someone at the
+  provider does not end a scanit session already open: disable the
+  account or sign it out everywhere as well.
+- **Locked out.** If no admin can sign in (forgotten password, provider
+  down with `--local-login-admins-only`), run
+  `scanit-server admin create-user --username <admin> --role admin` on the
+  server host: it sets a new password, enables the account and clears a
+  pending one-time password.
 
 ## Review queues
 
@@ -255,9 +292,11 @@ file and the scan drop-in of the replacement before it runs.
 
 ### A user account
 
-Change its password with `admin set-password` or `admin create-user`, or
-change its role to `viewer` while you investigate: either ends its sessions
-and forgets its known browsers. Failed logins and
+Disable it in Admin > Users (or reset its password, or change its role to
+`viewer` while you investigate; on the server host `admin set-password` or
+`admin create-user`): each ends its sessions and forgets its known
+browsers. A single sign-on account must also be dealt with at the identity
+provider, but disabling it in scanit is what keeps it out of scanit at once. Failed logins and
 `login.account_under_attack` events are in the audit log. A browser that
 signed in before keeps a known-device cookie that lets it log in while the
 account is being guessed from elsewhere; the cookie is forgotten after 3

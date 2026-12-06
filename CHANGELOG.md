@@ -14,6 +14,29 @@ are marked **Upgrade**.
 
 ### Added
 
+- Single sign-on with OpenID Connect beside local accounts, off unless
+  `--oidc-issuer` is set: authorization code flow with PKCE, state and
+  nonce, one issuer by discovery, confidential client (secret from a
+  file). ID tokens are verified (signature with an algorithm allow-list,
+  issuer, audience, `azp`, expiry, nonce). A claim maps to a role
+  (`--oidc-role-map`, default refuse, never admin by default), evaluated
+  again at every sign-in; accounts (`oidc:<name>`, identified by issuer
+  and `sub`) are created at their first sign-in and never have a
+  password. New endpoints `GET /auth/config`, `GET /auth/oidc/start`,
+  `GET /auth/oidc/callback`; RP-initiated logout when the provider
+  supports it; `--local-login-admins-only` keeps password sign-in for a
+  break-glass admin. `docs/deployment.md` has a setup with a generic
+  provider.
+- User administration: `scanit.v1.UserService`
+  (`proto/scanit/v1/users.proto`) and the web app's Admin > Users tab.
+  Admins list accounts (kind, role, status, last sign-in, sessions),
+  create local accounts with a one-time password shown once, change
+  roles, reset passwords, sign accounts out everywhere, disable, enable
+  and delete them. Nobody can demote, disable or delete themselves or the
+  last active admin; role changes, disables and resets end the account's
+  sessions; every change is audited. Every user of a local account can
+  change their password from the account menu; a one-time password must
+  be changed before anything else.
 - API contract `proto/scanit/v1` (collector, query and admin services) and
   generated Go code; database schema from `db/migrations/0001_init.sql`,
   with a retention table and default retention periods per data class.
@@ -85,6 +108,15 @@ are marked **Upgrade**.
 
 ### Changed
 
+- **Upgrade:** migration 0013 adds account columns (display name,
+  disabled, pending password change, single sign-on identity). `GET
+  /auth/me` answers three more fields (`kind`, `display_name`,
+  `must_change_password`), and `POST /auth/logout` answers `200` with
+  `end_session_url` for a single sign-on session when the provider has
+  an end-session endpoint (`204` otherwise, as before).
+- `scanit-server admin create-user` on an existing account also enables
+  it again and clears a pending one-time password; `admin set-password`
+  clears a pending one-time password.
 - **Upgrade:** the session cookie is now `__Host-scanit_session` (F-18);
   the old cookie's session is revoked at the next sign-in or sign-out, so
   everyone signs in again once.
