@@ -67,6 +67,12 @@ repository green (build on four targets, Go and UI tests, lint,
 govulncheck, `make lint-config`); the security team did not re-run the
 full suite in the fifth review.
 
+On 2026-12-06 (release engineering) `make lint-config` and the whole Go
+test suite with a PostgreSQL 18 database were green locally. The `go` job
+of `ci.yml` runs the database tests against a `postgres:18` service and
+sets `SCANIT_REQUIRE_DB=1`, so they fail instead of skipping if the
+database variable goes missing.
+
 - [ ] Every job passes on the hosted runners, not only locally.
 
 ## 4. Security findings
@@ -85,7 +91,12 @@ full suite in the fifth review.
       that there has been none.
 
 - [ ] The README quick start is followed literally on a clean machine
-      before tagging (the fifth review found and fixed two breaks).
+      before tagging (the fifth review found and fixed two breaks). On
+      2026-12-06 `scripts/quickstart.sh up --demo`, `sample`, `status` and
+      `destroy` passed with Podman 6.2 on a development machine (in a
+      separate compose project, with other ports): web app and `/healthz`
+      answered over HTTPS, the collector container enrolled and imported.
+      Not yet on a clean machine, nor with Docker.
 - [ ] `docs/limitations.md` is current and linked from the release notes.
 
 ## 5. Licences
@@ -99,14 +110,21 @@ See [licensing.md](licensing.md) for the facts behind each item.
 - [ ] Zeek and ICSNPP: nothing to check until the passive sensor is
       implemented. Before that release, record the licence of each ICSNPP
       parser that is supported, and confirm that none is bundled.
-- [ ] Go modules: generate a licence report for every module compiled into
+- [x] Go modules: generate a licence report for every module compiled into
       the binaries (for example with `go-licenses report ./cmd/...`) and
-      check it against the allow-list in `dependency-review.yml`.
-- [ ] npm packages in the built UI: the same check, for production
-      dependencies.
+      check it against the allow-list in `dependency-review.yml`. Done on
+      2026-12-06 with `scripts/third-party-notices.sh`: all allowed.
+      Repeat for the release commit (the release workflow does, and fails
+      on a disallowed licence).
+- [x] npm packages in the built UI: the same check, for production
+      dependencies. Same date and script: all allowed; four packages
+      publish no licence file (see
+      [licensing.md](licensing.md#third-party-notices)).
 - [ ] A third-party notices file is generated from those reports and
-      shipped in the release archives next to `LICENSE` and `NOTICE`
-      (planned in [licensing.md](licensing.md); not done).
+      shipped in the release archives next to `LICENSE` and `NOTICE`.
+      The release workflow does both (and copies it into the images); it
+      has not run yet. The missing upstream texts listed in licensing.md
+      are still open.
 - [ ] `NOTICE` is reviewed.
 - [ ] The project owner confirms the licence (Apache-2.0) before outside
       contributions are merged.
@@ -125,10 +143,17 @@ creates a **draft** release. It has never run.
       replacing `OWNER/REPO`.
 - [ ] Decide who may publish a draft release and record it in
       `GOVERNANCE.md`.
-- [ ] Container images are not built or published by any workflow. Before
-      images are published: a workflow that builds them from the tagged
-      source, pushes them by digest, signs them (cosign) and attaches an
-      SBOM and provenance; and documentation of the digests to pin.
+- [x] A workflow builds the container images from the tagged source,
+      pushes them by digest, signs them (cosign) and attaches an SBOM and
+      provenance; the digests to pin are documented. Done on 2026-12-06:
+      the `images` job of `release.yml` (linux/amd64 and linux/arm64,
+      cross-compiled, ghcr.io, version tag only) and
+      [deployment.md](deployment.md#release-container-images-planned).
+      The digests are listed in a signed release asset.
+- [ ] Run the `images` job on the pre-release tag; check both images,
+      their signature and attestation with the commands in deployment.md;
+      set the visibility of the two GHCR packages (a package created by a
+      workflow may start private) and link them to the repository.
 - [ ] The Windows and macOS binaries are built but untested (see
       [deployment.md](deployment.md#collector-on-windows-planned)); either
       test them or mark them experimental in the release notes.
