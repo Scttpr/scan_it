@@ -129,6 +129,23 @@ from its first release. No version has been released yet.
   background session check no longer replaces the app; connection failures
   and permission refusals read as plain sentences; "Mark all as seen" says
   when it failed.
+- Filter language: `NOT`, `OR`, `AND`, `||` and parentheses are refused
+  with the way to say it (`-kind:plc` to exclude, `kind:plc,hmi` for
+  alternatives) instead of silently matching nothing, and a `zone:` value
+  naming no zone of the site and no zone kind is an "unknown zone" error.
+  The web app treats `-` as negation like the server.
+- QA fixes in the web app: saving a zone no longer wipes the Purdue level of
+  IT and DMZ zones, and a saved zone is confirmed; the home OT exposure
+  answer counts third parties as well as the internet; sign-in back-off reads
+  "Too many attempts. Try again in N s" and a refused request is no longer
+  reported as a wrong password; device links open in the device's own site
+  (or say it belongs to another) and the last site used is the default per
+  browser; enrolment pre-ticks only passive modes for passive-only zones and
+  labels the collector address as an assumption; sign-out goes home with no
+  return path; a third click on a sort header returns to the default sort;
+  rail counts read 99+ and no longer truncate "Changes"; the avatar uses the
+  account name; the zone matrix scrolls sideways on a phone and merge cards
+  wrap names; the quarantine queue explains how its count relates to the tab.
 
 ### Security
 
