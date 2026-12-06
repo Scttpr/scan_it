@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	scanitv1 "scanit.local/scanit/gen/scanit/v1"
 	"scanit.local/scanit/gen/scanit/v1/scanitv1connect"
@@ -1284,5 +1285,59 @@ func TestPushWithBrokenSpoolFailsLoudly(t *testing.T) {
 	err = p.Push(context.Background(), &scanitv1.PushObservationsRequest{Observations: []*scanitv1.Observation{{Source: scanitv1.Source_SOURCE_NMAP}}})
 	if err == nil || !strings.Contains(err.Error(), "spool") || time.Since(start) > 10*time.Second {
 		t.Errorf("push with a broken spool: %v after %s", err, time.Since(start))
+	}
+}
+
+func windowPolicy(start, end time.Time) *scanitv1.Policy {
+	return &scanitv1.Policy{
+		AllowedCidrs: openPolicy.GetAllowedCidrs(), ActiveRequiresWindow: true,
+		ActiveWindows: []*scanitv1.ActiveWindow{{Start: timestamppb.New(start), End: timestamppb.New(end), Label: "test"}},
+	}
+}
+
+func TestJobOutsideWindowIsRejected(t *testing.T) {
+	f := newFakeServer(t, tls.VersionTLS13)
+	now := time.Now()
+	f.policy = windowPolicy(now.Add(time.Hour), now.Add(2*time.Hour))
+	h := newHarness(t, f)
+	ad := &stub{kinds: allKinds, run: emitN(1)}
+	f.enqueue(nmapJob("early", "10.1.2.3"))
+	f.enqueue(&scanitv1.Job{Id: "inv", Kind: scanitv1.JobKind_JOB_KIND_HOST_INVENTORY})
+	h.start(ad, localPolicy, nil)
+	got := h.waitReports("early", "inv")
+	if r := got["early"]; r.GetStatus() != scanitv1.JobStatus_JOB_STATUS_REJECTED || !strings.Contains(r.GetError(), "maintenance window") {
+		t.Errorf("active job outside the window: %v", r)
+	}
+	if r := got["inv"]; r.GetStatus() != scanitv1.JobStatus_JOB_STATUS_SUCCEEDED {
+		t.Errorf("a passive job is never affected by windows: %v", r)
+	}
+}
+
+func TestJobStoppedAtWindowEnd(t *testing.T) {
+	f := newFakeServer(t, tls.VersionTLS13)
+	now := time.Now()
+	// The job may run until end - margin, about 1.5 seconds from now.
+	f.policy = windowPolicy(now.Add(-time.Hour), now.Add(policy.WindowMargin()+1500*time.Millisecond))
+	h := newHarness(t, f)
+	started := make(chan struct{})
+	ad := &stub{kinds: allKinds}
+	ad.run = func(ctx context.Context, _ *adapter.JobRequest, sink adapter.Sink) error {
+		_ = sink.Emit(ctx, device("10.1.2.3"))
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	f.enqueue(nmapJob("long", "10.1.2.0/24"))
+	h.start(ad, localPolicy, nil)
+	<-started
+	r := h.waitReports("long")["long"]
+	if r.GetStatus() != scanitv1.JobStatus_JOB_STATUS_FAILED || !strings.Contains(r.GetError(), "maintenance window") {
+		t.Errorf("report = %v", r)
+	}
+	if r.GetObservations() != 1 {
+		t.Errorf("observations = %d: what was seen before the window closed is delivered", r.GetObservations())
+	}
+	if el := r.GetFinishedAt().AsTime().Sub(now); el < time.Second || el > 5*time.Second {
+		t.Errorf("stopped after %s, want about 1.5s", el)
 	}
 }

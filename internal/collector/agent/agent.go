@@ -110,6 +110,10 @@ func (o *Options) defaults() {
 	}
 }
 
+// errWindowEnd is the cause of a job stopped because its maintenance window
+// closed. The report starts with this text.
+var errWindowEnd = errors.New("stopped at the end of the maintenance window")
+
 const (
 	rpcTimeout        = 30 * time.Second
 	maxPendingReports = 1000
@@ -415,10 +419,20 @@ func (c *Collector) runJob(ctx context.Context, job *scanitv1.Job, ad adapter.Ad
 	c.report(ctx, &scanitv1.ReportJobRequest{JobId: id, Status: scanitv1.JobStatus_JOB_STATUS_RUNNING, StartedAt: started})
 
 	runCtx, cancelRun := context.WithTimeout(ctx, c.o.JobTimeout)
+	if end := decision.WindowEnd; !end.IsZero() {
+		// The engine is cancelled when the maintenance window closes (minus
+		// the clock-skew margin): nmap is killed, an SNMP walk stops
+		// between requests.
+		var cancelWindow context.CancelFunc
+		runCtx, cancelWindow = context.WithDeadlineCause(runCtx, end, errWindowEnd)
+		defer cancelWindow()
+		log.Info("job must end with its maintenance window", "stop_at", end.UTC().Format(time.RFC3339))
+	}
 	b := newBatcher(c.o.Pusher, id, c.o.BatchSize, c.o.BatchBytes)
 	b.zone = c.o.Zone
 	runErr := safeRun(runCtx, ad, &adapter.JobRequest{Job: job, Targets: decision.Targets, Policy: eff, Log: log}, b)
-	timedOut := errors.Is(runCtx.Err(), context.DeadlineExceeded)
+	windowEnded := errors.Is(context.Cause(runCtx), errWindowEnd)
+	timedOut := !windowEnded && errors.Is(runCtx.Err(), context.DeadlineExceeded)
 	cancelRun()
 
 	// Whatever was collected is delivered even when the job failed. During
@@ -437,6 +451,8 @@ func (c *Collector) runJob(ctx context.Context, job *scanitv1.Job, ad adapter.Ad
 	case runErr != nil:
 		rep.Status = scanitv1.JobStatus_JOB_STATUS_FAILED
 		switch cause := context.Cause(ctx); {
+		case windowEnded:
+			rep.Error = fmt.Sprintf("%s at %s; observations collected until then are kept", errWindowEnd, decision.WindowEnd.UTC().Format(time.RFC3339))
 		case timedOut:
 			rep.Error = fmt.Sprintf("job exceeded its time limit of %s", c.o.JobTimeout)
 		case cause != nil && !errors.Is(cause, context.Canceled):
