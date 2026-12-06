@@ -61,6 +61,9 @@ Usage:
   scanit-server admin zone-policy   set the active-scan and privacy policy of a zone
   scanit-server admin maintenance-window  list, add or delete maintenance windows for active jobs
   scanit-server admin undo-merge    undo a recorded device merge
+  scanit-server admin retention     list the retention periods, or set one
+  scanit-server admin purge         delete what one collector contributed, or one device
+                                    with its evidence (dry run unless --yes)
   scanit-server admin zone-summary  aggregated zone-to-zone flow summary (prototype, with timing)
   scanit-server seed-demo      generate a demo site through the ingest path
   scanit-server backfill-changes  write the change-history backfill of sites not yet done
@@ -124,6 +127,10 @@ func run(args []string) error {
 			return cmdMaintenanceWindow(ctx, args[2:])
 		case "zone-summary":
 			return cmdZoneSummary(ctx, args[2:])
+		case "retention":
+			return cmdRetention(ctx, args[2:])
+		case "purge":
+			return cmdPurge(ctx, args[2:])
 		}
 		return fmt.Errorf("unknown admin subcommand %q", args[1])
 	case "healthcheck":
@@ -206,7 +213,7 @@ func (c *common) logger() *slog.Logger {
 // dbURL resolves the database URL without ever logging it.
 func (c *common) dbURL() (string, error) {
 	if c.databaseURLFile != "" {
-		data, err := os.ReadFile(c.databaseURLFile)
+		data, err := os.ReadFile(c.databaseURLFile) //nolint:gosec // operator-chosen file
 		if err != nil {
 			return "", fmt.Errorf("read database url file: %w", err)
 		}
