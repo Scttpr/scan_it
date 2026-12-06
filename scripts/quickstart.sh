@@ -11,7 +11,9 @@
 #   scripts/quickstart.sh destroy       stop and DELETE the database, the CA and the secrets
 #
 # Environment: SCANIT_ENGINE (podman or docker), SCANIT_USER_PORT (8080),
-# SCANIT_COLLECTOR_PORT (8443), SCANIT_COLLECTOR_ADDR, SCANIT_TLS_HOSTS.
+# SCANIT_COLLECTOR_PORT (8443), SCANIT_COLLECTOR_ADDR, SCANIT_TLS_HOSTS,
+# COMPOSE_PROJECT_NAME (scanit; another name runs a separate stack with its
+# own volumes).
 #
 # This is a trial setup: the admin password is generated and kept in
 # deploy/secrets/admin_password. For a real deployment read docs/deployment.md.
@@ -22,7 +24,7 @@ secrets="$root/deploy/secrets"
 admin_user="admin"
 server_bin="/usr/local/bin/scanit-server"
 collector_image="localhost/scanit-collector:dev"
-collector_volume="scanit-quickstart-collector"
+collector_volume="${COMPOSE_PROJECT_NAME:-scanit}-quickstart-collector"
 
 die() { echo "quickstart: $*" >&2; exit 1; }
 
@@ -190,5 +192,5 @@ case "${1:-}" in
   logs) shift; compose logs "${@:---tail=100}" ;;
   down) compose down ;;
   destroy) shift; cmd_destroy "$@" ;;
-  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
