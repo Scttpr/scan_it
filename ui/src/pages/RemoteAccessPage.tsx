@@ -23,7 +23,13 @@ import type { FacetDef } from '@/components/QueryBar';
 import { QueryBar } from '@/components/QueryBar';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { countValues } from '@/lib/filter/facets';
-import { accessByDevice, buildAccessPaths, filterPaths, otDevicesTouched } from '@/lib/remoteAccess';
+import {
+  accessByDevice,
+  buildAccessPaths,
+  filterPaths,
+  otDevicesTouched,
+  pathFilterError,
+} from '@/lib/remoteAccess';
 import { useSite } from '@/lib/site';
 import { windowLabel } from '@/lib/time';
 import { useTimeWindow, useUrlState } from '@/lib/url';
@@ -56,7 +62,11 @@ export function RemoteAccessPage({ user }: { user: User }) {
       new Map((zones.data ?? []).map((z) => [z.id, z])),
     );
   }, [convs.data, zones.data]);
-  const shown = useMemo(() => filterPaths(paths, q), [paths, q]);
+  const filterError = useMemo(
+    () => (zones.data ? pathFilterError(q, zones.data) : undefined),
+    [q, zones.data],
+  );
+  const shown = useMemo(() => (filterError ? [] : filterPaths(paths, q)), [paths, q, filterError]);
   const devices = useMemo(() => accessByDevice(shown), [shown]);
 
   const reachedDevs = useMemo(() => paths.flatMap((p) => p.reached), [paths]);
@@ -164,6 +174,7 @@ export function RemoteAccessPage({ user }: { user: User }) {
             value={q}
             onSubmit={(v) => patch({ q: v || null })}
             vocabulary={vocabulary}
+            error={filterError}
             placeholder="Filter paths: vendor:siemens tool:teamviewer zone:ot-cell-1 kind:plc …  (or pick below)"
             facets={facets}
             preferKeys={PREFER_KEYS}
@@ -213,7 +224,19 @@ export function RemoteAccessPage({ user }: { user: User }) {
                 ? `${shown.length} of ${paths.length} paths · writes to OT first · click a line for the detail`
                 : `${devices.length} device${devices.length === 1 ? '' : 's'} reachable by ${shown.length === paths.length ? 'a third party' : 'the paths matching the filter'} · written devices first`}
             </p>
-            {shown.length === 0 ? (
+            {filterError ? (
+              <EmptyState title="The filter is not valid">
+                Fix the filter above, or{' '}
+                <button
+                  type="button"
+                  className="font-medium text-accent hover:underline"
+                  onClick={() => patch({ q: null })}
+                >
+                  clear it
+                </button>
+                .
+              </EmptyState>
+            ) : shown.length === 0 ? (
               <EmptyState title="No path matches this filter">
                 Clear the filter or pick another vendor.
               </EmptyState>

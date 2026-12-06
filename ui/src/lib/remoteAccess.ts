@@ -233,6 +233,29 @@ export function otDevicesTouched(paths: readonly AccessPath[]): number {
 /** Filter keys the Remote access page understands (the rest of the language is ignored). */
 export const PATH_FILTER_KEYS = ['vendor', 'tool', 'account', 'zone', 'kind', 'name', 'device'] as const;
 
+/**
+ * Why the Remote access filter is not valid, worded like the server's filter errors (the
+ * page filters in the browser): boolean syntax and parentheses, and a `zone:` naming no zone
+ * of the site and no zone kind (internal/filter UnknownZone), so a typo does not read as
+ * "no third-party access".
+ */
+export function pathFilterError(query: string, zones: readonly Zone[]): string | undefined {
+  const names = zones.map((z) => z.name).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const known = new Set([...names.map((n) => n.toLowerCase()), ...zones.map((z) => z.id)]);
+  for (const t of tokenize(query)) {
+    if (t.problem && !t.problem.startsWith('Unknown key'))
+      return `filter: ${t.problem.replace(/^P/, 'p')} at position ${t.start}`;
+    if (t.key !== 'zone') continue;
+    for (const v of t.values) {
+      const text = v.text.toLowerCase();
+      if (v.prefix || !text || known.has(text) || ['it', 'ot', 'dmz', 'guest'].includes(text)) continue;
+      const hint = names.slice(0, 8).join(', ') + (names.length > 8 ? ', …' : '');
+      return `filter: unknown zone "${v.text}" (${hint ? `zones: ${hint}; ` : ''}or a kind: it, ot, dmz, guest) at position ${v.start}`;
+    }
+  }
+  return undefined;
+}
+
 const zoneTerms = (z: Zone | undefined): string[] =>
   z ? [z.name.toLowerCase(), zoneKindLabel(z.kind).toLowerCase()] : [];
 

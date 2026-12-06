@@ -154,6 +154,23 @@ describe('remote access', () => {
     expect(within(table).getAllByRole('row')).toHaveLength(all + 1); // and the header
   });
 
+  it('refuses an unknown zone like the server filters do, and still takes zone kinds', async () => {
+    const { unmount } = renderApp(<RemoteAccessPage user={operator} />, {
+      backend: mockBackend('operator'),
+      route: '/remote?q=zone:nope',
+    });
+    expect(await screen.findByText('The filter is not valid', {}, { timeout: 8000 })).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent(/unknown zone "nope" \(zones: .*or a kind: it, ot/);
+    expect(screen.queryByRole('list', { name: 'Third-party access paths' })).toBeNull();
+    unmount();
+    renderApp(<RemoteAccessPage user={operator} />, {
+      backend: mockBackend('operator'),
+      route: '/remote?q=zone:ot',
+    });
+    expect(await screen.findByRole('list', { name: 'Third-party access paths' })).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('filters paths with the shared filter bar and answers "who can reach this device?"', async () => {
     const user = userEvent.setup();
     renderApp(<RemoteAccessPage user={operator} />, {
