@@ -257,6 +257,9 @@ func keyPair(t *testing.T, certPEM []byte, key *ecdsa.PrivateKey) tls.Certificat
 
 func (h *harness) enrol(admin *userClient, site, zone, name string, modes ...scanitv1.CollectorMode) *collectorClient {
 	h.t.Helper()
+	if len(modes) == 0 { // F-44: the collector states its modes too
+		modes = []scanitv1.CollectorMode{scanitv1.CollectorMode_COLLECTOR_MODE_NETGEAR, scanitv1.CollectorMode_COLLECTOR_MODE_SCAN}
+	}
 	key, csr := newCSR(h.t)
 	resp, err := h.rpcClient(nil).Enroll(context.Background(), connect.NewRequest(&scanitv1.EnrollRequest{
 		Token: h.token(admin, site, zone, modes...), Name: name, CsrPem: csr, Modes: modes, Version: "test",
