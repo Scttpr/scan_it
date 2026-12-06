@@ -3,6 +3,9 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
+	"slices"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -170,6 +173,43 @@ func redactAccounts(ctx context.Context, convs []*scanitv1.Conversation) bool {
 	return applied
 }
 
+// attributeByAccount sets remote_access_via_external_id on the internal
+// conversations that carry a remote-access account: the external endpoint
+// of the most recent third-party conversation of the same site with that
+// account. A VPN hands out its own addresses, so the session's inner hops
+// start at an internal address; the account is what ties them to the
+// vendor, and the tie is shown to every role while the account is not.
+func (a *API) attributeByAccount(ctx context.Context, convs []*scanitv1.Conversation) error {
+	byID := map[string]*scanitv1.Conversation{}
+	for _, c := range convs {
+		if c.GetRemoteAccessAccount() != "" && c.GetDstExternalId() == "" {
+			byID[c.GetId()] = c
+		}
+	}
+	if len(byID) == 0 {
+		return nil
+	}
+	rows, err := a.pool.Query(ctx, `select c.id::text, v.dst_external::text from conversations c
+		join devices d on d.id = c.src_device
+		cross join lateral (select v.dst_external from conversations v join devices vd on vd.id = v.src_device
+			where v.remote_access_account = c.remote_access_account and v.dst_external is not null
+				and v.flow_class = 'third_party' and vd.site_id = d.site_id
+			order by v.last_seen desc, v.id limit 1) v
+		where c.id = any($1::uuid[])`, slices.Collect(maps.Keys(byID)))
+	if err != nil {
+		return fmt.Errorf("attribute access sessions: %w", err)
+	}
+	var id, ext string
+	_, err = pgx.ForEachRow(rows, []any{&id, &ext}, func() error {
+		byID[id].RemoteAccessViaExternalId = ext
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("attribute access sessions: %w", err)
+	}
+	return nil
+}
+
 // finishConversations completes conversations about to be returned in a
 // list (ListConversations, GetGraph, GetGraphSummary): presence_only from
 // the totals, and, for viewers, the account (redactAccounts) and the
@@ -178,6 +218,11 @@ func redactAccounts(ctx context.Context, convs []*scanitv1.Conversation) bool {
 func (a *API) finishConversations(ctx context.Context, convs []*scanitv1.Conversation) error {
 	for _, c := range convs {
 		c.PresenceOnly = c.GetBytesOut() == 0 && c.GetBytesIn() == 0 && c.GetPackets() == 0 && c.GetFlows() > 0
+	}
+	// Attribution first, from the account, before it is withheld: every
+	// role then sees the same paths.
+	if err := a.attributeByAccount(ctx, convs); err != nil {
+		return err
 	}
 	redactAccounts(ctx, convs)
 	if privileged(ctx) {

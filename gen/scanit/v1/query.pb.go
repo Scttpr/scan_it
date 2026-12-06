@@ -1473,10 +1473,16 @@ type Conversation struct {
 	RemoteAccessEvidence RemoteAccessEvidence `protobuf:"varint,22,opt,name=remote_access_evidence,json=remoteAccessEvidence,proto3,enum=scanit.v1.RemoteAccessEvidence" json:"remote_access_evidence,omitempty"` // strongest seen
 	PresenceOnly         bool                 `protobuf:"varint,23,opt,name=presence_only,json=presenceOnly,proto3" json:"presence_only,omitempty"`                                                               // no volumes exist, only sightings (flows)
 	// Programs seen on each end (host agent). Withheld for some roles.
-	SrcProcesses  []string `protobuf:"bytes,24,rep,name=src_processes,json=srcProcesses,proto3" json:"src_processes,omitempty"`
-	DstProcesses  []string `protobuf:"bytes,25,rep,name=dst_processes,json=dstProcesses,proto3" json:"dst_processes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SrcProcesses []string `protobuf:"bytes,24,rep,name=src_processes,json=srcProcesses,proto3" json:"src_processes,omitempty"`
+	DstProcesses []string `protobuf:"bytes,25,rep,name=dst_processes,json=dstProcesses,proto3" json:"dst_processes,omitempty"`
+	// Internal third-party conversation (no external end) that carries the
+	// same remote-access account as a third-party conversation with this
+	// external endpoint of the site (a VPN-assigned address inside the
+	// vendor's session). Set for every role: it attributes the hop to the
+	// vendor without revealing the account.
+	RemoteAccessViaExternalId string `protobuf:"bytes,26,opt,name=remote_access_via_external_id,json=remoteAccessViaExternalId,proto3" json:"remote_access_via_external_id,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *Conversation) Reset() {
@@ -1682,6 +1688,13 @@ func (x *Conversation) GetDstProcesses() []string {
 		return x.DstProcesses
 	}
 	return nil
+}
+
+func (x *Conversation) GetRemoteAccessViaExternalId() string {
+	if x != nil {
+		return x.RemoteAccessViaExternalId
+	}
+	return ""
 }
 
 type TimeRange struct {
@@ -5478,7 +5491,7 @@ const file_scanit_v1_query_proto_rawDesc = "" +
 	"bInterface\x12'\n" +
 	"\x04kind\x18\x06 \x01(\x0e2\x13.scanit.v1.LinkKindR\x04kind\x12\x12\n" +
 	"\x04vlan\x18\a \x01(\rR\x04vlan\x127\n" +
-	"\tlast_seen\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\blastSeen\"\xe9\a\n" +
+	"\tlast_seen\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\blastSeen\"\xab\b\n" +
 	"\fConversation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\"\n" +
 	"\rsrc_device_id\x18\x02 \x01(\tR\vsrcDeviceId\x12\"\n" +
@@ -5507,7 +5520,8 @@ const file_scanit_v1_query_proto_rawDesc = "" +
 	"\x16remote_access_evidence\x18\x16 \x01(\x0e2\x1f.scanit.v1.RemoteAccessEvidenceR\x14remoteAccessEvidence\x12#\n" +
 	"\rpresence_only\x18\x17 \x01(\bR\fpresenceOnly\x12#\n" +
 	"\rsrc_processes\x18\x18 \x03(\tR\fsrcProcesses\x12#\n" +
-	"\rdst_processes\x18\x19 \x03(\tR\fdstProcesses\"g\n" +
+	"\rdst_processes\x18\x19 \x03(\tR\fdstProcesses\x12@\n" +
+	"\x1dremote_access_via_external_id\x18\x1a \x01(\tR\x19remoteAccessViaExternalId\"g\n" +
 	"\tTimeRange\x12.\n" +
 	"\x04from\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
 	"\x02to\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x02to\"\x12\n" +

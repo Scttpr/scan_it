@@ -1745,6 +1745,15 @@ export function buildDataset(now: number): Dataset {
     e.firstSeen = ts(s[0] * 1000);
     e.lastSeen = ts(s[1] * 1000);
   }
+  // Like the server: an internal hop carrying a remote-access account is tied to the vendor
+  // endpoint of a third-party session with the same account (shown to every role).
+  const viaByAccount = new Map<string, string>();
+  for (const c of conversations)
+    if (c.remoteAccessAccount && c.dstExternalId && c.flowClass === FlowClass.THIRD_PARTY)
+      if (!viaByAccount.has(c.remoteAccessAccount)) viaByAccount.set(c.remoteAccessAccount, c.dstExternalId);
+  for (const c of conversations)
+    if (c.remoteAccessAccount && !c.dstExternalId)
+      c.remoteAccessViaExternalId = viaByAccount.get(c.remoteAccessAccount) ?? '';
 
   return {
     now,
