@@ -97,6 +97,7 @@ type userClient struct {
 	Query   scanitv1connect.QueryServiceClient
 	Admin   scanitv1connect.AdminServiceClient
 	Changes scanitv1connect.ChangeServiceClient
+	Users   scanitv1connect.UserServiceClient
 }
 
 func csrfInterceptor() connect.UnaryInterceptorFunc {
@@ -119,6 +120,7 @@ func (h *harness) anonymous() *userClient {
 		Query:   scanitv1connect.NewQueryServiceClient(hc, h.user.URL, opt),
 		Admin:   scanitv1connect.NewAdminServiceClient(hc, h.user.URL, opt),
 		Changes: scanitv1connect.NewChangeServiceClient(hc, h.user.URL, opt),
+		Users:   scanitv1connect.NewUserServiceClient(hc, h.user.URL, opt),
 	}
 }
 
