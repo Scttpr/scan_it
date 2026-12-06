@@ -36,7 +36,7 @@ import { useAutoMarkSeen } from '@/components/changes/useAutoMarkSeen';
 import { DetailHost } from '@/components/DetailHost';
 import { useWithGlobal } from '@/components/home/QuestionCard';
 import { PageBody, PageFrame } from '@/components/page/PageFrame';
-import { Button, EmptyState, ErrorState, Kbd, LoadingState, Spinner } from '@/components/ui';
+import { Button, EmptyState, ErrorState, errorMessage, Kbd, LoadingState, Spinner } from '@/components/ui';
 import { formatDateTime, tsToMs } from '@/lib/format';
 import { useSite } from '@/lib/site';
 import { useUrlState } from '@/lib/url';
@@ -289,6 +289,11 @@ export function ChangesPage() {
           >
             {mark.isPending ? <Spinner /> : <CheckCheck size={14} aria-hidden />} Mark all as seen
           </Button>
+          {mark.isError && (
+            <span role="alert" className="text-xs text-danger">
+              Could not mark as seen: {errorMessage(mark.error)}
+            </span>
+          )}
         </>
       }
       filter={
