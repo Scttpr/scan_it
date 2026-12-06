@@ -53,6 +53,9 @@ const PAGES: Array<[string, User['role']]> = [
   ['/admin?tab=enrolment', 'admin'],
   ['/admin?tab=jobs', 'admin'],
   ['/help', 'viewer'],
+  ['/review', 'viewer'],
+  ['/admin', 'viewer'],
+  ['/remote', 'viewer'],
   ['/no-such-page', 'viewer'],
 ];
 
