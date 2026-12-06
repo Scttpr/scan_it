@@ -92,10 +92,24 @@ func (s adminService) UpsertZone(ctx context.Context, req *connect.Request[scani
 			}
 			detail["created"] = true
 		} else {
+			// An ingest batch in flight on the site finishes first, under the
+			// old policy, so the account scrub (applyZonePolicy) sees what it
+			// stored (F-52).
+			var site string
+			err := tx.QueryRow(ctx, "select site_id::text from zones where id = $1", id).Scan(&site)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return notFound("zone")
+			}
+			if err != nil {
+				return err
+			}
+			if err := ingest.LockSite(ctx, tx, site); err != nil {
+				return err
+			}
 			// The previous safety flag is recorded: clearing passive_only is
 			// the most sensitive change an admin can make.
 			var was bool
-			err := tx.QueryRow(ctx, "select passive_only from zones where id = $1 for update", id).Scan(&was)
+			err = tx.QueryRow(ctx, "select passive_only from zones where id = $1 for update", id).Scan(&was)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return notFound("zone")
 			}

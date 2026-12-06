@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -284,5 +285,42 @@ func TestAdminSessionsAndPassword(t *testing.T) {
 	}
 	if err := run([]string{"admin", "list-sessions", "-h"}); !helpRequested(err) {
 		t.Fatalf("-h: %v", err)
+	}
+}
+
+// F-52: `admin zone-policy --collect-access-accounts=false` waits for an
+// ingest batch in flight on the site (the site lock) before it scrubs.
+func TestF52ZonePolicyWaitsForIngest(t *testing.T) {
+	pool := database(t)
+	ctx := context.Background()
+	var site string
+	if err := pool.QueryRow(ctx, "insert into sites (name) values ('plant') returning id").Scan(&site); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "insert into zones (site_id, name, cidrs, collect_access_accounts) values ($1, 'office', '{10.10.0.0/16}', true)", site); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := ingest.LockSite(ctx, tx, site); err != nil { // an ingest batch in flight
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- run([]string{"admin", "zone-policy", "--site", "plant", "--zone", "office", "--collect-access-accounts=false"})
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the policy change must wait for the batch: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }
