@@ -57,6 +57,7 @@ export function LoginPage({ signedOut = false }: { signedOut?: boolean }) {
               autoComplete="username"
               autoFocus
               required
+              aria-invalid={error ? true : undefined}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
             />
@@ -70,6 +71,7 @@ export function LoginPage({ signedOut = false }: { signedOut?: boolean }) {
               type="password"
               autoComplete="current-password"
               required
+              aria-invalid={error ? true : undefined}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
