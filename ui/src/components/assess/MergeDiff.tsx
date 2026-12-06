@@ -29,8 +29,9 @@ export function MergeDiff({
   const agree = rows.filter((r) => r.same);
   const name = (d: DeviceSummary) => d.displayName || d.primaryIp || d.id;
   const head = (d: DeviceSummary) => (
-    <div className="flex min-w-0 items-center gap-1">
-      <span className="truncate text-sm font-semibold">{name(d)}</span>
+    <div className="flex min-w-0 items-start gap-1">
+      {/* Names wrap rather than truncate: on a phone two columns leave a few letters. */}
+      <span className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">{name(d)}</span>
       {d.provisional && (
         <Badge tone="warn" className="shrink-0">
           weak ID
@@ -52,7 +53,7 @@ export function MergeDiff({
   const cell = (v: string, mono: boolean | undefined, changed: boolean): ReactNode => (
     <div
       className={cn(
-        'min-w-0 truncate rounded px-1.5 py-0.5',
+        'min-w-0 rounded px-1.5 py-0.5 [overflow-wrap:anywhere]',
         changed && v && 'bg-surface-2',
         !v && 'text-muted',
       )}
@@ -63,7 +64,7 @@ export function MergeDiff({
   );
 
   return (
-    <div className="grid max-w-5xl grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-2 gap-y-0.5 text-xs">
+    <div className="grid max-w-5xl grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1fr)] items-center sm:grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-xs">
       <div />
       {head(a)}
       {head(b)}
