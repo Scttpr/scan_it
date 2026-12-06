@@ -211,7 +211,8 @@ Revoke a collector in the web app (Admin, Collectors) or with the
 `RevokeCollector` RPC (admin role). Revocation takes effect on its next
 call: every collector call checks the certificate against the database.
 Pending jobs of that collector are failed. Revoke as part of
-decommissioning its host, and when its key may have been copied.
+decommissioning its host, and when its key may have been copied. To delete
+what it sent, see [Deleting data](#everything-one-collector-contributed).
 
 ### Certificates
 
@@ -230,23 +231,101 @@ decommissioning its host, and when its key may have been copied.
 
 ## Retention
 
-Retention periods per data class are rows of the `retention` table and are
-enforced every hour by the server. There is no command to change them yet:
+Every table that grows has a retention class: a row of the `retention`
+table with a period in days. The server enforces them every hour (at start,
+then hourly), deletes in batches of short transactions so ingest is never
+held up, and logs what each class removed (`retention removed data`, one
+attribute per class). Pruning the audit log is itself audited: an
+`audit_log` row with the actor `retention`, the action
+`retention.audit_pruned` and the count.
 
-```sql
--- see the current periods
-select data_class, days from retention order by data_class;
--- shorten one, for example raw evidence to 14 days
-update retention set days = 14 where data_class = 'observations';
+```sh
+# every class: period, allowed range, last run and what it removed
+scanit-server admin retention list
+# change one, within its range (audited, actor "cli"); days or weeks
+scanit-server admin retention set observations 14
+scanit-server admin retention set audit_log 60w
 ```
 
-Classes include `observations` (raw evidence, 30 days), `flow_stats_60`,
-`flow_stats_3600` and `flow_stats_86400` (traffic volumes; per-source
-volumes follow the one-minute class), `stale_devices`, `stale_conversations`,
-`stale_processes`, `stale_services`, `stale_software`,
-`stale_external_endpoints`, `quarantined_sightings` (30 days) and
-`audit_log`. `jobs`, `merge_decisions` and `attributes` have no retention
-yet. See [privacy.md](privacy.md) before lengthening any period.
+Admins see the same list, read-only, in the web app under **Admin >
+Retention**. A change takes effect at the next hourly run. The allowed
+range of each class is in `admin retention list`; the audit log cannot go
+below 180 days, merge decisions below 30 (the undo window), batch records
+below 7 (a collector resending a batch after a short outage must not be
+counted twice).
+
+The classes, their defaults and what each one removes (and keeps) are
+listed in [privacy.md](privacy.md#retention); read it before lengthening
+any period.
+
+## Deleting data
+
+Two commands delete data on demand. Both are a **dry run** by default: they
+print, per class, what would go. `--yes` deletes, in batches of short
+transactions under the site lock (ingest keeps running), and writes an
+audit row (actor `cli`) with the counts, never with a deleted value. The
+counts of a dry run are what the purge removes when nothing changes in
+between.
+
+### Everything one collector contributed
+
+For a collector that sent data it should not have (a wrong network, a bad
+import, a decommissioned customer collector):
+
+```sh
+scanit-server admin purge collector importer-2            # dry run, by name or id
+scanit-server admin purge collector importer-2 --site Lyon  # when the name is not unique
+scanit-server admin purge collector importer-2 --yes --revoke
+```
+
+The collector must be revoked first (in **Admin > Collectors**, or
+`--revoke` with `--yes`): a live collector would send its data again. Its
+row stays, revoked, as the record of its enrolment. The purge removes:
+
+- its raw evidence, volume reports, attribute values, inventory rows it
+  reported last, external facts, quarantined sightings, jobs and batch
+  records;
+- the conversations and physical links only it reported, with their
+  volumes and change events;
+- the devices left without any other evidence (no fact, inventory row,
+  edge or raw evidence from anyone else), with their identifiers, change
+  events and merge decisions, and the external endpoints left without a
+  conversation or a fact.
+
+What another collector reported too stays: a conversation or a link loses
+the collector from its provenance and its volumes are derived again from
+the other reports; a device keeps its other facts, and its shown values
+(vendor, model, name...) and sources are derived again from them.
+
+Limits: the provenance of edges is recorded since migration 0015, so an
+edge last seen before it has unknown provenance and stays; interfaces,
+services, software and processes record only the collector that reported
+them last, so a row both reported goes if the purged collector was last
+and comes back at the other collector's next sighting; identifiers record
+no collector, so a device that stays keeps them (old addresses and names
+age out with `stale_identifiers`); a conversation that stays keeps the
+domains, process names and source names it collected; hourly and daily
+volumes older than the one-minute retention cannot be separated by
+collector and stay.
+
+### One device (right to erasure)
+
+```sh
+scanit-server admin purge device 3f6c...   # dry run
+scanit-server admin purge device 3f6c... --yes
+```
+
+Erases the device and the records merged into it: identifiers, attribute
+values, interfaces, services, software, processes, physical links,
+conversations with their volumes, raw evidence, state history, coverage,
+change events, merge decisions, review pairs and quarantined sightings
+naming it, and the external endpoints only its conversations reached. A
+record merged into another device is refused: undo the merge, or erase the
+survivor. The audit log keeps who read or changed the device (by id).
+Raw evidence of other devices that names it (a switch's MAC table, a peer's
+conversation) is not searched: it ages out with `observations`. A device
+still on the network comes back as a new device at its next sighting: stop
+collecting it first (zone CIDRs, collector policy).
 
 ## Backup and restore
 
@@ -306,16 +385,16 @@ schema). Collectors reconnect with their existing certificates.
    ```
 
 4. Discard its open entries in the quarantine queue.
-5. Its facts are kept per collector and rank by its enrolled modes.
-   There is no command to delete them yet; until there is, an admin can
-   remove them with SQL and let the other collectors' facts show:
+5. Delete what only it contributed, after looking at the counts of the dry
+   run ([Deleting data](#everything-one-collector-contributed)):
 
-   ```sql
-   delete from attributes where collector_id = '<id>';
+   ```sh
+   scanit-server admin purge collector <id>
+   scanit-server admin purge collector <id> --yes
    ```
 
-   Devices, links and conversations it created stay until they age out or
-   are reviewed.
+   Its evidence, facts, edges only it reported and devices nobody else
+   reported go; the facts of the other collectors show again.
 6. If it had the `agent` mode, check which device its agent identifier is
    attached to (`identifiers` of kind `agent_id`) and look for open
    `agent_adoption` entries in the review queue: an agent that named

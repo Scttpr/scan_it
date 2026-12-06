@@ -135,8 +135,40 @@ are marked **Upgrade**.
   collectors, `scanit-server admin maintenance-window list|add|delete|require`,
   and a Maintenance windows section in Administration; the job form says
   whether the zone's window is open.
+- Retention for every table that grows (migration 0015): finished jobs,
+  batch records, superseded attribute values (never the current value of
+  a key), old addresses and names of a device (never its latest of each
+  kind), interfaces, physical links, sessions, known browsers, enrolment
+  tokens, change expectations and ended one-off maintenance windows, each
+  a class with a default and an allowed range. Merge decisions about a
+  device that no longer exists go too. The task deletes in batches of
+  short transactions and records each class's last run.
+  `scanit-server admin retention list` and `admin retention set CLASS
+  PERIOD` (bounds per class, audit log at least 180 days, audited), a new
+  read-only `scanit.v1.RetentionService` (`proto/scanit/v1/retention.proto`,
+  admin, audited) and an Admin > Retention tab. Pruning the audit log
+  writes an audit row with the count.
+- Deletion commands, dry run unless `--yes`, batched under the site lock
+  and audited with their counts: `scanit-server admin purge collector
+  ID|NAME` removes everything only one (revoked) collector contributed,
+  including the devices left without other evidence, and derives the
+  remaining devices' facts and the shared edges' volumes again; `admin
+  purge device ID` erases one device with everything naming it (right to
+  erasure). Conversations and physical links now record the collectors
+  that reported them (`collectors`, backfilled for conversations from
+  their volume reports).
 
 ### Changed
+
+- **Upgrade:** migration 0015 adds retention classes that start pruning at
+  the first hourly run after the upgrade: finished jobs older than 180
+  days, batch records older than 30 days, attribute values superseded for
+  180 days, addresses and names a device has not used for 180 days (its
+  latest of each kind stays), interfaces and links not seen for 180 days,
+  and merge decisions about deleted devices. Lengthen a class first with
+  `scanit-server admin retention set` if you need that data. A device
+  merged into a device deleted by `stale_devices` is deleted with it, and
+  a stale conversation takes its change events along.
 
 - **Upgrade:** migration 0013 adds account columns (display name,
   disabled, pending password change, single sign-on identity). `GET

@@ -35,7 +35,7 @@ collector --(HTTPS + mTLS, outbound only)--> server <--(HTTPS + session)--> UI
 | Listener | Default | Auth | Serves |
 |---|---|---|---|
 | Collector API | `:8443` | TLS; client certificate required except for `Enroll` | `scanit.v1.CollectorService` |
-| User API | `:8080` | Session cookie | `scanit.v1.QueryService`, `scanit.v1.AdminService`, `scanit.v1.ChangeService`, `scanit.v1.MaintenanceService`, `scanit.v1.UserService`, `/auth/*`, optionally the UI files |
+| User API | `:8080` | Session cookie | `scanit.v1.QueryService`, `scanit.v1.AdminService`, `scanit.v1.ChangeService`, `scanit.v1.MaintenanceService`, `scanit.v1.UserService`, `scanit.v1.RetentionService`, `/auth/*`, optionally the UI files |
 
 The collector API terminates mTLS itself and must never sit behind a proxy
 that terminates TLS, because the client certificate is the collector's
@@ -56,7 +56,7 @@ HTTP does not work beyond local development.
 | `GET /auth/oidc/callback` | none | Clears the flow cookie, verifies the answer, sets the same session cookie as a password login and redirects (`303`) to the return path; on failure to `/?sso_error=<code>` |
 
 State-changing requests (AdminService, ChangeService, MaintenanceService,
-UserService, `/auth/login`, `/auth/logout`) must carry the header `X-Scanit-Csrf: 1`; the
+UserService, RetentionService, `/auth/login`, `/auth/logout`) must carry the header `X-Scanit-Csrf: 1`; the
 server rejects them otherwise. The two single sign-on endpoints are top-level
 browser navigations (GET) and are protected by the state, nonce and PKCE
 verifier bound to the flow cookie instead.
@@ -116,6 +116,14 @@ RPCs answer `Unimplemented` until phase 4 of
 |---|---|
 | `ListMaintenanceWindows` | viewer |
 | `UpsertMaintenanceWindow`, `DeleteMaintenanceWindow`, `SetZoneWindowRequirement` (all audited, like AdminService) | admin |
+
+| RetentionService RPC (`proto/scanit/v1/retention.proto`) | Minimum role |
+|---|---|
+| `ListRetention` (read-only, audited like AdminService reads) | admin |
+
+Retention periods are changed, and one collector's data or one device
+purged, with `scanit-server admin retention` and `admin purge` on the
+server host (audited with the actor `cli`), not through the API.
 
 Every RPC denies by default; a role is granted explicitly per method.
 
