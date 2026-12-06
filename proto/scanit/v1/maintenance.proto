@@ -1,0 +1,124 @@
+syntax = "proto3";
+
+package scanit.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "scanit.local/scanit/gen/scanit/v1;scanitv1";
+
+// Maintenance windows for active jobs (docs/ot-safety.md#maintenance-windows).
+// In a zone that requires one, an active job (nmap scan, SNMP walk) is only
+// created, handed out and run while a window is open. Passive collection is
+// never affected. Minimum roles per RPC are listed in docs/ARCHITECTURE.md;
+// writes are audited.
+service MaintenanceService {
+  // Windows and per-zone state (requirement, open now, next). viewer.
+  rpc ListMaintenanceWindows(ListMaintenanceWindowsRequest) returns (ListMaintenanceWindowsResponse);
+  // Creates (empty id) or replaces a window. admin.
+  rpc UpsertMaintenanceWindow(UpsertMaintenanceWindowRequest) returns (UpsertMaintenanceWindowResponse);
+  rpc DeleteMaintenanceWindow(DeleteMaintenanceWindowRequest) returns (DeleteMaintenanceWindowResponse);
+  // Sets whether active jobs in a zone require a window. admin.
+  rpc SetZoneWindowRequirement(SetZoneWindowRequirementRequest) returns (SetZoneWindowRequirementResponse);
+}
+
+// Days of a weekly window.
+enum Weekday {
+  WEEKDAY_UNSPECIFIED = 0;
+  WEEKDAY_MONDAY = 1;
+  WEEKDAY_TUESDAY = 2;
+  WEEKDAY_WEDNESDAY = 3;
+  WEEKDAY_THURSDAY = 4;
+  WEEKDAY_FRIDAY = 5;
+  WEEKDAY_SATURDAY = 6;
+  WEEKDAY_SUNDAY = 7;
+}
+
+// A weekly window: on each of days, from start_time (local wall-clock time
+// in time_zone) for duration_minutes of elapsed time.
+message WeeklySchedule {
+  repeated Weekday days = 1;
+  string start_time = 2; // "HH:MM", 24-hour
+  uint32 duration_minutes = 3; // 1..10080
+  string time_zone = 4; // IANA name, required (e.g. "Europe/Paris")
+}
+
+message MaintenanceWindow {
+  string id = 1;
+  string site_id = 2;
+  // Empty: the window applies to every zone of the site.
+  string zone_id = 3;
+  string label = 4; // reason, required, at most 128 characters
+  oneof schedule {
+    WeeklySchedule weekly = 5;
+    OneOffWindow one_off = 6;
+  }
+  string created_by = 7; // output only
+  google.protobuf.Timestamp created_at = 8; // output only
+  google.protobuf.Timestamp updated_at = 9; // output only
+}
+
+// A one-off window, [starts_at, ends_at), at most 31 days.
+message OneOffWindow {
+  google.protobuf.Timestamp starts_at = 1;
+  google.protobuf.Timestamp ends_at = 2;
+}
+
+// Window state of one zone, computed by the server's clock.
+message ZoneWindowState {
+  string zone_id = 1;
+  // Whether active jobs in this zone need an open window.
+  bool requires_window = 2;
+  // True when requires_window follows the zone kind (OT: on) rather than
+  // an explicit setting.
+  bool requirement_is_default = 3;
+  // The occurrence open now (shrunk by the clock-skew margin), if any.
+  google.protobuf.Timestamp open_until = 4;
+  string open_label = 5;
+  // The next occurrence that starts within 8 days, if any.
+  google.protobuf.Timestamp next_start = 6;
+  google.protobuf.Timestamp next_end = 7;
+  string next_label = 8;
+}
+
+message ListMaintenanceWindowsRequest {
+  string site_id = 1; // required
+}
+
+message ListMaintenanceWindowsResponse {
+  repeated MaintenanceWindow windows = 1;
+  repeated ZoneWindowState zones = 2;
+  // Clock-skew margin applied at both ends of every window.
+  uint32 margin_seconds = 3;
+  google.protobuf.Timestamp server_time = 4;
+}
+
+message UpsertMaintenanceWindowRequest {
+  MaintenanceWindow window = 1;
+}
+
+message UpsertMaintenanceWindowResponse {
+  MaintenanceWindow window = 1;
+}
+
+message DeleteMaintenanceWindowRequest {
+  string id = 1;
+}
+
+message DeleteMaintenanceWindowResponse {}
+
+enum WindowRequirement {
+  WINDOW_REQUIREMENT_UNSPECIFIED = 0;
+  // Follow the zone kind: required in OT zones, not elsewhere.
+  WINDOW_REQUIREMENT_DEFAULT = 1;
+  WINDOW_REQUIREMENT_REQUIRED = 2;
+  WINDOW_REQUIREMENT_NOT_REQUIRED = 3;
+}
+
+message SetZoneWindowRequirementRequest {
+  string zone_id = 1;
+  WindowRequirement requirement = 2;
+}
+
+message SetZoneWindowRequirementResponse {
+  ZoneWindowState zone = 1;
+}
