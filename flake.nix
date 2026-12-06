@@ -17,6 +17,8 @@
             gopls
             golangci-lint
             govulncheck
+            # Third-party notices (scripts/third-party-notices.sh)
+            go-licenses
             # API contract
             buf
             protoc-gen-go
