@@ -10,7 +10,7 @@ import type { VerdictTone } from '@/components/assess/logic';
 import { zoneStatus } from '@/components/assess/logic';
 import { compareCritical, isGateway, isInfrastructure, cablingImpact } from '@/components/device/impact';
 import type { Axis, Cell, Matrix } from '@/components/flows/matrix';
-import { drillQuery, encodeCell, INTERNET } from '@/components/flows/matrix';
+import { drillQuery, encodeCell, INTERNET, THIRD_PARTY } from '@/components/flows/matrix';
 import { DeviceKind, ZoneKind } from '@/gen/scanit/v1/model_pb';
 import type { Collector, DeviceSummary, Zone, ZoneKinds } from '@/gen/scanit/v1/query_pb';
 import { formatTerm } from '@/lib/filter/tokenize';
@@ -70,7 +70,9 @@ export interface Crossing {
   dst: Axis;
   /** The OT end. */
   zone: Axis;
-  /** The internet started it. */
+  /** The outside end: the internet or third parties. */
+  outside: Axis;
+  /** The outside started it. */
   inbound: boolean;
 }
 
@@ -80,7 +82,13 @@ export interface OtInternetAnswer extends Answer {
   conversations: number;
 }
 
-/** OT zones that talk to the internet directly, either way (third parties have their own card). */
+const isOutside = (id: string) => id === INTERNET || id === THIRD_PARTY;
+
+/**
+ * OT zones that talk to the internet or to a third party directly, either way. A third party
+ * is outside too: the flows page flags "OT reaches a third party directly", so this card never
+ * answers "fine" while it does.
+ */
 export function otInternet(m: Matrix): OtInternetAnswer {
   const axis = new Map(m.axes.map((a) => [a.id, a]));
   const crossings: Crossing[] = [];
@@ -89,10 +97,10 @@ export function otInternet(m: Matrix): OtInternetAnswer {
     const src = axis.get(c.src);
     const dst = axis.get(c.dst);
     if (!src || !dst) continue;
-    if (src.kind === 'ot' && dst.id === INTERNET)
-      crossings.push({ cell: c, src, dst, zone: src, inbound: false });
-    else if (src.id === INTERNET && dst.kind === 'ot')
-      crossings.push({ cell: c, src, dst, zone: dst, inbound: true });
+    if (src.kind === 'ot' && isOutside(dst.id))
+      crossings.push({ cell: c, src, dst, zone: src, outside: dst, inbound: false });
+    else if (isOutside(src.id) && dst.kind === 'ot')
+      crossings.push({ cell: c, src, dst, zone: dst, outside: src, inbound: true });
   }
   // Inbound first (the internet starting a conversation into OT is the worse case), then volume.
   crossings.sort(
@@ -106,9 +114,9 @@ export function otInternet(m: Matrix): OtInternetAnswer {
       tone: otZones ? 'ok' : 'neutral',
       verdict: 'No',
       value: '0',
-      unit: 'OT zones reach the internet',
+      unit: 'OT zones reach the outside',
       explain: otZones
-        ? `None of the ${plural(otZones, 'OT zone')} exchanged traffic with the internet in this time window.`
+        ? `None of the ${plural(otZones, 'OT zone')} exchanged traffic with the internet or a third party in this time window.`
         : 'No zone is classified as OT yet: classify zones in Admin to get this answer.',
       action: { label: 'Open the zone matrix', to: matrixLink() },
       secondary: { label: 'Internet lens', to: '/map?lens=internet' },
@@ -117,13 +125,19 @@ export function otInternet(m: Matrix): OtInternetAnswer {
       conversations,
     };
   const inbound = crossings.filter((x) => x.inbound).length;
+  const reached = [
+    crossings.some((x) => x.outside.id === INTERNET) && 'the internet',
+    crossings.some((x) => x.outside.id === THIRD_PARTY) && 'third parties',
+  ]
+    .filter(Boolean)
+    .join(' and ');
   const first = crossings[0]!;
   return {
     tone: 'danger',
     verdict: 'Yes',
     value: n(zones),
-    unit: `OT zone${zones === 1 ? '' : 's'} reach${zones === 1 ? 'es' : ''} the internet`,
-    explain: `${plural(conversations, 'conversation')} cross the OT boundary straight to the internet${
+    unit: `OT zone${zones === 1 ? '' : 's'} reach${zones === 1 ? 'es' : ''} ${reached}`,
+    explain: `${plural(conversations, 'conversation')} cross the OT boundary straight to ${reached}${
       inbound ? `, ${inbound === crossings.length ? 'all' : 'some'} started from outside` : ''
     }: OT should only talk outward through the DMZ.`,
     action:

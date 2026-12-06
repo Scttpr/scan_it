@@ -42,7 +42,7 @@ export function CrossingList({ a }: { a: OtInternetAnswer }) {
   if (!a.crossings.length) return null;
   const shown = a.crossings.slice(0, 3);
   return (
-    <ul className="flex flex-col gap-1" aria-label="OT zones talking to the internet">
+    <ul className="flex flex-col gap-1" aria-label="OT zones talking to the outside">
       {shown.map((x) => (
         <li key={cellKey(x.cell.src, x.cell.dst)}>
           <Link to={to(cellLink(x.src, x.dst))} className={ROW}>
@@ -52,7 +52,11 @@ export function CrossingList({ a }: { a: OtInternetAnswer }) {
             ) : (
               <ArrowRight size={14} className="shrink-0 text-danger" aria-label="reaches" />
             )}
-            <Badge tone="internet">Internet</Badge>
+            {x.outside.kind === 'third_party' ? (
+              <Badge tone="third_party">Third party</Badge>
+            ) : (
+              <Badge tone="internet">Internet</Badge>
+            )}
             {x.inbound && <span className="text-2xs font-medium text-danger">inbound</span>}
             {x.cell.writes && <W />}
             <span className="ml-auto shrink-0 text-xs text-muted tabular-nums">

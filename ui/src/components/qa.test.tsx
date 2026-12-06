@@ -26,7 +26,9 @@ describe('zone editing', () => {
     await user.clear(within(dialog).getByRole('textbox', { name: 'CIDRs' }));
     await user.type(within(dialog).getByRole('textbox', { name: 'CIDRs' }), '10.10.0.0/23');
     await user.click(within(dialog).getByRole('button', { name: 'Save zone' }));
-    await waitFor(() => expect(screen.getByRole('row', { name: /office/ })).toHaveTextContent('10.10.0.0/23'));
+    await waitFor(() =>
+      expect(screen.getByRole('row', { name: /office/ })).toHaveTextContent('10.10.0.0/23'),
+    );
     expect(screen.getByRole('row', { name: /office/ })).toHaveTextContent('L4');
   });
 });
