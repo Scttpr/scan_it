@@ -3,19 +3,23 @@ import { Network } from 'lucide-react';
 import { useState } from 'react';
 
 import { useApi } from '@/api/context';
+import { useDocumentTitle } from '@/components/shell/RouteAnnouncer';
 import { Button, Field, InlineError, Input, Spinner } from '@/components/ui';
 
-export function LoginPage() {
+/** `signedOut`: a session of this tab ended (expired or signed out); the URL still names the page. */
+export function LoginPage({ signedOut = false }: { signedOut?: boolean }) {
   const { backend } = useApi();
   const qc = useQueryClient();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useDocumentTitle('Sign in');
 
   return (
-    <div className="flex h-full items-center justify-center p-4">
+    <main className="flex h-full items-center justify-center p-4">
       <form
+        aria-label="Sign in"
         className="flex w-full max-w-sm flex-col gap-4 rounded-lg border border-border bg-surface p-6 shadow-pop"
         onSubmit={(e) => {
           e.preventDefault();
@@ -40,6 +44,11 @@ export function LoginPage() {
             <p className="text-xs text-muted">IT / OT infrastructure map</p>
           </div>
         </div>
+        {signedOut && (
+          <p role="status" className="rounded-md bg-accent-soft px-2.5 py-1.5 text-sm">
+            You are signed out. Sign in again to return to the page you were on.
+          </p>
+        )}
         <Field label="Username">
           {(id) => (
             <Input
@@ -77,6 +86,6 @@ export function LoginPage() {
           </p>
         )}
       </form>
-    </div>
+    </main>
   );
 }
