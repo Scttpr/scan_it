@@ -466,6 +466,11 @@ export function WhatsNewStrip({ since, state }: { since: UseSince; state: WhatsN
             Mark all as seen
           </button>
         )}
+        {since.markError != null && (
+          <span role="alert" className="text-xs text-danger">
+            Could not mark as seen: {errorMessage(since.markError)}
+          </span>
+        )}
       </header>
       {state.status === 'loading' && (
         <div className="grid grid-cols-1 gap-4 px-4 py-3 md:grid-cols-2 xl:grid-cols-4" aria-hidden>

@@ -34,6 +34,7 @@ import { cn } from '@/lib/cn';
 import type { CellValue, ExportColumn } from '@/lib/csv';
 import { downloadText, toCsv, toJson } from '@/lib/csv';
 import { loadJson, saveJson } from '@/lib/storage';
+import { prefersReducedMotion } from '@/lib/theme';
 
 export interface Column<T> {
   id: string;
@@ -112,6 +113,14 @@ function compare(a: CellValue, b: CellValue): number {
   if (typeof b === 'number' && typeof a !== 'number') return 1;
   return String(a).localeCompare(String(b), 'en', { numeric: true, sensitivity: 'base' });
 }
+
+// The focus ring of a keyboard-focused row, drawn on its cells: an outline on <tr> is not painted
+// in a separated-borders table, and the background change alone is too faint (WCAG 2.4.7).
+const ROW_FOCUS_MID = 'group-focus-visible:shadow-[inset_0_2px_0_var(--focus),inset_0_-2px_0_var(--focus)]';
+const ROW_FOCUS_FIRST =
+  'group-focus-visible:shadow-[inset_2px_0_0_var(--focus),inset_0_2px_0_var(--focus),inset_0_-2px_0_var(--focus)]';
+const ROW_FOCUS_LAST =
+  'group-focus-visible:shadow-[inset_-2px_0_0_var(--focus),inset_0_2px_0_var(--focus),inset_0_-2px_0_var(--focus)]';
 
 export function DataTable<T extends object>(props: DataTableProps<T>) {
   const { rows, columns, sort, manualSort, storageKey, total, onEndReached } = props;
@@ -263,7 +272,11 @@ export function DataTable<T extends object>(props: DataTableProps<T>) {
   }, [measure]);
   const scrollRight = () => {
     const el = scrollRef.current;
-    if (el) el.scrollBy({ left: Math.max(200, el.clientWidth * 0.6), behavior: 'smooth' });
+    if (el)
+      el.scrollBy({
+        left: Math.max(200, el.clientWidth * 0.6),
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      });
   };
 
   const cellCtx: CellContext = { compact: isCompact };
@@ -296,7 +309,7 @@ export function DataTable<T extends object>(props: DataTableProps<T>) {
           <button
             type="button"
             onClick={scrollRight}
-            className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-xs font-medium whitespace-nowrap text-accent hover:bg-surface-3"
+            className="hidden h-7 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-xs font-medium whitespace-nowrap text-accent hover:bg-surface-3 sm:inline-flex"
             title="Scroll right (or Shift + mouse wheel over the table)"
           >
             {edge.hiddenRight} more column{edge.hiddenRight === 1 ? '' : 's'}
@@ -308,7 +321,7 @@ export function DataTable<T extends object>(props: DataTableProps<T>) {
           <MenuTrigger asChild>
             <Button size="sm" aria-label="Columns" title="Choose columns">
               <Columns3 size={14} aria-hidden />
-              {!narrow && ' Columns'}
+              {!narrow && <span className="hidden sm:inline">Columns</span>}
             </Button>
           </MenuTrigger>
           <MenuContent align="end" className="max-h-[min(32rem,80vh)] overflow-auto">
@@ -350,7 +363,7 @@ export function DataTable<T extends object>(props: DataTableProps<T>) {
           <MenuTrigger asChild>
             <Button size="sm" disabled={exporting || count === 0} aria-label="Export" title="Export">
               {exporting ? <Spinner /> : <Download size={14} aria-hidden />}
-              {!narrow && ' Export'}
+              {!narrow && <span className="hidden sm:inline">Export</span>}
             </Button>
           </MenuTrigger>
           <MenuContent align="end">
@@ -363,7 +376,7 @@ export function DataTable<T extends object>(props: DataTableProps<T>) {
         </Menu>
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col">
-        <div ref={scrollRef} onScroll={measure} className="min-h-0 flex-1 overflow-auto bg-surface">
+        <div ref={scrollRef} onScroll={measure} className="relative min-h-0 flex-1 overflow-auto bg-surface">
           <table
             aria-label={props.label}
             aria-rowcount={count + 1}
@@ -481,6 +494,12 @@ export function DataTable<T extends object>(props: DataTableProps<T>) {
                             : props.onRowClick
                               ? 'bg-surface group-hover:bg-surface-2 group-focus-visible:bg-surface-3'
                               : 'bg-surface',
+                          props.onRowClick &&
+                            (ci === 0
+                              ? ROW_FOCUS_FIRST
+                              : ci === visible.length - 1
+                                ? ROW_FOCUS_LAST
+                                : ROW_FOCUS_MID),
                           ci === 0 && 'sticky left-0 z-[1]',
                           ci === 0 &&
                             edge.scrolled &&

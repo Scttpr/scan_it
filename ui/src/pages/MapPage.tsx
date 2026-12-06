@@ -1,5 +1,6 @@
 import { CircleHelp, Maximize, Minus, Plus, Route, SlidersHorizontal, Table2 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
 
 import type { LayerKey } from '@/api/queries';
 import type { GraphPartSpec } from '@/api/queries';
@@ -70,7 +71,7 @@ import { appendTerm, formatTerm, hasFlowTerms } from '@/lib/filter/tokenize';
 import { useSite } from '@/lib/site';
 import { loadJson, saveJson } from '@/lib/storage';
 import { useThemeVersion } from '@/lib/theme';
-import { parseList, useTimeWindow, useUrlState } from '@/lib/url';
+import { parseList, useGlobalSearch, useTimeWindow, useUrlState } from '@/lib/url';
 import { buildVocabulary } from '@/lib/vocab';
 import { isCode } from '@/api/queries';
 import { Code } from '@connectrpc/connect';
@@ -106,6 +107,7 @@ export function MapPage() {
   const me = useMe();
   const window_ = useTimeWindow();
   const { params, patch } = useUrlState();
+  const global = useGlobalSearch();
   const themeVersion = useThemeVersion();
   const canvas = useRef<GraphCanvasHandle>(null);
 
@@ -843,6 +845,17 @@ export function MapPage() {
             </p>
           </PopoverContent>
         </Popover>
+        {/* The text alternative to the canvas: the same devices and filter as a table. */}
+        <Link
+          to={{
+            pathname: '/devices',
+            search: `${global ? `${global}&` : '?'}${q ? `q=${encodeURIComponent(q)}` : ''}`,
+          }}
+          className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-sm font-medium whitespace-nowrap hover:bg-surface-3"
+          title="The devices of this map, with the same filter, as a table"
+        >
+          <Table2 size={14} aria-hidden /> As a table
+        </Link>
       </div>
 
       {!summaryMode && graph.data?.truncated && (

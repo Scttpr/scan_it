@@ -52,8 +52,9 @@ export function PageFrame({
   const panel = !!aside && !!params.get('sel');
   return (
     <div className={cn('relative flex min-h-0 flex-1 flex-col', className)}>
-      <header className="flex items-start gap-3 border-b border-border bg-surface px-4 pt-3 pb-2.5">
-        <div className="min-w-0 flex-1">
+      <header className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-border bg-surface px-4 pt-3 pb-2.5">
+        {/* On a phone the actions wrap under the title instead of pushing the page sideways. */}
+        <div className="min-w-[min(100%,16rem)] flex-1">
           <h1 className="flex items-center gap-2 text-base leading-6 font-semibold">
             {icon && (
               <span className="text-muted [&_svg]:size-4" aria-hidden>
@@ -123,7 +124,10 @@ export function VerdictTile({
   );
 }
 
-/** A two-or-three-way view switch (radio group) for a page header. */
+/**
+ * A two-or-three-way view switch (radio group) for a page header. Keyboard as for native radios:
+ * one tab stop, arrow keys move the choice.
+ */
 export function Segmented<T extends string>({
   label,
   value,
@@ -139,7 +143,16 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className="inline-flex h-7 items-center rounded-md border border-border bg-surface-2 p-0.5"
+      className="inline-flex h-7 max-w-full items-center rounded-md border border-border bg-surface-2 p-0.5"
+      onKeyDown={(e) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        const i = options.findIndex((o) => o.value === value);
+        const next = options[(i + step + options.length) % options.length]!;
+        onChange(next.value);
+        e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=radio]')[options.indexOf(next)]?.focus();
+      }}
     >
       {options.map((o) => (
         <button
@@ -147,6 +160,7 @@ export function Segmented<T extends string>({
           type="button"
           role="radio"
           aria-checked={value === o.value}
+          tabIndex={value === o.value ? 0 : -1}
           title={o.title}
           onClick={() => onChange(o.value)}
           className={cn(

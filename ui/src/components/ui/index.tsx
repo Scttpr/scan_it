@@ -2,6 +2,7 @@
  * Owned UI primitives in the shadcn/ui style: thin, token-driven wrappers around
  * native elements and Radix primitives. Everything here renders API strings as text.
  */
+import { Code, ConnectError } from '@connectrpc/connect';
 import { AlertTriangle, Check, Copy, Inbox, Loader2, X } from 'lucide-react';
 import {
   Dialog as RDialog,
@@ -271,6 +272,26 @@ export function Tooltip({
   );
 }
 
+/**
+ * Dialogs here are opened from state, not from a Radix trigger, so Radix does not know where
+ * focus came from: remember it when the dialog opens and give it back on close (WCAG 2.4.3).
+ * Returns the `onCloseAutoFocus` handler for the dialog content.
+ */
+export function useReturnFocus(open: boolean) {
+  const returnTo = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(false);
+  if (open && !wasOpen.current && typeof document !== 'undefined')
+    returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  wasOpen.current = open;
+  return (e: Event) => {
+    const el = returnTo.current;
+    if (el?.isConnected) {
+      e.preventDefault();
+      el.focus();
+    }
+  };
+}
+
 export function Dialog({
   open,
   onOpenChange,
@@ -288,25 +309,13 @@ export function Dialog({
   footer?: ReactNode;
   wide?: boolean;
 }) {
-  // Dialogs here are opened from state, not from a Radix trigger, so Radix does not know where
-  // focus came from: remember it when the dialog opens and give it back on close.
-  const returnTo = useRef<HTMLElement | null>(null);
-  const wasOpen = useRef(false);
-  if (open && !wasOpen.current && typeof document !== 'undefined')
-    returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  wasOpen.current = open;
+  const onCloseAutoFocus = useReturnFocus(open);
   return (
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
         <RDialog.Overlay className="fixed inset-0 z-50 bg-black/45 animate-in" />
         <RDialog.Content
-          onCloseAutoFocus={(e) => {
-            const el = returnTo.current;
-            if (el?.isConnected) {
-              e.preventDefault();
-              el.focus();
-            }
-          }}
+          onCloseAutoFocus={onCloseAutoFocus}
           className={cn(
             'fixed top-[12vh] left-1/2 z-50 flex max-h-[78vh] w-[calc(100vw-2rem)] -translate-x-1/2 flex-col rounded-lg border border-border bg-surface shadow-pop animate-in',
             wide ? 'max-w-5xl' : 'max-w-lg',
@@ -542,7 +551,21 @@ export function EmptyState({
   );
 }
 
+/**
+ * What to tell a person about a failed call. The server's own message is kept (it says what
+ * was wrong with the request); transport failures, which carry only a browser string such as
+ * "Failed to fetch", and permission refusals get a plain sentence.
+ */
 export function errorMessage(error: unknown): string {
+  if (error instanceof ConnectError) {
+    const raw = error.rawMessage;
+    if (error.code === Code.Unavailable || (error.code === Code.Unknown && /fetch|network/i.test(raw)))
+      return 'Cannot reach the server. Check the connection and try again.';
+    if (error.code === Code.DeadlineExceeded) return 'The server took too long to answer. Try again.';
+    if (error.code === Code.PermissionDenied)
+      return `Your role does not allow this${raw && raw !== 'permission denied' ? `: ${raw}` : '.'}`;
+    return raw;
+  }
   if (error && typeof error === 'object' && 'rawMessage' in error && typeof error.rawMessage === 'string')
     return error.rawMessage;
   if (error instanceof Error) return error.message;
@@ -553,11 +576,13 @@ export function ErrorState({
   error,
   title = 'Something went wrong',
   onRetry,
+  retryLabel = 'Try again',
   className,
 }: {
   error: unknown;
   title?: string;
   onRetry?: () => void;
+  retryLabel?: string;
   className?: string;
 }) {
   return (
@@ -573,7 +598,7 @@ export function ErrorState({
       <p className="max-w-md text-sm break-words text-muted">{errorMessage(error)}</p>
       {onRetry && (
         <Button size="sm" onClick={onRetry}>
-          Try again
+          {retryLabel}
         </Button>
       )}
     </div>

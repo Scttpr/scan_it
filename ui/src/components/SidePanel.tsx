@@ -17,10 +17,24 @@ export function SidePanel({
   panelKey: string;
 }) {
   const ref = useRef<HTMLElement>(null);
+  // What opened the panel (a table row, a map, a button): focus goes back there on close.
+  const opener = useRef<HTMLElement | null>(null);
   useEffect(() => {
+    const prev = document.activeElement;
+    if (prev instanceof HTMLElement && prev !== document.body && !ref.current?.contains(prev))
+      opener.current = prev;
     // Move focus into the panel when it opens for a new subject, for keyboard and screen-reader users.
     ref.current?.focus({ preventScroll: true });
   }, [panelKey]);
+  useEffect(() => {
+    const panel = ref.current;
+    return () => {
+      // Closing removes the focused panel: without this, focus falls to the document (WCAG 2.4.3).
+      const now = document.activeElement;
+      const lost = !now || now === document.body || !!panel?.contains(now);
+      if (lost && opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+    };
+  }, []);
   return (
     <aside
       ref={ref}
