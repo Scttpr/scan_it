@@ -412,16 +412,22 @@ func cmdServe(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	// Requests run under their own context, cancelled only when the drain
+	// deadline has passed: a request still running then (a long push) rolls
+	// back instead of keeping the database pool from closing.
+	requests, abortRequests := context.WithCancel(context.Background())
+	defer abortRequests()
+	base := func(net.Listener) context.Context { return requests }
 	collectorSrv := &http.Server{
 		Addr: *collectorListen, Handler: a.CollectorHandler(), TLSConfig: collectorTLS,
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 3 * time.Minute,
-		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10,
+		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10, BaseContext: base,
 		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelDebug),
 	}
 	userSrv := &http.Server{
 		Addr: *userListen, Handler: a.UserHandler(),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: time.Minute,
-		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10,
+		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10, BaseContext: base,
 		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelDebug),
 	}
 	if userTLS {
@@ -465,7 +471,13 @@ func cmdServe(ctx context.Context, args []string) error {
 	stopping := time.Now()
 	shutdown, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	collectorErr, userErr := collectorSrv.Shutdown(shutdown), userSrv.Shutdown(shutdown)
+	// Both listeners stop accepting at once, then drain in parallel.
+	var collectorErr, userErr error
+	var draining sync.WaitGroup
+	draining.Go(func() { collectorErr = collectorSrv.Shutdown(shutdown) })
+	draining.Go(func() { userErr = userSrv.Shutdown(shutdown) })
+	draining.Wait()
+	abortRequests() // past the deadline: what still runs rolls back
 	stopped := make(chan struct{})
 	go func() { background.Wait(); close(stopped) }()
 	select {
@@ -737,6 +749,13 @@ func cmdZonePolicy(ctx context.Context, args []string) error {
 			Scan(&passive, &nowAllowed, &nowDenied, &pps, &timing, &users, &procArgs, &contact, &svcDetect, &osDetect, &keepDomains, &keepAccounts); err != nil {
 			return err
 		}
+		// Switched off: the accounts already stored for the zone go too (F-43).
+		var scrubbed int64
+		if given["collect-access-accounts"] && !keepAccounts {
+			if scrubbed, err = tasks.ScrubAccounts(ctx, tx, *zoneID); err != nil {
+				return err
+			}
+		}
 		changed := []string{}
 		for name := range given {
 			switch name {
@@ -753,7 +772,7 @@ func cmdZonePolicy(ctx context.Context, args []string) error {
 		}
 		if len(changed) > 0 {
 			if _, err := tx.Exec(ctx, `insert into audit_log (actor, action, target, detail) values ('cli', 'zone-policy', $1, $2)`,
-				*zoneID, map[string]any{"changed": changed, "policy": policy}); err != nil {
+				*zoneID, map[string]any{"changed": changed, "policy": policy, "accounts_scrubbed": scrubbed}); err != nil {
 				return err
 			}
 		}
@@ -764,6 +783,9 @@ func cmdZonePolicy(ctx context.Context, args []string) error {
 			users, procArgs, contact, svcDetect, osDetect)
 		fmt.Printf("  collect_domains          %v\n", keepDomains)
 		fmt.Printf("  collect_access_accounts  %v\n", keepAccounts)
+		if scrubbed > 0 {
+			fmt.Printf("note: %d stored record(s) of the zone were cleared of remote-access accounts\n", scrubbed)
+		}
 		if passive {
 			fmt.Println("note: the zone is passive only; no active job will be accepted whatever is allowed here")
 		}

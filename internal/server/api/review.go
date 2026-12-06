@@ -15,6 +15,7 @@ import (
 	"scanit.local/scanit/internal/server/jobsafety"
 	"scanit.local/scanit/internal/server/model"
 	"scanit.local/scanit/internal/server/store"
+	"scanit.local/scanit/internal/server/tasks"
 )
 
 // applyZonePolicy validates and stores Zone.policy inside the UpsertZone
@@ -83,6 +84,14 @@ func applyZonePolicy(ctx context.Context, tx pgx.Tx, zoneID string, cidrs []stri
 		p.GetCollectProcessArgs(), p.GetCollectUsernames(), p.GetCollectSnmpContact(),
 		p.GetAllowServiceDetection(), p.GetAllowOsDetection(), p.GetCollectDomains(), p.GetCollectAccessAccounts()); err != nil {
 		return err
+	}
+	if before.GetCollectAccessAccounts() && !p.GetCollectAccessAccounts() {
+		// Switched off: the accounts already stored for the zone go too (F-43).
+		n, err := tasks.ScrubAccounts(ctx, tx, zoneID)
+		if err != nil {
+			return err
+		}
+		detail["accounts_scrubbed"] = n
 	}
 	policyDetail := func(z *scanitv1.ZonePolicy, allowed, denied []string) map[string]any {
 		return map[string]any{

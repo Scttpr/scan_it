@@ -25,8 +25,14 @@ import (
 
 // Cookie and header names of the user API (docs/ARCHITECTURE.md).
 const (
-	SessionCookie = "scanit_session"
+	// SessionCookie carries the __Host- prefix: the browser accepts it only
+	// with Secure, Path=/ and no Domain, so a sibling host or a plain-HTTP
+	// response cannot plant or shadow it (F-18).
+	SessionCookie = "__Host-scanit_session"
 	CSRFHeader    = "X-Scanit-Csrf"
+	// legacySessionCookie is the name used before the prefix: revoked and
+	// cleared at the next sign-in or sign-out.
+	legacySessionCookie = "scanit_session"
 )
 
 // Content security policies. The UI is a static bundle served from the same
@@ -220,7 +226,7 @@ func (a *API) UserHandler() http.Handler {
 }
 
 func isAPIPath(p string) bool {
-	return strings.HasPrefix(p, "/auth/") || strings.HasPrefix(p, "/scanit.v1.")
+	return strings.HasPrefix(p, "/auth/") || strings.HasPrefix(p, "/scanit.v1.") || p == "/healthz"
 }
 
 func (a *API) securityHeaders(next http.Handler) http.Handler {
@@ -336,6 +342,8 @@ func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
 	old := ""
 	if c, err := r.Cookie(SessionCookie); err == nil {
 		old = c.Value
+	} else if c, err := r.Cookie(legacySessionCookie); err == nil {
+		old = c.Value
 	}
 	token, expires, err := a.sessions.Login(ctx, a.pool, body.Username, body.Password, old, ip)
 	if errors.Is(err, auth.ErrBadCredentials) {
@@ -368,6 +376,7 @@ func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
 	a.loginBackoff.Success(account)
 	a.loginAccountBackoff.Success(subject)
 	a.rememberDevice(ctx, w, r, subject)
+	clearLegacySession(w, r)
 	http.SetCookie(w, &http.Cookie{
 		Name: SessionCookie, Value: token, Path: "/", Expires: expires,
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode,
@@ -378,18 +387,31 @@ func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
 func (a *API) handleLogout(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 	defer cancel()
-	if c, err := r.Cookie(SessionCookie); err == nil {
-		if err := a.sessions.Logout(ctx, a.pool, c.Value); err != nil {
-			a.log.ErrorContext(ctx, "logout failed", "error", err)
-			jsonError(w, http.StatusInternalServerError, "internal error")
-			return
+	for _, name := range []string{SessionCookie, legacySessionCookie} {
+		if c, err := r.Cookie(name); err == nil {
+			if err := a.sessions.Logout(ctx, a.pool, c.Value); err != nil {
+				a.log.ErrorContext(ctx, "logout failed", "error", err)
+				jsonError(w, http.StatusInternalServerError, "internal error")
+				return
+			}
 		}
 	}
+	clearLegacySession(w, r)
 	http.SetCookie(w, &http.Cookie{
 		Name: SessionCookie, Value: "", Path: "/", MaxAge: -1,
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode,
 	})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// clearLegacySession expires the session cookie of an earlier version.
+func clearLegacySession(w http.ResponseWriter, r *http.Request) {
+	if _, err := r.Cookie(legacySessionCookie); err == nil {
+		http.SetCookie(w, &http.Cookie{
+			Name: legacySessionCookie, Value: "", Path: "/", MaxAge: -1,
+			HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode,
+		})
+	}
 }
 
 func (a *API) handleMe(w http.ResponseWriter, r *http.Request) {

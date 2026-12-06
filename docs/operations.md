@@ -222,9 +222,11 @@ file and the scan drop-in of the replacement before it runs.
 
 ### A user account
 
-Change its password with `admin create-user` (this ends its sessions), or
-change its role to `viewer` while you investigate. Failed logins and
-`login.account_under_attack` events are in the audit log. Browsers that
-signed in before keep a known-device cookie that lets them log in while the
-account is being guessed from elsewhere; it is not ended by a password
-change yet (threat model F-42).
+Change its password with `admin set-password` or `admin create-user`, or
+change its role to `viewer` while you investigate: either ends its sessions
+and forgets its known browsers. Failed logins and
+`login.account_under_attack` events are in the audit log. A browser that
+signed in before keeps a known-device cookie that lets it log in while the
+account is being guessed from elsewhere; the cookie is forgotten after 3
+failed logins presented with it, and an account keeps at most 10 known
+browsers (threat model F-42).
