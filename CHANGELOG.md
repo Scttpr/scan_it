@@ -146,6 +146,35 @@ from its first release. No version has been released yet.
   rail counts read 99+ and no longer truncate "Changes"; the avatar uses the
   account name; the zone matrix scrolls sideways on a phone and merge cards
   wrap names; the quarantine queue explains how its count relates to the tab.
+- Undoing a merge now gives each device back what it had: the merge records
+  what moved (`merge_decisions.detail.undo`, deleted after the undo) and the
+  undo restores attributes, interfaces, services, software, processes,
+  evidence, links and the conversations that moved whole, re-derives both
+  devices' facts, and puts the pair back in the review queue (reason
+  `merge_undone`) instead of dismissing it; it is still never merged
+  automatically again. Conversations both devices had with the same peer
+  stay on the survivor (see docs/operations.md). The dialog says exactly
+  that and a toast confirms the undo.
+- Counts at the server cap read "10,000+": `CountChanges` gains
+  `*_capped` flags and counts each severity on its own, `ListChanges` gains
+  `total_capped`. The home "New in…" tiles no longer share one capped flag:
+  devices and external peers are counted by the server when only part of
+  the changes was read, the other tiles are marked as lower bounds, and a
+  capped 0 reads "not counted" instead of "nothing new". The oldest loaded
+  day on the Changes page says it counts what is loaded so far; the home
+  heading says which window stands in for a first visit.
+- The map overview keeps devices without a zone (one node under "No zone")
+  and counts them.
+- Remote access: a hop from a VPN-assigned address is tied to its vendor
+  by the server (`Conversation.remote_access_via_external_id`), so viewers,
+  who do not see the account, get the same paths and vendor as operators.
+- A serial that the device reported and its traffic also gave away is
+  listed once among its identifiers.
+- Changes: operators and admins can triage a change (acknowledged,
+  investigating, expected, clear) from its row; info rows drop the
+  "No rule ranks this change above information." line; a merge of two
+  records with the same name reads as a duplicate; `zone:` with an unknown
+  zone is an error, as in the other filters.
 
 ### Security
 
