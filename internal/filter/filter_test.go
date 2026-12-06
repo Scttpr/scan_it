@@ -98,6 +98,24 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
+func TestCheckSyntax(t *testing.T) {
+	for word, want := range map[string]string{
+		"NOT": "NOT is not supported", "OR": "OR is not supported", "&&": "&& is not needed",
+		"(((": "parentheses", "(kind:plc": "parentheses", "kind:(plc": "parentheses", "-(x": "parentheses",
+		"kind:plc": "", "-kind:plc": "", "-NOT": "", `"(x)"`: "", `zone:"a (b)"`: "",
+	} {
+		err := CheckSyntax(word, 3)
+		var fe *Error
+		if want == "" {
+			if err != nil {
+				t.Errorf("%q: %v", word, err)
+			}
+		} else if !errors.As(err, &fe) || fe.Pos != 3 || !strings.Contains(fe.Msg, want) {
+			t.Errorf("%q: got %v, want %q at 3", word, err, want)
+		}
+	}
+}
+
 var now = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 
 func TestBooleanWordsStaySearchableWhenQuotedOrLowercase(t *testing.T) {

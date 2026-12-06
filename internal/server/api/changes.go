@@ -81,21 +81,102 @@ func encodeChangesToken(id int64, hash string) string {
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
-// changeFilter compiles the feed's filter keys into conditions over
-// change_events e. Values travel as bind arguments.
-// checkChangeZones refuses a zone: term of a change filter that names no
+// changeTerm is one `key:value[,value]` term of a change filter; a leading
+// minus (or !) excludes.
+type changeTerm struct {
+	key    string
+	values []filter.Value
+	negate bool
+	pos    int
+}
+
+// parseChangeFilter splits a change filter into terms: spaces combine terms
+// (AND, except that kind: terms are alternatives), commas list alternatives,
+// quotes keep spaces and commas in a value. Boolean operators and parentheses
+// are refused with the advice of the other filters (filter.CheckSyntax).
+func parseChangeFilter(input string) ([]changeTerm, error) {
+	if len(input) > 2000 {
+		return nil, invalidArg("filter is longer than 2000 bytes")
+	}
+	var terms []changeTerm
+	for i := 0; ; {
+		for i < len(input) && filterSpace(input[i]) {
+			i++
+		}
+		if i >= len(input) {
+			return terms, nil
+		}
+		if len(terms) >= 32 {
+			return nil, invalidArg("filter has more than 32 terms")
+		}
+		start, quoted := i, false
+		for i < len(input) && (quoted || !filterSpace(input[i])) {
+			if input[i] == '"' {
+				quoted = !quoted
+			}
+			i++
+		}
+		word := input[start:i]
+		if quoted {
+			return nil, filterError(&filter.Error{Pos: start, Msg: "unterminated quote"})
+		}
+		if err := filter.CheckSyntax(word, start); err != nil {
+			return nil, filterError(err)
+		}
+		t := changeTerm{pos: start}
+		if len(word) > 1 && (word[0] == '-' || word[0] == '!') {
+			t.negate, word = true, word[1:]
+		}
+		key, rest, ok := strings.Cut(word, ":")
+		if !ok || rest == "" {
+			return nil, invalidArg("filter term %q is not key:value", cleanText(input[start:i], 64))
+		}
+		t.key = strings.ToLower(key)
+		at := i - len(rest)
+		for _, v := range splitQuoted(rest) {
+			if v.Text == "" {
+				return nil, filterError(&filter.Error{Pos: at + v.Pos, Msg: "empty value"})
+			}
+			v.Pos += at
+			t.values = append(t.values, v)
+		}
+		terms = append(terms, t)
+	}
+}
+
+func filterSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+
+// splitQuoted splits s at commas outside quotes and unquotes each value;
+// positions are relative to s.
+func splitQuoted(s string) []filter.Value {
+	var out []filter.Value
+	var b strings.Builder
+	start, quoted := 0, false
+	for i := 0; i <= len(s); i++ {
+		switch {
+		case i == len(s) || (s[i] == ',' && !quoted):
+			out = append(out, filter.Value{Text: b.String(), Pos: start})
+			b.Reset()
+			start = i + 1
+		case s[i] == '"':
+			quoted = !quoted
+		default:
+			b.WriteByte(s[i])
+		}
+	}
+	return out
+}
+
+// checkChangeZones refuses a zone: value of a change filter that names no
 // zone of the site (by id or name) and no zone kind, with the same message
 // as the other filters (checkFilterZones): a typo must not read as "no
-// change". The filter has been validated by changeFilter.
-func (a *API) checkChangeZones(ctx context.Context, site, input string) error {
+// change".
+func (a *API) checkChangeZones(ctx context.Context, site string, terms []changeTerm) error {
 	var wanted []filter.Value
-	pos := 0
-	for _, word := range strings.Fields(input) {
-		pos = strings.Index(input[pos:], word) + pos
-		if key, value, _ := strings.Cut(word, ":"); strings.EqualFold(key, "zone") {
-			wanted = append(wanted, filter.Value{Text: value, Pos: pos + len(key) + 1})
+	for _, t := range terms {
+		if t.key == "zone" {
+			wanted = append(wanted, t.values...)
 		}
-		pos += len(word)
 	}
 	if len(wanted) == 0 {
 		return nil
@@ -126,54 +207,62 @@ func (a *API) checkChangeZones(ctx context.Context, site, input string) error {
 	return nil
 }
 
-func changeFilter(input, site string, arg func(any) string) ([]string, error) {
-	if len(input) > 2000 {
-		return nil, invalidArg("filter is longer than 2000 bytes")
-	}
+// changeFilter compiles the feed's filter terms into conditions over
+// change_events e. Values travel as bind arguments.
+func changeFilter(terms []changeTerm, site string, arg func(any) string) ([]string, error) {
 	var conds, kinds []string
-	for n, word := range strings.Fields(input) {
-		if n >= 32 {
-			return nil, invalidArg("filter has more than 32 terms")
+	for _, t := range terms {
+		var alts []string
+		for _, v := range t.values {
+			value := strings.ToLower(v.Text)
+			switch t.key {
+			case "kind", "change":
+				if len(value) > 64 {
+					return nil, invalidArg("kind is too long")
+				}
+				alts = append(alts, "e.kind like "+arg(strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(value)+"%"))
+			case "severity":
+				sev, ok := severityNames[value]
+				if !ok {
+					return nil, invalidArg("severity must be info, notice, warning or critical")
+				}
+				if len(t.values) > 1 {
+					return nil, invalidArg("severity is a minimum: give one severity")
+				}
+				alts = append(alts, "e.severity >= "+arg(sev))
+			case "zone":
+				// a device moved out of a zone stays in that zone's feed (F-50)
+				zones := "(select z.id from zones z where z.site_id = " + arg(site) +
+					" and (z.id::text = " + arg(value) + " or lower(z.name) = " + arg(value) + " or z.kind = " + arg(value) + "))"
+				alts = append(alts, "(e.zone_id in "+zones+" or (e.kind = 'identity.moved' and e.field = 'zone' and e.detail->>'from_zone_id' in (select x.id::text from "+zones+" x)))")
+			case "field":
+				alts = append(alts, "e.field = "+arg(value))
+			case "device":
+				id, err := uuid.Parse(value)
+				if err != nil {
+					return nil, invalidArg("device must be a device id")
+				}
+				p := arg(id.String())
+				alts = append(alts, "(e.device_id = "+p+" or e.peer_device_id = "+p+")")
+			case "backfilled":
+				b, err := strconv.ParseBool(value)
+				if err != nil || len(t.values) > 1 {
+					return nil, invalidArg("backfilled must be true or false")
+				}
+				alts = append(alts, "e.backfilled = "+arg(b))
+			default:
+				return nil, invalidArg("unknown filter key %q (kind, severity, zone, field, device, backfilled)", cleanText(t.key, 32))
+			}
 		}
-		key, value, ok := strings.Cut(word, ":")
-		if !ok || value == "" {
-			return nil, invalidArg("filter term %q is not key:value", cleanText(word, 64))
-		}
-		value = strings.ToLower(value)
-		switch strings.ToLower(key) {
-		case "kind", "change":
-			if len(value) > 64 {
-				return nil, invalidArg("kind is too long")
-			}
-			kinds = append(kinds, "e.kind like "+arg(strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(value)+"%"))
-		case "severity":
-			sev, ok := severityNames[value]
-			if !ok {
-				return nil, invalidArg("severity must be info, notice, warning or critical")
-			}
-			conds = append(conds, "e.severity >= "+arg(sev))
-		case "zone":
-			// a device moved out of a zone stays in that zone's feed (F-50)
-			zones := "(select z.id from zones z where z.site_id = " + arg(site) +
-				" and (z.id::text = " + arg(value) + " or lower(z.name) = " + arg(value) + " or z.kind = " + arg(value) + "))"
-			conds = append(conds, "(e.zone_id in "+zones+" or (e.kind = 'identity.moved' and e.field = 'zone' and e.detail->>'from_zone_id' in (select x.id::text from "+zones+" x)))")
-		case "field":
-			conds = append(conds, "e.field = "+arg(value))
-		case "device":
-			id, err := uuid.Parse(value)
-			if err != nil {
-				return nil, invalidArg("device must be a device id")
-			}
-			p := arg(id.String())
-			conds = append(conds, "(e.device_id = "+p+" or e.peer_device_id = "+p+")")
-		case "backfilled":
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				return nil, invalidArg("backfilled must be true or false")
-			}
-			conds = append(conds, "e.backfilled = "+arg(b))
+		cond := "(" + strings.Join(alts, " or ") + ")"
+		switch {
+		case t.negate:
+			// a change without a zone, device or field is not in the excluded one
+			conds = append(conds, "not coalesce("+cond+", false)")
+		case t.key == "kind" || t.key == "change":
+			kinds = append(kinds, cond)
 		default:
-			return nil, invalidArg("unknown filter key %q (kind, severity, zone, field, device, backfilled)", cleanText(key, 32))
+			conds = append(conds, cond)
 		}
 	}
 	if len(kinds) > 0 {
@@ -209,11 +298,15 @@ func (s changeService) ListChanges(ctx context.Context, req *connect.Request[sca
 	var args []any
 	arg := func(v any) string { args = append(args, v); return "$" + strconv.Itoa(len(args)) }
 	conds := []string{"e.site_id = " + arg(site)}
-	more, err := changeFilter(m.GetFilter(), site, arg)
+	terms, err := parseChangeFilter(m.GetFilter())
 	if err != nil {
 		return nil, err
 	}
-	if err := a.checkChangeZones(ctx, site, m.GetFilter()); err != nil {
+	more, err := changeFilter(terms, site, arg)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.checkChangeZones(ctx, site, terms); err != nil {
 		return nil, err
 	}
 	conds = append(conds, more...)
