@@ -140,9 +140,12 @@ export function ReviewPage({ user }: { user: User }) {
 
   if (!allowed)
     return (
-      <EmptyState title="Not available for your role">
-        Reviewing identities requires the operator or admin role.
-      </EmptyState>
+      <>
+        <h1 className="sr-only">Review</h1>
+        <EmptyState title="Not available for your role">
+          Reviewing identities requires the operator or admin role.
+        </EmptyState>
+      </>
     );
 
   return (
