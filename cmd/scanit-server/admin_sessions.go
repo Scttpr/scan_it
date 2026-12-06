@@ -38,7 +38,13 @@ var descriptions = map[string]string{
 	"admin maintenance-window delete":  "Delete a maintenance window (audited).",
 	"admin maintenance-window require": "Set whether active jobs in a zone require an open maintenance window (audited).",
 	"admin undo-merge":                 "Undo a recorded device merge.",
-	"admin zone-summary":               "Print the aggregated zone-to-zone flow summary of a site, with timing (diagnostics).",
+	"admin retention list":             "List the retention classes: period, bounds, last run of the retention task and what it removed.",
+	"admin retention set":              "Arguments (before the flags): CLASS PERIOD.\n\nChange the retention period of a class, within its bounds (audited). PERIOD is days (400, 400d)\nor weeks (8w). The hourly retention task applies it.",
+	"admin purge collector": "Argument (before the flags): the collector id or name.\n\nDelete everything only this collector contributed and derive the facts of the devices it\n" +
+		"described again from what remains (docs/operations.md). Dry run unless --yes. The collector\nmust be revoked (or --revoke). Audited.",
+	"admin purge device": "Argument (before the flags): the device id.\n\nErase one device with its identifiers, facts, conversations, raw evidence, history and\n" +
+		"change events (right to erasure). Dry run unless --yes. Audited.",
+	"admin zone-summary": "Print the aggregated zone-to-zone flow summary of a site, with timing (diagnostics).",
 }
 
 // helpRequested reports whether err is the flag package's -h/-help result.
