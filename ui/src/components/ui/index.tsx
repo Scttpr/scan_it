@@ -300,6 +300,7 @@ export function Dialog({
   children,
   footer,
   wide,
+  returnFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -308,8 +309,16 @@ export function Dialog({
   children?: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  /** Where focus goes on close, when what opened the dialog is gone (e.g. after a merge). */
+  returnFocus?: () => HTMLElement | null | undefined;
 }) {
-  const onCloseAutoFocus = useReturnFocus(open);
+  const giveBack = useReturnFocus(open);
+  const onCloseAutoFocus = (e: Event) => {
+    const el = returnFocus?.();
+    if (!el?.isConnected) return giveBack(e);
+    e.preventDefault();
+    el.focus();
+  };
   return (
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
@@ -538,7 +547,7 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        'flex h-full min-h-24 flex-col items-center justify-center gap-2 p-6 text-center',
+        'flex h-full min-h-24 flex-col items-center justify-center-safe gap-2 p-6 text-center',
         className,
       )}
     >
@@ -589,7 +598,7 @@ export function ErrorState({
     <div
       role="alert"
       className={cn(
-        'flex h-full min-h-24 flex-col items-center justify-center gap-2 p-6 text-center',
+        'flex h-full min-h-24 flex-col items-center justify-center-safe gap-2 p-6 text-center',
         className,
       )}
     >
@@ -624,17 +633,23 @@ export function Banner({
   tone,
   children,
   action,
+  role = 'status',
+  className,
 }: {
   tone: 'warn' | 'info';
   children: ReactNode;
   action?: ReactNode;
+  /** `alert` for a warning that appears with the content and must be heard at once. */
+  role?: 'status' | 'alert';
+  className?: string;
 }) {
   return (
     <div
-      role="status"
+      role={role}
       className={cn(
         'flex items-center gap-2 border-b border-border px-3 py-1.5 text-sm',
         tone === 'warn' ? 'bg-warn-soft text-warn' : 'bg-accent-soft text-fg',
+        className,
       )}
     >
       {tone === 'warn' && <AlertTriangle size={14} className="shrink-0" aria-hidden />}

@@ -49,7 +49,17 @@ describe('review queue', () => {
     expect(screen.getByText(/^Merged/).closest('[role=status]')).toHaveTextContent(
       'Merged erp-vip into erp-app-01',
     );
-    expect(screen.getByRole('button', { name: /Undo/ })).toBeInTheDocument();
+    const undo = screen.getByRole('button', { name: /Undo/ });
+    // The button that opened the dialog left with the pair: focus goes to Undo, not to body.
+    await waitFor(() => expect(undo).toHaveFocus());
+    // Undoing keeps focus on the same button, which now opens the restored record.
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/Merge undone: erp-vip/));
+    expect(undo).toHaveFocus();
+    expect(undo).toHaveAccessibleName('Open erp-vip');
+    expect(currentLocation()).not.toContain('sel=');
+    await user.keyboard('{Enter}');
+    expect(currentLocation()).toContain('sel=d%3A');
   });
 
   it('dismisses a pair as different devices', async () => {

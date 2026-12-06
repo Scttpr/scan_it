@@ -101,12 +101,12 @@ export function ExampleQueries({ onPick }: { onPick: (q: string) => void }) {
             <button
               type="button"
               onClick={() => onPick(ex.query)}
-              className="flex w-full items-baseline gap-3 rounded-md border border-border bg-surface px-2.5 py-1.5 hover:bg-surface-2"
+              className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded-md border border-border bg-surface px-2.5 py-1.5 text-left hover:bg-surface-2"
             >
-              <span className="font-mono text-xs whitespace-nowrap">
+              <span className="min-w-0 font-mono text-xs break-all">
                 <HighlightedQuery text={ex.query} />
               </span>
-              <span className="ml-auto text-xs text-muted">{ex.label}</span>
+              <span className="ml-auto text-right text-xs text-muted">{ex.label}</span>
             </button>
           </li>
         ))}
