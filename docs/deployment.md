@@ -286,7 +286,7 @@ Other administration commands:
 
 | Command | Purpose |
 |---|---|
-| `scanit-server admin undo-merge --decision <id> --reason <text>` | Reverse a recorded device merge (`merge_decisions.id`); operators can also do it with the `UndoMerge` RPC. It does not reverse an address move. |
+| `scanit-server admin undo-merge --decision <id> --reason <text>` | Reverse a recorded device merge (`merge_decisions.id`); operators can also do it with the `UndoMerge` RPC. It does not reverse an address move. What comes back and what stays on the survivor: docs/operations.md, "Merge candidates". |
 | `scanit-server admin zone-summary --site <name> --hours 24` | Prototype of the aggregated zone-to-zone flow summary, with its timing; `--explain` prints the query plan. |
 
 Commands that use the internal CA need the server's data directory, given

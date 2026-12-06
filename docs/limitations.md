@@ -53,6 +53,12 @@ independent security review.
   (no address, no facts) is moved without review, and the move appears in
   the Changes feed; one that switch described with facts (an LLDP
   neighbour's name or description) is a competing claim.
+- **Undoing a merge cannot split shared traffic:** a conversation both
+  devices had with the same peer was added up and stays on the kept
+  device, one between the two devices is gone, and what the kept device
+  learned after the merge stays with it. Merges recorded before the undo
+  record existed only give back their identifiers
+  (see [operations.md](operations.md#merge-candidates)).
 - **Host agent binding is trust on first use:** the first agent-mode
   collector to report a host's agent identifier holds it. A rogue early
   binding reaches only an empty device, but the real agent is then refused
