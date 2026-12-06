@@ -281,8 +281,12 @@ func loadDevice(ctx context.Context, q querier, id string) (*scanitv1.Device, er
 	}
 	dev := &scanitv1.Device{Summary: summary}
 
-	rows, err = q.Query(ctx, `select kind, value, coalesce(zone_id::text, ''), first_seen, last_seen from identifiers
-		where device_id = $1 order by array_position(array['agent_id','serial','mac','fqdn','hostname','ip'], kind), value limit $2`,
+	// A serial decoded from traffic (passive_serial) that the device also
+	// reported itself is the same serial to the reader: listed once.
+	rows, err = q.Query(ctx, `select kind, value, coalesce(zone_id::text, ''), first_seen, last_seen from identifiers i
+		where device_id = $1 and not (kind = 'passive_serial' and exists (
+			select 1 from identifiers s where s.device_id = $1 and s.kind = 'serial' and s.value = i.value))
+		order by array_position(array['agent_id','serial','passive_serial','mac','fqdn','hostname','ip'], kind), value limit $2`,
 		id, maxDetailRows)
 	if err != nil {
 		return nil, err
