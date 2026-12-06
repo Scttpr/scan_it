@@ -5,6 +5,7 @@ import { createContext, useContext, useMemo } from 'react';
 
 import { ChangeService } from '@/gen/scanit/v1/changes_pb';
 import { MaintenanceService } from '@/gen/scanit/v1/maintenance_pb';
+import { RetentionService } from '@/gen/scanit/v1/retention_pb';
 import { AdminService, QueryService } from '@/gen/scanit/v1/query_pb';
 import { UserService } from '@/gen/scanit/v1/users_pb';
 
@@ -20,6 +21,8 @@ interface Api {
   users: Client<typeof UserService>;
   /** Maintenance windows for active jobs (`scanit.v1.MaintenanceService`). */
   maintenance: Client<typeof MaintenanceService>;
+  /** Retention periods, read-only (`scanit.v1.RetentionService`, admin). */
+  retention: Client<typeof RetentionService>;
 }
 
 const ApiContext = createContext<Api | null>(null);
@@ -33,6 +36,7 @@ export function ApiProvider({ backend, children }: { backend: Backend; children:
       changes: createClient(ChangeService, backend.transport),
       users: createClient(UserService, backend.transport),
       maintenance: createClient(MaintenanceService, backend.transport),
+      retention: createClient(RetentionService, backend.transport),
     }),
     [backend],
   );
