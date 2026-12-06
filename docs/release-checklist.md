@@ -47,6 +47,12 @@ For GitHub; adapt for another forge.
       (every job of `ci.yml`, CodeQL, dependency review), no force push, no
       deletion, linear history if the project wants it.
 - [ ] Tag protection for `v*`: only maintainers can create release tags.
+- [ ] An environment named `release` exists with required reviewers (at
+      least one maintainer other than the one who pushes the tag) and
+      deployment restricted to protected `v*` tags. The `images` and
+      `release` jobs of `release.yml` run in it: nothing is pushed to the
+      registry, signed or drafted until a reviewer approves the run. Without
+      the environment's protection rules the jobs run unattended.
 - [ ] Actions: default `GITHUB_TOKEN` permission set to read; "Allow GitHub
       Actions to create and approve pull requests" off; only actions pinned
       by full SHA (the workflows already do this).
