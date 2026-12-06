@@ -39,7 +39,7 @@ export function TimeWindowPicker() {
       <PopoverTrigger asChild>
         <Button aria-label={`Time window: ${windowLabel(win)}`}>
           <CalendarClock size={14} aria-hidden />
-          <span>
+          <span className="hidden sm:inline">
             {win.preset === 'custom'
               ? `${formatDateTime(win.from)} → ${formatDateTime(win.to)}`
               : windowLabel(win)}

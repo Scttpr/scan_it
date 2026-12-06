@@ -233,7 +233,7 @@ export function QueryBar({
 
   return (
     <div className="border-b border-border bg-surface px-3 py-2">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
         <div className="relative min-w-0 flex-1">
           <div
             className={cn(
@@ -484,7 +484,9 @@ export function QueryBar({
             />
           </PopoverContent>
         </Popover>
-        {summary && <div className="shrink-0 text-xs text-muted tabular-nums">{summary}</div>}
+        {summary && (
+          <div className="w-full text-xs text-muted tabular-nums sm:w-auto sm:shrink-0">{summary}</div>
+        )}
       </div>
       {facets && (
         <FacetRow

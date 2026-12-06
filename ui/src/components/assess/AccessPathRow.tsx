@@ -115,26 +115,26 @@ export function AccessPathRow({
         expanded && 'shadow-sm',
       )}
     >
-      <div className="flex items-center gap-2 px-2 py-1.5">
+      <div className="flex flex-wrap items-center gap-2 px-2 py-1.5 md:flex-nowrap">
         <button
           type="button"
           onClick={onToggle}
           aria-expanded={expanded}
           aria-controls={detailId}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-surface-2"
+          className="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-surface-2 md:basis-auto md:flex-nowrap"
         >
           <ChevronRight
             size={16}
             className={cn('shrink-0 text-muted transition-transform', expanded && 'rotate-90')}
             aria-hidden
           />
-          <span className="flex w-56 min-w-0 shrink-0 items-center gap-1.5">
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 md:w-56 md:flex-none md:shrink-0">
             {p.writes ? <WMark /> : <span className="size-4 shrink-0" aria-hidden />}
             <span className="truncate font-semibold" title={p.organisation}>
               {p.organisation}
             </span>
           </span>
-          <span className="flex w-36 shrink-0 flex-wrap gap-1">
+          <span className="flex shrink-0 flex-wrap gap-1 md:w-36">
             {p.tools.length ? (
               p.tools.map((t) => <ToolBadge key={t} tool={t} evidence={p.toolEvidence[t] ?? 0} />)
             ) : (
@@ -142,7 +142,7 @@ export function AccessPathRow({
             )}
           </span>
           {/* The path itself, read left to right. */}
-          <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
+          <span className="flex min-w-0 basis-full flex-wrap items-center gap-1.5 pl-6 text-sm md:basis-auto md:flex-1 md:flex-nowrap md:pl-0">
             <span className="max-w-[14rem] truncate text-muted" title={vendorSide || 'vendor side not seen'}>
               {vendorSide || 'via an internal device'}
             </span>
