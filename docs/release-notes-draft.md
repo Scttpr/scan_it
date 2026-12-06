@@ -37,8 +37,10 @@ one.
   change feed with per-user "new to me" and triage, review queues, admin
   (zones, collectors, enrolment, jobs). One filter language everywhere,
   which refuses `NOT`, `OR`, `AND` and parentheses with the way to say it,
-  and refuses a `zone:` naming no zone. Audited for WCAG 2.2 AA in Chromium,
-  desktop and 375px.
+  and refuses a `zone:` naming no zone (`zone:none` selects the devices
+  without one). The map groups zones on large sites (name pattern, Purdue
+  level or kind) and opens each group in place. Audited for WCAG 2.2 AA in
+  Chromium, desktop and 375px.
 - **Privacy by default**: domains and remote-access accounts are collected
   only in zones where an admin switched them on; viewers never receive
   accounts, and processes and domains of conversations with a person's
@@ -103,11 +105,11 @@ workarounds there:
 
 ## Known limits of this candidate
 
-Besides [limitations.md](limitations.md): the map gets crowded at 50 or
-more zones (no grouping); there is no Users page (use `scanit-server admin
-create-user`); the collector API address on the enrolment form is an
-assumption to check; the "No zone" map node cannot be expanded. Windows and
-macOS binaries are built but untested: treat them as experimental.
+Besides [limitations.md](limitations.md): there is no Users page (use
+`scanit-server admin create-user`); the collector API address on the
+enrolment form is an assumption to check; an open zone group draws one box
+per zone again. Windows and macOS binaries are built but untested: treat
+them as experimental.
 
 ## Reporting problems
 

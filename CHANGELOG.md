@@ -82,6 +82,23 @@ are marked **Upgrade**.
   authority, revocation, certificates, retention, backup and restore,
   compromise), `docs/limitations.md`, `docs/release-checklist.md` and
   `docs/release-notes-draft.md`.
+- Map: zone groups. Above 16 zones the overview folds zones that belong
+  together into one node with a count and summed edges: by name pattern
+  (office-b001 … office-b049, detected), else by Purdue level or zone kind;
+  the Groups control on the map toolbar picks the grouping, lists every
+  group, opens or folds one, or all, and switches device clustering. A
+  folded group is a stacked box tagged with its zone count; an open group
+  keeps its zones in a dashed frame whose caption folds it again. Click,
+  Enter on the selected group or the list open it in place; actions are
+  announced; the state stays in the URL (`grp=`, `gx=`). The selection panel
+  of a group lists its zones and links to their devices. Numbered zone
+  titles keep their end when truncated (`offi…b012`), and a wall of small
+  zones keeps its headers without the per-zone kind breakdown.
+- Filter: `zone:none` selects the devices without a zone (device lists,
+  GetGraph, GetGraphSummary). The map's "No zone" node now opens into its
+  devices (click, Enter, the Groups list or the selection panel).
+- Mock backend: a "Big Plant (55 zones)" site of about 10,000 devices with
+  49 numbered office zones and unzoned devices, to demo zone groups.
 
 ### Changed
 
