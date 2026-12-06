@@ -337,7 +337,8 @@ export function computeSummary(
     thirdDevices: [...tpDev].map((id) => devById.get(id)!).filter(Boolean),
     thirdExternals: [...tpExt].map((id) => extById.get(id)!).filter(Boolean),
     truncated: sorted.length > max,
-    zoneKinds: zones.map((z) => {
+    // Like the server: devices without a zone are counted under zone id "".
+    zoneKinds: [...zones, { id: '' }].map((z) => {
       const by = new Map<number, number>();
       for (const d of devs) if (d.zoneId === z.id) by.set(d.kind, (by.get(d.kind) ?? 0) + 1);
       return create(ZoneKindsSchema, {

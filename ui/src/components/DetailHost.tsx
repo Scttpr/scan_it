@@ -41,6 +41,7 @@ import {
   nodeCount,
   zoneNodeId,
 } from '@/graph/model';
+import { UNZONED_KEY } from '@/graph/summary';
 import { formatTerm } from '@/lib/filter/tokenize';
 import { formatBytes, toNumber, tsToMs } from '@/lib/format';
 import { volumeText } from '@/lib/proto';
@@ -185,7 +186,7 @@ export function DetailHost({
         onExpand={
           kind === 'z'
             ? map?.toggleZone && (() => map.toggleZone!(id, { sel: null, tab: null }))
-            : map?.toggleCluster && (() => map.toggleCluster!(id))
+            : id !== UNZONED_KEY && map?.toggleCluster && (() => map.toggleCluster!(id))
         }
       />
     ) : (
@@ -661,7 +662,13 @@ function AggregatePanel({
     <div className="flex min-h-0 flex-1 flex-col">
       <PanelHeader
         eyebrow={isZone ? 'Zone (collapsed)' : 'Cluster'}
-        title={isZone ? node.label : `${total.toLocaleString()} × ${deviceKindLabel(node.kind ?? 0)}`}
+        title={
+          isZone
+            ? node.label
+            : node.clusterKey === UNZONED_KEY
+              ? `${total.toLocaleString()} without a zone (unplaced, pending review)`
+              : `${total.toLocaleString()} × ${deviceKindLabel(node.kind ?? 0)}`
+        }
         badges={
           <>
             <ZoneBadge zone={zone} />

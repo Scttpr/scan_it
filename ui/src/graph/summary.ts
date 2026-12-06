@@ -34,7 +34,10 @@ import { tokenize } from '@/lib/filter/tokenize';
 import type { AggregateOptions } from './aggregate';
 import { aggregateGraph, applyFocus, INTERNET_KEY, tally } from './aggregate';
 import type { ExternalGroup, GEdge, GNode, GraphModel } from './model';
-import { groupId, zoneNodeId } from './model';
+import { clusterNodeId, groupId, zoneNodeId } from './model';
+
+/** Cluster key of the node standing for the devices without a zone (summary overview). */
+export const UNZONED_KEY = '__nozone';
 
 /** Filter keys GetGraphSummary understands (zone and flow keys); anything else needs GetGraph. */
 const SUMMARY_KEYS = new Set([
@@ -189,6 +192,31 @@ export function summaryModel(input: SummaryModelInput, opts: AggregateOptions = 
     return n;
   };
   for (const z of summary.zones) if (z.deviceCount > 0) zoneNode(z.id);
+  // Devices without a zone (unplaced, pending review) have no zone box: one node stands for
+  // those no detail drew, so the overview shows every device (laid out under "No zone").
+  const unzonedKinds = kindsByZone.get('');
+  const unzoned = unzonedKinds ? [...unzonedKinds.values()].reduce((a, c) => a + c, 0) : 0;
+  const unzonedDrawn = [...nodeById.values()].filter((n) => n.type === 'device' && !n.zoneId).length;
+  if (unzoned > unzonedDrawn) {
+    const id = clusterNodeId(UNZONED_KEY);
+    const kinds = [...unzonedKinds!.keys()];
+    nodeById.set(id, {
+      id,
+      type: 'cluster',
+      label: 'No zone',
+      clusterKey: UNZONED_KEY,
+      kind: kinds.length === 1 ? kinds[0] : undefined,
+      count: unzoned - unzonedDrawn,
+      kindCounts: unzonedKinds,
+      members: [],
+      provisional: true,
+      inferred: false,
+      thirdParty: false,
+      innerConversations: 0,
+      degree: 0,
+      bytes: 0,
+    });
+  }
 
   // ---- external organisations from the summary ----------------------------------------------
   const groupNode = (row: FlowSummary): GNode => {
@@ -397,7 +425,7 @@ export function summaryModel(input: SummaryModelInput, opts: AggregateOptions = 
     truncated: summary.truncated || detail.truncated,
     focus,
     counts: {
-      devices: summary.zones.reduce((a, z) => a + z.deviceCount, 0),
+      devices: summary.zones.reduce((a, z) => a + z.deviceCount, 0) + unzoned,
       externals: Math.max(
         detail.externals.length,
         [...nodeById.values()].reduce((a, n) => a + (n.type === 'group' ? (n.group?.count ?? 0) : 0), 0),
