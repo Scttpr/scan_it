@@ -160,6 +160,8 @@ type movedLink struct {
 	First   time.Time `json:"first"`
 	Last    time.Time `json:"last"`
 	Created bool      `json:"created,omitempty"`
+	// the collectors that reported it (edge provenance; empty when unknown)
+	Collectors []string `json:"collectors,omitempty"`
 }
 
 // survivorKey is the link as the merge rewrote it onto the survivor; ok is
@@ -180,13 +182,13 @@ func (l movedLink) survivorKey(keep, gone string) (a, aIf, b, bIf string, ok boo
 
 func mergeLinks(ctx context.Context, tx pgx.Tx, keep, gone string) ([]movedLink, error) {
 	rows, err := tx.Query(ctx, `delete from physical_links where a_device = $1 or b_device = $1
-		returning site_id, a_device, a_interface, b_device, b_interface, kind, vlan, source, first_seen, last_seen`, gone)
+		returning site_id, a_device, a_interface, b_device, b_interface, kind, vlan, source, first_seen, last_seen, collectors::text[]`, gone)
 	if err != nil {
 		return nil, fmt.Errorf("merge: move links: %w", err)
 	}
 	links, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (movedLink, error) {
 		var l movedLink
-		err := r.Scan(&l.Site, &l.A, &l.AIf, &l.B, &l.BIf, &l.Kind, &l.VLAN, &l.Source, &l.First, &l.Last)
+		err := r.Scan(&l.Site, &l.A, &l.AIf, &l.B, &l.BIf, &l.Kind, &l.VLAN, &l.Source, &l.First, &l.Last, &l.Collectors)
 		return l, err
 	})
 	if err != nil {
@@ -201,7 +203,7 @@ func mergeLinks(ctx context.Context, tx pgx.Tx, keep, gone string) ([]movedLink,
 			where a_device = $1 and a_interface = $2 and b_device = $3 and b_interface = $4)`, a, aIf, b, bIf).Scan(&links[i].Created); err != nil {
 			return nil, fmt.Errorf("merge: move links: %w", err)
 		}
-		if _, err := tx.Exec(ctx, upsertLinkSQL, l.Site, a, aIf, b, bIf, l.Kind, l.VLAN, l.Source, l.First, l.Last); err != nil {
+		if _, err := tx.Exec(ctx, upsertLinkSQL, l.Site, a, aIf, b, bIf, l.Kind, l.VLAN, l.Source, l.First, l.Last, l.Collectors); err != nil {
 			return nil, fmt.Errorf("merge: move links: %w", err)
 		}
 	}
@@ -281,7 +283,8 @@ func mergeConversations(ctx context.Context, tx pgx.Tx, keep, gone string, moved
 						writes_observed = k.writes_observed or g.writes_observed,
 						remote_access_tool = coalesce(nullif(k.remote_access_tool, ''), g.remote_access_tool),
 						remote_access_account = coalesce(nullif(k.remote_access_account, ''), g.remote_access_account),
-						remote_access_evidence = greatest(k.remote_access_evidence, g.remote_access_evidence)
+						remote_access_evidence = greatest(k.remote_access_evidence, g.remote_access_evidence),
+						collectors = array(select distinct x from unnest(k.collectors || g.collectors) as u(x) order by x)
 					from conversations g where k.id = $1 and g.id = $2`,
 			} {
 				if _, err := tx.Exec(ctx, q, existing, c.id); err != nil {
@@ -536,7 +539,7 @@ func restoreMerged(ctx context.Context, tx pgx.Tx, keep, gone string, u *undoRec
 				return fmt.Errorf("undo merge: links: %w", err)
 			}
 		}
-		if _, err := tx.Exec(ctx, upsertLinkSQL, l.Site, l.A, l.AIf, l.B, l.BIf, l.Kind, l.VLAN, l.Source, l.First, l.Last); err != nil {
+		if _, err := tx.Exec(ctx, upsertLinkSQL, l.Site, l.A, l.AIf, l.B, l.BIf, l.Kind, l.VLAN, l.Source, l.First, l.Last, l.Collectors); err != nil {
 			return fmt.Errorf("undo merge: links: %w", err)
 		}
 	}

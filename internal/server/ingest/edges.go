@@ -106,8 +106,8 @@ func (b *batch) linkSighting(ctx context.Context, l *scanitv1.LinkSighting, obsZ
 	}
 	var linkID string
 	var created bool
-	if err := b.tx.QueryRow(ctx, upsertLinkSQL+" returning id, old.id is null", b.site.id, devA, ifA, devB, ifB, kind, vlan, source, at, at).
-		Scan(&linkID, &created); err != nil {
+	if err := b.tx.QueryRow(ctx, upsertLinkSQL+" returning id, old.id is null", b.site.id, devA, ifA, devB, ifB, kind, vlan, source, at, at,
+		[]string{b.col.ID}).Scan(&linkID, &created); err != nil {
 		return fmt.Errorf("store link: %w", err)
 	}
 	if created {
@@ -118,16 +118,18 @@ func (b *batch) linkSighting(ctx context.Context, l *scanitv1.LinkSighting, obsZ
 
 // A directly observed neighbour relation (LLDP, CDP, manual) is not
 // downgraded by a later MAC-table or inferred sighting of the same pair.
+// $11 adds the collectors that reported it (provenance, for a purge).
 const upsertLinkSQL = `insert into physical_links
-	(site_id, a_device, a_interface, b_device, b_interface, kind, vlan, source, first_seen, last_seen)
-	values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+	(site_id, a_device, a_interface, b_device, b_interface, kind, vlan, source, first_seen, last_seen, collectors)
+	values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, coalesce($11::uuid[], '{}'))
 	on conflict (a_device, a_interface, b_device, b_interface) do update set
 		kind = case when physical_links.kind in ('lldp', 'cdp', 'manual') and excluded.kind in ('mac_table', 'inferred')
 			then physical_links.kind else excluded.kind end,
 		vlan = coalesce(excluded.vlan, physical_links.vlan),
 		source = excluded.source,
 		first_seen = least(physical_links.first_seen, excluded.first_seen),
-		last_seen = greatest(physical_links.last_seen, excluded.last_seen)`
+		last_seen = greatest(physical_links.last_seen, excluded.last_seen),
+		collectors = array(select distinct x from unnest(physical_links.collectors || excluded.collectors) as u(x) order by x)`
 
 // isExternal reports whether an address is outside the site: not inside any
 // zone CIDR, not a private address (an unconfigured internal range is still

@@ -579,10 +579,13 @@ func (b *batch) flushEdges(ctx context.Context) error {
 				writes_observed = writes_observed or $14,
 				remote_access_tool = case when $17::smallint >= remote_access_evidence then coalesce(nullif($15, ''), remote_access_tool) else remote_access_tool end,
 				remote_access_account = coalesce(nullif($16, ''), remote_access_account),
-				remote_access_evidence = greatest(remote_access_evidence, $17::smallint)
+				remote_access_evidence = greatest(remote_access_evidence, $17::smallint),
+				collectors = case when $18::uuid = any(collectors) then collectors
+					else array(select distinct x from unnest(collectors || $18::uuid) as u(x) order by x) end
 				where id = $1`,
 				id, a.first, a.last, keys(a.sources), keys(a.srcProcs), keys(a.dstProcs), keys(a.domains),
-				a.thirdParty, a.inbound, maxContext, a.decoded, a.guessed, a.sampled, a.writes, a.tool, a.account, a.evidence)
+				a.thirdParty, a.inbound, maxContext, a.decoded, a.guessed, a.sampled, a.writes, a.tool, a.account, a.evidence,
+				b.col.ID)
 		}
 		if err := b.tx.SendBatch(ctx, pb).Close(); err != nil {
 			return fmt.Errorf("update conversations: %w", err)
