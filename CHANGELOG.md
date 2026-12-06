@@ -41,8 +41,27 @@ from its first release. No version has been released yet.
 - Filter key `new:<7d` (first seen) for devices, the graph and the
   conversation list. `ExternalEndpoint` now carries `first_seen` and
   `last_seen`.
+- Release workflow: an `images` job builds the server and collector images
+  from the tagged source for linux/amd64 and linux/arm64, pushes them to
+  ghcr.io, signs them keylessly with cosign and attaches an SBOM and SLSA
+  provenance; the release lists the image digests in a signed asset.
+  `docs/deployment.md` explains how to verify and pin them.
+- `scripts/third-party-notices.sh` writes `THIRD_PARTY_NOTICES` (Go modules
+  compiled into the binaries, the Go standard library, production npm
+  packages of the web app) and fails on a licence outside the allow-list.
+  The release ships it in every archive and both images next to `LICENSE`
+  and `NOTICE`. `go-licenses` is added to the dev shell.
 
 ### Changed
+
+- The Containerfiles cross-compile in their build stages
+  (`--platform=$BUILDPLATFORM`), so multi-platform images need no
+  emulation, and copy `LICENSE`, `NOTICE` and, when present,
+  `THIRD_PARTY_NOTICES` to `/usr/share/doc/scanit/`.
+- CI fails the database tests instead of skipping them when
+  `DATABASE_URL` is missing (`SCANIT_REQUIRE_DB=1`).
+- `scripts/quickstart.sh` names the collector state volume after
+  `COMPOSE_PROJECT_NAME`, so a second stack keeps its own enrolment.
 
 - Deployment files and documentation now use the real commands, flags and
   file formats of the server and the collector: `scanit-server serve`,
