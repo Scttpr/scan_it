@@ -436,3 +436,38 @@ func TestNewKey(t *testing.T) {
 		t.Fatal("invalid duration accepted")
 	}
 }
+
+func TestNoZone(t *testing.T) {
+	q, err := Parse("zone:none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.CheckZones([]string{"office"}); err != nil {
+		t.Errorf("zone:none refused: %v", err)
+	}
+	if !q.HasNoZoneTerms() {
+		t.Error("HasNoZoneTerms is false")
+	}
+	s, err := Compile(q, ScopeDevices, Options{ArgOffset: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "((d.zone_id is null or d.zone_id in (select z.id from zones z where z.site_id = d.site_id and " +
+		"(lower(z.name) = $3 or z.kind = $4))))"
+	if s.Device != want {
+		t.Errorf("device\n got %s\nwant %s", s.Device, want)
+	}
+	q, _ = Parse("!zone:NONE")
+	if s, err = Compile(q, ScopeDevices, Options{ArgOffset: 2}); err != nil || !strings.HasPrefix(s.Device, "(not (d.zone_id is null or ") {
+		t.Errorf("negated: %v %q", err, s.Device)
+	}
+	for _, in := range []string{"zone:none*", "zone:*none", "zone:office", "kind:none"} {
+		q, _ := Parse(in)
+		if q.HasNoZoneTerms() {
+			t.Errorf("%q: HasNoZoneTerms", in)
+		}
+		if s, err := Compile(q, ScopeDevices, Options{ArgOffset: 2}); err == nil && strings.Contains(s.Device, "is null") {
+			t.Errorf("%q compiles to a no-zone test: %s", in, s.Device)
+		}
+	}
+}

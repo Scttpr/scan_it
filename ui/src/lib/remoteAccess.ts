@@ -248,7 +248,8 @@ export function pathFilterError(query: string, zones: readonly Zone[]): string |
     if (t.key !== 'zone') continue;
     for (const v of t.values) {
       const text = v.text.toLowerCase();
-      if (v.prefix || !text || known.has(text) || ['it', 'ot', 'dmz', 'guest'].includes(text)) continue;
+      if (v.prefix || !text || known.has(text) || ['it', 'ot', 'dmz', 'guest', 'none'].includes(text))
+        continue;
       const hint = names.slice(0, 8).join(', ') + (names.length > 8 ? ', …' : '');
       return `filter: unknown zone "${v.text}" (${hint ? `zones: ${hint}; ` : ''}or a kind: it, ot, dmz, guest) at position ${v.start}`;
     }

@@ -24,7 +24,7 @@ export function buildVocabulary(data: {
   const convs = data.conversations ?? [];
   const exts = data.externals ?? [];
   return {
-    zone: [...uniq(zones.map((z) => zoneKindSlug(z.kind))), ...uniq(zones.map((z) => z.name))],
+    zone: [...uniq(zones.map((z) => zoneKindSlug(z.kind))), ...uniq(zones.map((z) => z.name)), 'none'],
     vendor: uniq(devices.map((d) => d.vendor.toLowerCase())),
     model: uniq(devices.map((d) => d.model)),
     os: uniq(devices.map((d) => d.os)),

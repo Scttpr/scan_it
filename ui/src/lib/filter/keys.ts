@@ -70,7 +70,7 @@ export const SOURCES = [
 ] as const;
 
 export const FILTER_KEYS: readonly KeyInfo[] = [
-  { key: 'zone', scope: 'device', hint: 'zone name or kind (it, ot, dmz, guest)' },
+  { key: 'zone', scope: 'device', hint: 'zone name or kind (it, ot, dmz, guest); none = no zone' },
   { key: 'kind', scope: 'device', hint: 'device kind', values: DEVICE_KINDS },
   { key: 'vendor', scope: 'device', hint: 'manufacturer (whole value; use prefix* for a prefix)' },
   { key: 'model', scope: 'device', hint: 'model' },
