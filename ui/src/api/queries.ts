@@ -2,6 +2,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import {
   keepPreviousData,
+  MutationCache,
   QueryCache,
   QueryClient,
   useInfiniteQuery,
@@ -42,17 +43,18 @@ export function isCode(error: unknown, code: Code): boolean {
 }
 
 export function createQueryClient(): QueryClient {
+  // Session expired: drop every cached response (the next person to sign in on this browser
+  // must not see them), then re-check /auth/me, which shows the login page. The URL is kept, so
+  // signing in again returns to the same view. Reads and writes alike.
+  const onError = (error: unknown) => {
+    if (isCode(error, Code.Unauthenticated)) {
+      forgetSession(client);
+      void client.invalidateQueries({ queryKey: ['me'] });
+    }
+  };
   const client: QueryClient = new QueryClient({
-    queryCache: new QueryCache({
-      onError: (error) => {
-        // Session expired: drop every cached response (the next person to sign in on this browser
-        // must not see them), then re-check /auth/me, which shows the login page.
-        if (isCode(error, Code.Unauthenticated)) {
-          forgetSession(client);
-          void client.invalidateQueries({ queryKey: ['me'] });
-        }
-      },
-    }),
+    queryCache: new QueryCache({ onError }),
+    mutationCache: new MutationCache({ onError }),
     defaultOptions: {
       queries: {
         staleTime: 30_000,

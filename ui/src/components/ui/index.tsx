@@ -2,6 +2,7 @@
  * Owned UI primitives in the shadcn/ui style: thin, token-driven wrappers around
  * native elements and Radix primitives. Everything here renders API strings as text.
  */
+import { Code, ConnectError } from '@connectrpc/connect';
 import { AlertTriangle, Check, Copy, Inbox, Loader2, X } from 'lucide-react';
 import {
   Dialog as RDialog,
@@ -550,7 +551,21 @@ export function EmptyState({
   );
 }
 
+/**
+ * What to tell a person about a failed call. The server's own message is kept (it says what
+ * was wrong with the request); transport failures, which carry only a browser string such as
+ * "Failed to fetch", and permission refusals get a plain sentence.
+ */
 export function errorMessage(error: unknown): string {
+  if (error instanceof ConnectError) {
+    const raw = error.rawMessage;
+    if (error.code === Code.Unavailable || (error.code === Code.Unknown && /fetch|network/i.test(raw)))
+      return 'Cannot reach the server. Check the connection and try again.';
+    if (error.code === Code.DeadlineExceeded) return 'The server took too long to answer. Try again.';
+    if (error.code === Code.PermissionDenied)
+      return `Your role does not allow this${raw && raw !== 'permission denied' ? `: ${raw}` : '.'}`;
+    return raw;
+  }
   if (error && typeof error === 'object' && 'rawMessage' in error && typeof error.rawMessage === 'string')
     return error.rawMessage;
   if (error instanceof Error) return error.message;
