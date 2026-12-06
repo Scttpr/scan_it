@@ -329,3 +329,25 @@ describe('shell entries', () => {
     expect(link).toHaveAccessibleName('Changes, 2 critical, 7 unseen changes');
   });
 });
+
+describe('triage on the Changes page', () => {
+  it('lets an operator triage a change, and shows no control to a viewer', async () => {
+    const user = userEvent.setup();
+    renderApp(<ChangesPage />, { route: '/changes?site=site-lyon', backend: mockBackend('operator') });
+    const row = (await screen.findAllByTestId('change-row', {}, { timeout: 8000 }))[0]!;
+    await user.click(await within(row).findByRole('button', { name: /^Triage/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /Investigating/ }));
+    await waitFor(() => expect(screen.getAllByTestId('change-row')[0]).toHaveTextContent(/investigating by/));
+    expect(
+      within(screen.getAllByTestId('change-row')[0]!).getByRole('button', { name: /^Triage/ }),
+    ).toHaveAccessibleName('Triage (now investigating)');
+  });
+
+  it('hides the explanation sentence of info rows', async () => {
+    renderApp(<ChangesPage />, { route: '/changes?site=site-lyon', backend: mockBackend('viewer') });
+    const rows = await screen.findAllByTestId('change-row', {}, { timeout: 8000 });
+    expect(rows.some((r) => within(r).queryByRole('button', { name: /^Triage/ }))).toBe(false);
+    for (const r of rows.filter((x) => x.dataset.severity === 'info'))
+      expect(r).not.toHaveTextContent(/No rule ranks/);
+  });
+});

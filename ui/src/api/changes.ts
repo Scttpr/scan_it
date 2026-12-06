@@ -138,4 +138,22 @@ export function useMarkSeen() {
   });
 }
 
+/** Triage states of TriageChanges; "" clears. "expected" hides the change from the default feed. */
+export type TriageState = '' | 'acknowledged' | 'expected' | 'investigating';
+
+/** Triage of changes (operator). Lists and counts refresh: "expected" leaves the default feed. */
+export function useTriageChanges() {
+  const { changes } = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (p: { ids: string[]; state: TriageState; reason?: string }) =>
+      changes.triageChanges({ ids: p.ids, state: p.state, reason: p.reason ?? '' }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['changes'] }),
+        qc.invalidateQueries({ queryKey: ['change-counts'] }),
+      ]),
+  });
+}
+
 export type { Change };

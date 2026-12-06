@@ -4,15 +4,16 @@
  * conversations they count.
  */
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, ExternalLink, Network, PanelRight, Shapes } from 'lucide-react';
+import { ChevronDown, ChevronRight, ExternalLink, Network, PanelRight, Shapes, Tag } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { forwardRef, useState } from 'react';
 import { Link } from 'react-router';
 
+import type { TriageState } from '@/api/changes';
 import { useApi } from '@/api/context';
 import { ZoneBadge } from '@/components/bits';
 import { useWithGlobal } from '@/components/home/QuestionCard';
-import { Badge, Spinner } from '@/components/ui';
+import { Badge, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Spinner } from '@/components/ui';
 import type { Change } from '@/gen/scanit/v1/changes_pb';
 import type { Zone } from '@/gen/scanit/v1/query_pb';
 import { cn } from '@/lib/cn';
@@ -30,6 +31,51 @@ export interface RowContext {
   now: number;
   /** Opens the slide-over (`sel=d:<id>`, `x:<id>`). */
   onSelect: (sel: string) => void;
+  /** Set for operators and admins: triage one change. */
+  onTriage?: (c: Change, state: TriageState) => void;
+  /** Id of the change whose triage is being saved. */
+  triaging?: string;
+}
+
+const TRIAGE_CHOICES: ReadonlyArray<{ state: Exclude<TriageState, ''>; label: string; hint: string }> = [
+  { state: 'acknowledged', label: 'Acknowledged', hint: 'seen and fine' },
+  { state: 'investigating', label: 'Investigating', hint: 'someone is on it' },
+  { state: 'expected', label: 'Expected', hint: 'planned; hidden from the feed' },
+];
+
+/** The triage menu of a row (operators). */
+function TriageMenu({ c, ctx }: { c: Change; ctx: RowContext }) {
+  const onTriage = ctx.onTriage!;
+  const busy = ctx.triaging === c.id;
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <button
+          type="button"
+          className={actionClass}
+          disabled={busy}
+          aria-label={`Triage${c.triageState ? ` (now ${c.triageState})` : ''}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {busy ? <Spinner size={13} /> : <Tag size={13} aria-hidden />} Triage
+        </button>
+      </MenuTrigger>
+      <MenuContent align="end" onClick={(e) => e.stopPropagation()}>
+        {TRIAGE_CHOICES.map((t) => (
+          <MenuItem key={t.state} disabled={c.triageState === t.state} onSelect={() => onTriage(c, t.state)}>
+            <span className="font-medium">{t.label}</span>
+            <span className="text-xs text-muted">{t.hint}</span>
+          </MenuItem>
+        ))}
+        {c.triageState && (
+          <>
+            <MenuSeparator />
+            <MenuItem onSelect={() => onTriage(c, '')}>Clear the triage</MenuItem>
+          </>
+        )}
+      </MenuContent>
+    </Menu>
+  );
 }
 
 const actionClass =
@@ -205,7 +251,8 @@ export const ChangeRow = forwardRef<HTMLLIElement, ChangeRowProps>(function Chan
         </p>
         {!compact && (
           <div className="mt-0.5 flex min-h-6 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
-            {c.explain && <span className="min-w-0">{c.explain}</span>}
+            {/* Info rows would all say that no rule ranks them higher: kept in the tooltip only. */}
+            {c.explain && m.key !== 'info' && <span className="min-w-0">{c.explain}</span>}
             {c.actor && !['ingest', 'backfill', 'seed', 'sweep', 'auto'].includes(c.actor) && (
               <span>by {c.actor}</span>
             )}
@@ -276,6 +323,7 @@ export const ChangeRow = forwardRef<HTMLLIElement, ChangeRowProps>(function Chan
                   {digest && <ExternalLink size={11} aria-hidden />}
                 </Link>
               )}
+              {ctx.onTriage && <TriageMenu c={c} ctx={ctx} />}
             </span>
           </div>
         )}
