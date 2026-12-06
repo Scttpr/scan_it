@@ -179,6 +179,9 @@ func (s queryService) GetGraphSummary(ctx context.Context, req *connect.Request[
 	if err := gateFilter(ctx, q); err != nil {
 		return nil, err
 	}
+	if err := s.a.checkFilterZones(ctx, site, q); err != nil {
+		return nil, err
+	}
 	flowSQL, zoneSQL, err := compileSummary(q, now, !privileged(ctx))
 	if err != nil {
 		return nil, filterError(err)
