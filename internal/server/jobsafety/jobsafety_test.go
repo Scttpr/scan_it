@@ -5,8 +5,10 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	scanitv1 "scanit.local/scanit/gen/scanit/v1"
+	"scanit.local/scanit/internal/window"
 )
 
 func pfx(ss ...string) []netip.Prefix {
@@ -241,5 +243,52 @@ func TestMappedPrefixWouldNotOverlap(t *testing.T) {
 	var se *Error
 	if !errors.As(err, &se) || !se.Safety {
 		t.Fatalf("normalised passive zone must refuse the target: %v", err)
+	}
+}
+
+func TestWindowRule(t *testing.T) {
+	now := time.Date(2026, 12, 8, 1, 30, 0, 0, time.UTC) // Tuesday 02:30 in Paris
+	paris, _ := time.LoadLocation("Europe/Paris")
+	tue := window.Window{Label: "weekly", Days: window.DayMask(time.Tuesday), StartMinute: 120, Duration: 2 * time.Hour, Location: paris}
+	wed := window.Window{Label: "weekly", Days: window.DayMask(time.Wednesday), StartMinute: 120, Duration: 2 * time.Hour, Location: paris}
+	tests := []struct {
+		name string
+		zone *Zone
+		at   time.Time
+		want string
+	}{
+		{"not required", &Zone{Name: "office"}, now, ""},
+		{"required and open", &Zone{Name: "cell", RequiresWindow: true, Windows: []window.Window{tue}}, now, ""},
+		{"required, none defined", &Zone{Name: "cell", RequiresWindow: true}, now, "no maintenance window is defined"},
+		{"required, closed", &Zone{Name: "cell", RequiresWindow: true, Windows: []window.Window{wed}}, now, "no maintenance window is open"},
+		{
+			"required, inside the start margin", &Zone{Name: "cell", RequiresWindow: true, Windows: []window.Window{tue}},
+			time.Date(2026, 12, 8, 1, 1, 0, 0, time.UTC), "no maintenance window is open",
+		},
+		{
+			"required, inside the end margin", &Zone{Name: "cell", RequiresWindow: true, Windows: []window.Window{tue}},
+			time.Date(2026, 12, 8, 2, 59, 0, 0, time.UTC), "no maintenance window is open",
+		},
+		{"no zone", nil, now, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := CheckWindow(tc.zone, tc.at)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("refused: %v", err)
+				}
+				return
+			}
+			var se *Error
+			if !errors.As(err, &se) || !se.Safety || !strings.Contains(se.Msg, tc.want) {
+				t.Fatalf("got %v, want a safety refusal containing %q", err, tc.want)
+			}
+		})
+	}
+	// The refusal names the next window.
+	err := CheckWindow(&Zone{Name: "cell", RequiresWindow: true, Windows: []window.Window{wed}}, now)
+	if err == nil || !strings.Contains(err.Error(), "next") {
+		t.Fatalf("refusal should name the next window: %v", err)
 	}
 }
