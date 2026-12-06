@@ -52,6 +52,12 @@ describe('mock filter', () => {
     expect(count('model:S7-1500')).toBe(0);
     expect(count('model:S7-1500*')).toBe(5);
     expect(count('vendor:SIEMENS kind:plc')).toBe(8);
+    // zone:none: the devices without a zone, as the server compiles it.
+    const unzoned = lyon.filter((d) => !zones.some((z) => z.id === d.zoneId)).length;
+    expect(unzoned).toBeGreaterThan(0);
+    expect(count('zone:none')).toBe(unzoned);
+    expect(count('!zone:none')).toBe(lyon.length - unzoned);
+    expect(count('zone:none*')).toBe(0);
   });
 
   it('reports errors with a position', () => {

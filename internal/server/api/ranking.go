@@ -683,6 +683,11 @@ func summaryTerms(q *filter.Query) (match func(e *rankEntry, r *rankRow) bool, o
 		var p func(e *rankEntry, r *rankRow) bool
 		switch t.Key {
 		case "zone":
+			// zone:none is a device without a zone: the ranking keys an unzoned
+			// destination like an external one, so SQL answers it.
+			if (&filter.Query{Terms: []filter.Term{t}}).HasNoZoneTerms() {
+				return nil, false
+			}
 			continue
 		case "class":
 			classes, negate, ok := classTerms(&filter.Query{Terms: []filter.Term{t}})

@@ -136,6 +136,50 @@ func TestGetGraphSummary(t *testing.T) {
 	if err != nil || len(old.Msg.GetFlows()) != 0 || len(old.Msg.GetThirdParty()) != 0 {
 		t.Fatalf("past window: %v %v", old, err)
 	}
+
+	// zone:none: the devices without a zone (the map's "No zone" node opens with it)
+	var unzoned string
+	if err := h.pool.QueryRow(ctx, `update devices set zone_id = null where id = (select id from devices
+		where site_id = $1 and merged_into is null order by id limit 1) returning id::text`, d.site.id).Scan(&unzoned); err != nil {
+		t.Fatal(err)
+	}
+	devs := func(filter string) []string {
+		t.Helper()
+		r, err := viewer.Query.ListDevices(ctx, connect.NewRequest(&scanitv1.ListDevicesRequest{SiteId: d.site.id, Filter: filter}))
+		if err != nil {
+			t.Fatalf("ListDevices(%q): %v", filter, err)
+		}
+		var ids []string
+		for _, x := range r.Msg.GetDevices() {
+			ids = append(ids, x.GetId())
+		}
+		return ids
+	}
+	if got := devs("zone:none"); len(got) != 1 || got[0] != unzoned {
+		t.Errorf("zone:none = %v, want [%s]", got, unzoned)
+	}
+	if got := devs("zone:NONE,office"); !slices.Contains(got, unzoned) || len(got) < 2 {
+		t.Errorf("zone:none,office = %v", got)
+	}
+	if got := devs("!zone:none"); slices.Contains(got, unzoned) || len(got) == 0 {
+		t.Errorf("!zone:none = %v", got)
+	}
+	g, err := viewer.Query.GetGraph(ctx, connect.NewRequest(&scanitv1.GetGraphRequest{SiteId: d.site.id, Filter: "zone:none"}))
+	if err != nil || len(g.Msg.GetDevices()) == 0 {
+		t.Fatalf("GetGraph zone:none: %v %v", g, err)
+	}
+	for _, x := range g.Msg.GetDevices() {
+		if x.GetId() == unzoned {
+			continue
+		}
+		// other devices only as the far end of the unzoned device's edges
+		if x.GetZoneId() == "" {
+			t.Errorf("unexpected unzoned device %s", x.GetId())
+		}
+	}
+	if _, err := viewer.Query.GetGraphSummary(ctx, connect.NewRequest(&scanitv1.GetGraphSummaryRequest{SiteId: d.site.id, Filter: "zone:none"})); err != nil {
+		t.Errorf("summary zone:none: %v", err)
+	}
 }
 
 func lldpObs(a, b string) *scanitv1.Observation {

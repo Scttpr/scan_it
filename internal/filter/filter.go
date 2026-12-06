@@ -19,7 +19,8 @@
 //
 // # Device keys (ListDevices and GetGraph)
 //
-//	zone:ot,dmz        zone name or zone kind (it, ot, dmz, guest)
+//	zone:ot,dmz        zone name or zone kind (it, ot, dmz, guest); zone:none
+//	                   is a device without a zone (unplaced, pending review)
 //	kind:plc           device kind (plc, hmi, switch, server, ...)
 //	vendor:siemens     also model: and os:
 //	ip:10.1.0.0/16     address or CIDR; ip:10.1.* is a textual prefix
@@ -260,7 +261,7 @@ func (q *Query) CheckZones(names []string) error {
 			continue
 		}
 		for _, v := range t.Values {
-			if v.Prefix || v.Suffix || known[strings.ToLower(v.Text)] {
+			if v.Prefix || v.Suffix || known[strings.ToLower(v.Text)] || IsNoZone(v) {
 				continue
 			}
 			if _, ok := enumName("ZONE_KIND_", scanitv1.ZoneKind_value, v.Text); ok {
@@ -270,6 +271,33 @@ func (q *Query) CheckZones(names []string) error {
 		}
 	}
 	return nil
+}
+
+// NoZone is the zone: value that matches the devices without a zone.
+const NoZone = "none"
+
+// IsNoZone reports whether a zone: value asks for the devices without a zone
+// (exactly "none", any case, no wildcard). A zone named "none" still matches
+// too: the condition is an "or".
+func IsNoZone(v Value) bool {
+	return !v.Prefix && !v.Suffix && strings.EqualFold(strings.TrimSpace(v.Text), NoZone)
+}
+
+// HasNoZoneTerms reports whether a zone: term asks for the devices without a
+// zone. Paths that resolve zone terms to zone ids (the in-memory ranking)
+// cannot answer it and fall back to SQL.
+func (q *Query) HasNoZoneTerms() bool {
+	for _, t := range q.Terms {
+		if t.Key != "zone" {
+			continue
+		}
+		for _, v := range t.Values {
+			if IsNoZone(v) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // HasZoneTerms reports whether the query uses the zone key.
@@ -580,8 +608,12 @@ func (c *compiler) value(key string, v Value) (string, error) {
 	case "":
 		return c.freeText(v), nil
 	case "zone":
-		return "d.zone_id in (select z.id from zones z where z.site_id = d.site_id and (" +
-			c.text("z.name", v) + " or z.kind = " + c.arg(strings.ToLower(v.Text)) + "))", nil
+		in := "d.zone_id in (select z.id from zones z where z.site_id = d.site_id and (" +
+			c.text("z.name", v) + " or z.kind = " + c.arg(strings.ToLower(v.Text)) + "))"
+		if IsNoZone(v) {
+			return "(d.zone_id is null or " + in + ")", nil
+		}
+		return in, nil
 	case "kind":
 		if v.Prefix || v.Suffix {
 			return c.text("d.kind", v), nil

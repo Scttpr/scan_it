@@ -143,7 +143,7 @@ export function compileFilter(
         for (const v of t.values) {
           const known =
             v.prefix ||
-            ['it', 'ot', 'dmz', 'guest'].includes(v.text.toLowerCase()) ||
+            ['it', 'ot', 'dmz', 'guest', 'none'].includes(v.text.toLowerCase()) ||
             zones.some((z) => z.name.toLowerCase() === v.text.toLowerCase());
           if (!known)
             throw new FilterError(
@@ -155,6 +155,8 @@ export function compileFilter(
         }
         dev((d, v) => {
           const z = zoneById.get(d.zoneId);
+          // zone:none: a device without a zone (unplaced, pending review), as internal/filter.
+          if (!z && !v.prefix && v.text.toLowerCase() === 'none') return true;
           return !!z && (textMatch(z.name, v, 'exact') || zoneKindSlug(z.kind) === v.text.toLowerCase());
         });
         break;
