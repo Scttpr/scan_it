@@ -43,7 +43,9 @@ export function MergeDiff({
         onClick={() => onOpen(d)}
         aria-label={`Open ${name(d)} in the panel`}
       >
-        <PanelRightOpen size={13} aria-hidden /> Open
+        <PanelRightOpen size={13} aria-hidden />
+        {/* Icon only on a phone: two device columns leave no room for the word. */}
+        <span className="hidden sm:inline">Open</span>
       </Button>
     </div>
   );

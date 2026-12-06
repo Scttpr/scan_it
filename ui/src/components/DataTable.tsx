@@ -296,7 +296,7 @@ export function DataTable<T extends object>(props: DataTableProps<T>) {
           <button
             type="button"
             onClick={scrollRight}
-            className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-xs font-medium whitespace-nowrap text-accent hover:bg-surface-3"
+            className="hidden h-7 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-xs font-medium whitespace-nowrap text-accent hover:bg-surface-3 sm:inline-flex"
             title="Scroll right (or Shift + mouse wheel over the table)"
           >
             {edge.hiddenRight} more column{edge.hiddenRight === 1 ? '' : 's'}
@@ -308,7 +308,7 @@ export function DataTable<T extends object>(props: DataTableProps<T>) {
           <MenuTrigger asChild>
             <Button size="sm" aria-label="Columns" title="Choose columns">
               <Columns3 size={14} aria-hidden />
-              {!narrow && ' Columns'}
+              {!narrow && <span className="hidden sm:inline">Columns</span>}
             </Button>
           </MenuTrigger>
           <MenuContent align="end" className="max-h-[min(32rem,80vh)] overflow-auto">
@@ -350,7 +350,7 @@ export function DataTable<T extends object>(props: DataTableProps<T>) {
           <MenuTrigger asChild>
             <Button size="sm" disabled={exporting || count === 0} aria-label="Export" title="Export">
               {exporting ? <Spinner /> : <Download size={14} aria-hidden />}
-              {!narrow && ' Export'}
+              {!narrow && <span className="hidden sm:inline">Export</span>}
             </Button>
           </MenuTrigger>
           <MenuContent align="end">
@@ -363,7 +363,7 @@ export function DataTable<T extends object>(props: DataTableProps<T>) {
         </Menu>
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col">
-        <div ref={scrollRef} onScroll={measure} className="min-h-0 flex-1 overflow-auto bg-surface">
+        <div ref={scrollRef} onScroll={measure} className="relative min-h-0 flex-1 overflow-auto bg-surface">
           <table
             aria-label={props.label}
             aria-rowcount={count + 1}

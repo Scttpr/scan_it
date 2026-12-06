@@ -13,6 +13,7 @@ import { groupLabel, pageFor } from '@/components/shell/nav';
 import { Orientation, tourDone } from '@/components/shell/Orientation';
 import type { LocalCommand } from '@/components/shell/paletteModel';
 import { Rail } from '@/components/shell/Rail';
+import { RouteAnnouncer } from '@/components/shell/RouteAnnouncer';
 import type { ShortcutCommand } from '@/components/shell/shortcuts';
 import { ShortcutsDialog } from '@/components/shell/ShortcutsDialog';
 import { focusFilterBar, useGlobalShortcuts } from '@/components/shell/useGlobalShortcuts';
@@ -57,7 +58,7 @@ function SitePicker() {
   return (
     <div className="relative flex h-8 min-w-0 items-center gap-1.5 rounded-md px-2 hover:bg-surface-3 has-[select:focus-visible]:ring-2 has-[select:focus-visible]:ring-focus">
       <Building2 size={15} className="shrink-0 text-muted" aria-hidden />
-      <span aria-hidden className="max-w-56 truncate text-sm font-semibold">
+      <span aria-hidden className="max-w-24 truncate text-sm font-semibold sm:max-w-56">
         {name}
       </span>
       <ChevronDown size={14} className="shrink-0 text-muted" aria-hidden />
@@ -153,7 +154,7 @@ export function AppShell({ user }: { user: User }) {
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-surface px-3">
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-surface px-2 sm:gap-3 sm:px-3">
           <div className="flex min-w-0 shrink items-center gap-1">
             <SitePicker />
             {page && (
@@ -179,29 +180,38 @@ export function AppShell({ user }: { user: User }) {
               </nav>
             )}
           </div>
-          <div className="flex flex-1 justify-center">
+          {/* Phone width: the search shrinks to its icon so the header never scrolls sideways. */}
+          <div className="flex min-w-8 flex-1 justify-end sm:justify-center">
             <button
               type="button"
               onClick={() => setPalette(true)}
               aria-label="Search (Ctrl+K)"
               aria-keyshortcuts="Control+K"
-              className="flex h-8 w-full max-w-md items-center gap-2 rounded-md border border-border bg-surface-2 px-2.5 text-sm text-muted transition-colors hover:border-border-strong hover:text-fg"
+              className="flex h-8 w-8 items-center justify-center gap-2 rounded-md border border-border bg-surface-2 text-sm text-muted transition-colors hover:border-border-strong hover:text-fg sm:w-full sm:max-w-md sm:justify-start sm:px-2.5"
             >
               <Search size={14} aria-hidden />
-              <span className="flex-1 truncate text-left">Search or jump to a device, zone, page…</span>
-              <Kbd>Ctrl K</Kbd>
+              <span className="hidden flex-1 truncate text-left sm:inline">
+                Search or jump to a device, zone, page…
+              </span>
+              <span className="hidden sm:contents">
+                <Kbd>Ctrl K</Kbd>
+              </span>
             </button>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             {backend.mock && (
-              <Badge tone="warn" title="Demo data served by the in-browser mock transport">
-                demo data
-              </Badge>
+              <span className="hidden md:contents">
+                <Badge tone="warn" title="Demo data served by the in-browser mock transport">
+                  demo data
+                </Badge>
+              </span>
             )}
             <TimeWindowPicker />
-            <IconButton label="Keyboard shortcuts (?)" variant="ghost" onClick={() => setShortcuts(true)}>
-              <Keyboard size={15} aria-hidden />
-            </IconButton>
+            <span className="hidden sm:contents">
+              <IconButton label="Keyboard shortcuts (?)" variant="ghost" onClick={() => setShortcuts(true)}>
+                <Keyboard size={15} aria-hidden />
+              </IconButton>
+            </span>
             <Menu>
               <MenuTrigger asChild>
                 <Button variant="ghost" aria-label={`Account: ${user.subject}`} className="px-2">
@@ -278,6 +288,7 @@ export function AppShell({ user }: { user: User }) {
         onCommand={onCommand}
       />
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} />
+      <RouteAnnouncer />
       {tour && location.pathname === '/map' && <Orientation onClose={() => setTour(false)} />}
     </div>
   );
