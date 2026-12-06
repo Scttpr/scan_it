@@ -124,6 +124,9 @@ jobs:
   images:
     name: Image scanit-${{ matrix.image }}
     needs: notices
+    # Publishing waits for the required reviewers of the release
+    # environment (docs/release-checklist.md section 2).
+    environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -212,6 +215,7 @@ jobs:
   release:
     name: Sign, attest and publish draft
     needs: [build, images]
+    environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
