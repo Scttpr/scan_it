@@ -117,7 +117,7 @@ func TestPartitionsRollupRetention(t *testing.T) {
 		t.Fatal("a partition that still holds data inside the retention must stay")
 	}
 	checks := map[string]int{
-		"observations": 1, "audit_log": 1, "processes": 1, "services": 1, "software": 1, "external_endpoints": 1,
+		"observations": 1, "audit_log where action = 'x'": 1, "processes": 1, "services": 1, "software": 1, "external_endpoints": 1,
 		"devices": 2, "conversations": 1,
 		"flow_stats where granularity = 60":    4, // 8-day-old bucket and the stale device's bucket are gone
 		"flow_stats where granularity = 3600":  3,
@@ -129,7 +129,7 @@ func TestPartitionsRollupRetention(t *testing.T) {
 			t.Errorf("after retention: %s = %d, want %d", q, got, want)
 		}
 	}
-	if removed["stale_devices"] != 1 || removed["stale_conversations"] != 1 || removed["flow_stats_60"] != 1 {
+	if removed["stale_devices"].Rows != 1 || removed["stale_conversations"].Rows != 1 || removed["flow_stats_60"].Rows != 1 {
 		t.Errorf("removed counts: %v", removed)
 	}
 }
@@ -263,8 +263,8 @@ func TestQuarantineRetention(t *testing.T) {
 	if err := pool.QueryRow(ctx, "select count(*) from quarantined_sightings").Scan(&left); err != nil {
 		t.Fatal(err)
 	}
-	if removed["quarantined_sightings"] != 2 || left != 2 {
-		t.Fatalf("removed %d, left %d (30 days by default)", removed["quarantined_sightings"], left)
+	if removed["quarantined_sightings"].Rows != 2 || left != 2 {
+		t.Fatalf("removed %d, left %d (30 days by default)", removed["quarantined_sightings"].Rows, left)
 	}
 }
 
