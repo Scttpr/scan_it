@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -934,7 +935,7 @@ func TestCertificateRenewal(t *testing.T) {
 
 	id := h.id
 	renewals := 0
-	renew := func(ctx context.Context) (scanitv1connect.CollectorServiceClient, error) {
+	renew := func(ctx context.Context, _ *scanitv1.PollJobsResponse) (scanitv1connect.CollectorServiceClient, error) {
 		if !id.RenewDue(time.Now()) {
 			return nil, nil
 		}
@@ -1339,5 +1340,64 @@ func TestJobStoppedAtWindowEnd(t *testing.T) {
 	}
 	if el := r.GetFinishedAt().AsTime().Sub(now); el < time.Second || el > 5*time.Second {
 		t.Errorf("stopped after %s, want about 1.5s", el)
+	}
+}
+
+// A CA rotation seen from the collector: the poll carries a bundle with a
+// new CA and asks for a renewal; the collector adopts the bundle, reports
+// trusting the new CA, and renews although its certificate is young.
+func TestCARotationIsFollowed(t *testing.T) {
+	f := newFakeServer(t, tls.VersionTLS13)
+	f.policy = openPolicy
+	h := newHarness(t, f)
+	next := newFakeServer(t, tls.VersionTLS13) // only its CA is used
+	nextFP := identity.Fingerprint(next.caCert)
+	f.set(func() { f.caBundle, f.askRenew = append(append([]byte{}, next.caPEM...), f.caPEM...), true })
+	if h.id.RenewDue(time.Now()) {
+		t.Fatal("the certificate is young")
+	}
+
+	id := h.id
+	var nextTry time.Time
+	renew := func(ctx context.Context, poll *scanitv1.PollJobsResponse) (scanitv1connect.CollectorServiceClient, error) {
+		now := time.Now()
+		may := !now.Before(nextTry)
+		if may && id.RenewWanted(now, poll) {
+			nextTry = now.Add(time.Minute)
+		}
+		newID, _, err := id.FollowServer(ctx, h.stateDir, poll, identity.ClientOptions{}, now, may)
+		if newID == id {
+			return nil, err
+		}
+		id = newID
+		c, _, cerr := newID.Client(identity.ClientOptions{})
+		if cerr != nil {
+			return nil, cerr
+		}
+		return c, err
+	}
+	h.start(&stub{kinds: allKinds, run: emitN(1)}, localPolicy, func(o *agent.Options) {
+		o.Renew = renew
+		o.TrustedCAs = func() []string { return id.TrustedCAs() }
+	})
+	waitFor(t, "a poll reporting the new CA with the renewed certificate", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		n := len(f.pollTrusted)
+		return f.renewCalls == 1 && n > 0 && slices.Contains(f.pollTrusted[n-1], nextFP) &&
+			f.pollSerials[n-1] == f.issued[len(f.issued)-1].SerialNumber.String()
+	})
+	h.stop()
+	reloaded, err := identity.Load(h.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.TrustedCAs(); !slices.Contains(got, nextFP) || !slices.Contains(got, identity.Fingerprint(f.caCert)) {
+		t.Fatalf("stored trust: %v", got)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.renewCalls != 1 {
+		t.Fatalf("renewals: %d", f.renewCalls)
 	}
 }
