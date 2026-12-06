@@ -134,7 +134,11 @@ not validated figures:
 
 Found in the security reviews of the current code (the latest is summarised
 in [threat-model.md](threat-model.md#code-review-status)). Until they are
-fixed, the workaround is part of the deployment procedure.
+fixed, the workaround is part of the deployment procedure. The table is
+current for the first release candidate (`v0.1.0-rc.1`, 2026-12-06); the
+fixes it mentions (F-41, F-49, F-50) have regression tests but have not yet
+been verified by the security team, and nothing has had an independent
+external review.
 
 Fixed since the second review, and no longer gaps: the server's packet rate
 is bounded when the local file sets none (at most 100 pps, never above

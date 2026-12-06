@@ -442,6 +442,30 @@ workstation or mobile conversation for a viewer, including when negated
 
 Severity is the security team's estimate for a deployment as documented.
 
+Where they stand for the first release candidate (2026-12-06):
+
+- **Fixed by the teams, with regression tests in the repository, not yet
+  verified by the security team:** F-41 (high), F-42, F-43, F-44, F-45,
+  F-49, F-50, F-51, F-52. The security team's next review must confirm
+  them before they count as closed.
+- **Fixed in the workflow, effective only once a maintainer acts:** F-53
+  (the `release` environment and its reviewers, release checklist
+  section 2).
+- **Narrowed, residual accepted for now:** F-48 (trust-on-first-use agent
+  binding).
+- **Accepted, documented:** F-46 (volume inflation within a trust class),
+  F-47 (Windows service output), F-54 (pnpm pinned by version only in the
+  server image).
+- **Open critical or high findings:** none known. No independent external
+  review has been done; the internal reviews do not count as one.
+
+One change of the release-candidate polish touches privacy:
+`GetConversation` now sets `remote_access_via_external_id` (the third
+party an internal hop belongs to) the way the lists do, computed from the
+account before the account is withheld from viewers; a viewer test checks
+that no account name reaches the response
+(`api.TestAccessAttributionSameForEveryRole`).
+
 | ID | Severity | Where | Finding | Fix wanted | Owner |
 |---|---|---|---|---|---|
 | F-41 | High | `ingest.checkAgentDevice`, `ingest.resolve`, `ingest.canonicalIDs` | **Fixed after the review (server team; not yet verified by the security team).** A host agent's first device sighting may name, besides its own agent identifier, the MAC address of another device of its zone. Resolution then attaches the new agent identifier to that device: the agent becomes that device, its facts win at the top trust class (a switch's SNMP vendor was replaced), and its conversations, which must have "its host" at one end, can now be fabricated for that device. Needs an agent-mode enrolment (a token, or an agent key before its first report). Tested. While fixing it, the same take-over was found through three side doors: the agent identifier planted on the other device as a link end, as a conversation end, or in a sighting of another source (an agent collector with another mode), followed by a sighting carrying the agent identifier alone. | Done. At binding and afterwards, a sighting whose other identifiers match a device that is not the agent's host is queued for review (`agent_adoption`), never applied, and an unbound agent stays unbound; new identifiers that match nothing are added. An `agent_id` is accepted only in the agent's own device sighting (source agent), or naming the host the collector is bound to; anywhere else the observation is refused. Regression tests: `TestF41AgentCannotAdoptAnotherDevice` (round5_test.go), `TestF41AgentIDThroughLinkEndpoint`, `TestF41AgentIDFromAnotherSource`, `TestF41AgentIDThroughConversation` (agent_binding_test.go). | Server |
