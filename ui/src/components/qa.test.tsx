@@ -10,6 +10,7 @@ import { Rail } from '@/components/shell/Rail';
 import { encodeSort, parseSort } from '@/pages/DevicesPage';
 import { QueryService } from '@/gen/scanit/v1/query_pb';
 import { AdminPage } from '@/pages/AdminPage';
+import { ReviewPage } from '@/pages/ReviewPage';
 import { currentLocation, mockBackend, renderApp } from '@/test/render';
 
 const admin = { subject: 'admin', email: '', role: 'admin' as const };
@@ -59,6 +60,19 @@ describe('enrolment', () => {
     expect(screen.getByRole('textbox', { name: 'Collector API address' })).toHaveAccessibleDescription(
       /Assumed/,
     );
+  });
+});
+
+describe('quarantine queue', () => {
+  it('explains why the tab count differs from the queue length', async () => {
+    renderApp(<ReviewPage user={admin} />, { route: '/review?queue=quarantine' });
+    const progress = await screen.findByText(/^Sighting 1 of \d+$/);
+    const bar = progress.parentElement!;
+    const tab = screen.getByRole('tab', { name: /Quarantined sightings/ });
+    const reports = Number(tab.textContent!.replace(/\D/g, ''));
+    const queued = Number(/of (\d+)/.exec(progress.textContent!)![1]);
+    expect(reports).toBeGreaterThan(queued);
+    expect(bar).toHaveTextContent(new RegExp(`${reports} reports in all · 2 in 1 competing claim below`));
   });
 });
 
