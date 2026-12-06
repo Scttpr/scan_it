@@ -40,7 +40,13 @@ type epEntry struct {
 // canonicalIDs validates identifiers from the wire. Malformed values reject
 // the observation; well-formed but unusable ones (broadcast MAC, link-local
 // address, "localhost") are silently dropped.
-func (b *batch) canonicalIDs(in []*scanitv1.Identifier) ([]ident.ID, error) {
+//
+// An agent_id is accepted only from an agent collector, and only in its own
+// device sighting (source agent, checked by checkAgentDevice) or naming the
+// host it is bound to (F-41): anywhere else (a link or conversation end, a
+// sighting of another source) it could plant an agent_id on another device
+// for an agent to bind to later.
+func (b *batch) canonicalIDs(ctx context.Context, in []*scanitv1.Identifier) ([]ident.ID, error) {
 	out := make([]ident.ID, 0, len(in))
 	seen := map[ident.ID]bool{}
 	for _, raw := range in {
@@ -57,6 +63,15 @@ func (b *batch) canonicalIDs(in []*scanitv1.Identifier) ([]ident.ID, error) {
 		}
 		if err != nil {
 			return nil, rejectf("%s identifier: %v", kind, err)
+		}
+		if kind == ident.AgentID && !b.ownAgentSighting() {
+			bound, err := b.boundAgentID(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if id.Value != bound {
+				return nil, rejectf("an agent_id is only accepted in the agent's own device sighting, or naming the host it is bound to")
+			}
 		}
 		if !seen[id] {
 			seen[id] = true

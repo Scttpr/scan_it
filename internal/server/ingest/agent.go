@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	scanitv1 "scanit.local/scanit/gen/scanit/v1"
 	"scanit.local/scanit/internal/server/ident"
 )
 
@@ -14,7 +15,9 @@ import (
 // collector is bound, on first use, to the agent_id of the host it runs on
 // (collectors.agent_id): every device sighting it sends must carry exactly
 // that agent_id and must not match a device of another agent, and every
-// conversation it sends must have its host at one end. A stolen agent
+// conversation it sends must have its host at one end. An agent_id may appear
+// nowhere else than in those device sightings, except the bound one naming
+// its own host (canonicalIDs, F-41). A stolen agent
 // certificate therefore cannot describe, or invent traffic for, other
 // machines.
 
@@ -66,6 +69,12 @@ func (b *batch) checkAgentConversation(ctx context.Context, src, dst []ident.ID,
 	return rejectf("an agent's conversation must have its own host at one end")
 }
 
+// ownAgentSighting reports whether the current observation is a device
+// sighting from the host agent itself, the only place a new agent_id may
+// appear (F-41).
+func (b *batch) ownAgentSighting() bool {
+	return b.col.Agent && b.curObs.GetDevice() != nil && b.curObs.GetSource() == scanitv1.Source_SOURCE_AGENT
+}
 
 // checkAgentDevice enforces the rule on an agent's device sighting (F-41):
 //
