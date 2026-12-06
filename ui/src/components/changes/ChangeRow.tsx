@@ -198,7 +198,8 @@ export const ChangeRow = forwardRef<HTMLLIElement, ChangeRowProps>(function Chan
         title={`${m.label}${c.explain ? ` — ${c.explain}` : ''}`}
       />
       <div className="min-w-0">
-        <p className={cn('text-sm leading-5 text-fg', m.rank >= 3 && 'font-medium')}>
+        {/* leading-6: the device names in the sentence are buttons, 24px tall (WCAG 2.5.8). */}
+        <p className={cn('text-sm leading-6 text-fg', m.rank >= 3 && 'font-medium')}>
           {fresh && <span className="sr-only">New: </span>}
           <SentenceView parts={sentence.parts} onSelect={ctx.onSelect} />
         </p>
