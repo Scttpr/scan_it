@@ -80,11 +80,20 @@ var procedureRoles = map[string]string{
 	scanitv1connect.ChangeServiceTriageChangesProcedure:           auth.RoleOperator,
 	scanitv1connect.ChangeServiceUpsertChangeExpectationProcedure: auth.RoleOperator,
 	scanitv1connect.ChangeServiceDeleteChangeExpectationProcedure: auth.RoleOperator,
+
+	scanitv1connect.UserServiceListUsersProcedure:          auth.RoleAdmin,
+	scanitv1connect.UserServiceCreateUserProcedure:         auth.RoleAdmin,
+	scanitv1connect.UserServiceUpdateUserProcedure:         auth.RoleAdmin,
+	scanitv1connect.UserServiceResetPasswordProcedure:      auth.RoleAdmin,
+	scanitv1connect.UserServiceRevokeUserSessionsProcedure: auth.RoleAdmin,
+	scanitv1connect.UserServiceDeleteUserProcedure:         auth.RoleAdmin,
+	scanitv1connect.UserServiceChangeMyPasswordProcedure:   auth.RoleViewer, // own password, local accounts only
 }
 
 const (
 	adminPrefix  = "/" + scanitv1connect.AdminServiceName + "/"
 	changePrefix = "/" + scanitv1connect.ChangeServiceName + "/"
+	usersPrefix  = "/" + scanitv1connect.UserServiceName + "/"
 )
 
 type userKey struct{}
@@ -104,7 +113,7 @@ func userFrom(ctx context.Context) *auth.User {
 	return u
 }
 
-// audit writes the audit row of an AdminService call inside the transaction
+// audit writes the audit row of an AdminService or UserService call inside the transaction
 // that performs the change, so neither exists without the other.
 func (a *API) audit(ctx context.Context, tx querier, target string, detail map[string]any) error {
 	st, _ := ctx.Value(auditKey{}).(*auditState)
@@ -126,7 +135,9 @@ func (a *API) audit(ctx context.Context, tx querier, target string, detail map[s
 }
 
 // userInterceptor authenticates the session, enforces the role of the
-// procedure, bounds time and concurrency, and audits AdminService calls.
+// procedure, bounds time and concurrency, and audits AdminService and
+// UserService calls. A session that must change its one-time password may
+// call nothing but ChangeMyPassword.
 func (a *API) userInterceptor() connect.UnaryInterceptorFunc {
 	return func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
@@ -145,7 +156,7 @@ func (a *API) userInterceptor() connect.UnaryInterceptorFunc {
 				return nil, a.internal(ctx, "session lookup", err)
 			}
 			ctx = context.WithValue(ctx, userKey{}, user)
-			isAdmin := strings.HasPrefix(procedure, adminPrefix)
+			isAdmin := strings.HasPrefix(procedure, adminPrefix) || strings.HasPrefix(procedure, usersPrefix) // audited
 			remote, _ := ctx.Value(peerKey{}).(string)
 			st := &auditState{procedure: procedure, remote: remote}
 			ctx = context.WithValue(ctx, auditKey{}, st)
@@ -156,6 +167,9 @@ func (a *API) userInterceptor() connect.UnaryInterceptorFunc {
 					a.auditAfter(ctx, user, st, connect.CodePermissionDenied, "role "+user.Role+" may not call this")
 				}
 				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("your role does not allow this"))
+			}
+			if user.MustChangePassword && procedure != scanitv1connect.UserServiceChangeMyPasswordProcedure {
+				return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("change your one-time password first"))
 			}
 			if !isAdmin {
 				select {
@@ -194,7 +208,7 @@ func (a *API) auditAfter(ctx context.Context, user *auth.User, st *auditState, c
 	}
 }
 
-// UserHandler serves QueryService, AdminService, ChangeService, /auth/* and, when
+// UserHandler serves QueryService, AdminService, ChangeService, UserService, /auth/* and, when
 // configured, the static UI.
 func (a *API) UserHandler() http.Handler {
 	opts := []connect.HandlerOption{
@@ -215,9 +229,13 @@ func (a *API) UserHandler() http.Handler {
 	mux.Handle(scanitv1connect.NewQueryServiceHandler(queryService{a}, opts...))
 	mux.Handle(scanitv1connect.NewAdminServiceHandler(adminService{a}, opts...))
 	mux.Handle(scanitv1connect.NewChangeServiceHandler(changeService{a}, opts...))
+	mux.Handle(scanitv1connect.NewUserServiceHandler(userService{a}, opts...))
 	mux.HandleFunc("POST /auth/login", a.handleLogin)
 	mux.HandleFunc("POST /auth/logout", a.handleLogout)
 	mux.HandleFunc("GET /auth/me", a.handleMe)
+	mux.HandleFunc("GET /auth/config", a.handleAuthConfig)
+	mux.HandleFunc("GET /auth/oidc/start", a.handleSSOStart)
+	mux.HandleFunc("GET /auth/oidc/callback", a.handleSSOCallback)
 	mux.HandleFunc("GET /healthz", a.handleHealth)
 	if a.cfg.UIDir != "" {
 		mux.Handle("/", a.staticUI())
@@ -285,8 +303,8 @@ func jsonError(w http.ResponseWriter, status int, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
-// csrf rejects state-changing requests (AdminService, ChangeService, /auth/login,
-// /auth/logout) without the X-Scanit-Csrf header, and any cross-origin
+// csrf rejects state-changing requests (AdminService, ChangeService,
+// UserService, /auth/login, /auth/logout) without the X-Scanit-Csrf header, and any cross-origin
 // request with a body. A browser cannot add the header cross-site without a
 // CORS preflight, which only the configured origin passes.
 func (a *API) csrf(next http.Handler) http.Handler {
@@ -302,7 +320,7 @@ func (a *API) csrf(next http.Handler) http.Handler {
 		}
 		// ChangeService writes (cursor, triage): the whole service needs the header.
 		stateChanging := strings.HasPrefix(r.URL.Path, "/auth/") || strings.HasPrefix(r.URL.Path, adminPrefix) ||
-			strings.HasPrefix(r.URL.Path, changePrefix)
+			strings.HasPrefix(r.URL.Path, changePrefix) || strings.HasPrefix(r.URL.Path, usersPrefix)
 		if stateChanging && r.Header.Get(CSRFHeader) != "1" {
 			jsonError(w, http.StatusForbidden, "missing "+CSRFHeader+" header")
 			return
@@ -384,9 +402,18 @@ func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// handleLogout ends the session. A single sign-on session is also told
+// where to end its session at the identity provider (RP-initiated logout)
+// when the provider has an end_session_endpoint: 200 {"end_session_url"}.
 func (a *API) handleLogout(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 	defer cancel()
+	endSession := ""
+	if c, err := r.Cookie(SessionCookie); err == nil && a.cfg.SSO != nil {
+		if u, err := a.sessions.Lookup(ctx, a.pool, c.Value); err == nil && u.Kind == auth.KindOIDC {
+			endSession = a.cfg.SSO.EndSessionURL()
+		}
+	}
 	for _, name := range []string{SessionCookie, legacySessionCookie} {
 		if c, err := r.Cookie(name); err == nil {
 			if err := a.sessions.Logout(ctx, a.pool, c.Value); err != nil {
@@ -401,6 +428,11 @@ func (a *API) handleLogout(w http.ResponseWriter, r *http.Request) {
 		Name: SessionCookie, Value: "", Path: "/", MaxAge: -1,
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode,
 	})
+	if endSession != "" {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"end_session_url": endSession})
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -432,7 +464,10 @@ func (a *API) handleMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"subject": u.Subject, "email": u.Email, "role": u.Role})
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"subject": u.Subject, "email": u.Email, "role": u.Role,
+		"kind": u.Kind, "display_name": u.DisplayName, "must_change_password": u.MustChangePassword,
+	})
 }
 
 // staticUI serves the built UI with a fallback to index.html for client-side

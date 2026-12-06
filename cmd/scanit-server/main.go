@@ -321,7 +321,13 @@ func cmdServe(ctx context.Context, args []string) error {
 		pushRate        = c.fs.Int("push-rate-per-minute", 120, "PushObservations calls allowed per collector and minute")
 		newDevices      = c.fs.Int("max-new-devices-per-hour", 20000, "new devices one collector may create per hour (-1: no limit)")
 	)
+	var ssoCfg ssoFlags
+	ssoCfg.register(c.fs)
 	if err := c.parse(args); err != nil {
+		return err
+	}
+	ssoClient, err := ssoCfg.client()
+	if err != nil {
 		return err
 	}
 	log := c.logger()
@@ -382,7 +388,18 @@ func cmdServe(ctx context.Context, args []string) error {
 		CollectorCertTTL: *certTTL, PollInterval: *pollInterval, SessionTTL: *sessionTTL, SessionIdle: *sessionIdle,
 		CORSOrigin: *corsOrigin, UIDir: *uiDir, HSTS: userTLS,
 		TrustedProxies: proxies, PushesPerMinute: *pushRate, NewDevicesPerHour: *newDevices,
+		SSO: ssoClient, LocalAdminsOnly: ssoCfg.localAdminsOnly,
 	})
+	if ssoClient != nil {
+		// Discovery is retried at sign-in while the provider is unreachable.
+		go func() {
+			if err := ssoClient.Discover(ctx); err != nil {
+				log.Warn("single sign-on: identity provider not reachable yet", "issuer", ssoCfg.issuer, "error", err)
+				return
+			}
+			log.Info("single sign-on ready", "issuer", ssoCfg.issuer, "local_login_admins_only", ssoCfg.localAdminsOnly)
+		}()
+	}
 
 	hosts := strings.Split(*tlsHosts, ",")
 	internalCert := func() (func(*tls.ClientHelloInfo) (*tls.Certificate, error), error) {
