@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -181,10 +182,19 @@ func (s collectorService) Enroll(ctx context.Context, req *connect.Request[scani
 		// The modes come from the token the admin created, not from what the
 		// collector claims: an empty list allows the narrow default only
 		// (ingest.DefaultModes: netgear and scan; F-34).
+		// A collector states its modes, like the token (F-44): none is
+		// refused rather than given a default the token may not allow.
+		if len(allowed) == 0 {
+			allowed = ingest.DefaultModes // a token created before modes were required
+		}
+		hint := "the token allows: " + strings.Join(allowed, ", ") + "; enrol with --modes " + strings.Join(allowed, ",") + " or a subset"
 		modes := cleanModes(m.GetModes())
+		if len(modes) == 0 {
+			return invalidArg("the collector must state its modes; %s", hint)
+		}
 		for _, mode := range modes {
-			if (len(allowed) == 0 && !slices.Contains(ingest.DefaultModes, mode)) || (len(allowed) > 0 && !slices.Contains(allowed, mode)) {
-				return connect.NewError(connect.CodePermissionDenied, errors.New("this enrolment token does not allow mode "+mode))
+			if !slices.Contains(allowed, mode) {
+				return connect.NewError(connect.CodePermissionDenied, errors.New("this enrolment token does not allow mode "+mode+"; "+hint))
 			}
 		}
 		// Only the public key of the CSR is used; a bad CSR rolls the
