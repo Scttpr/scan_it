@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 
 import { createClient } from '@connectrpc/connect';
 
+import { AppShell } from '@/components/AppShell';
 import { DetailHost } from '@/components/DetailHost';
+import { Rail } from '@/components/shell/Rail';
+import { encodeSort, parseSort } from '@/pages/DevicesPage';
 import { QueryService } from '@/gen/scanit/v1/query_pb';
 import { AdminPage } from '@/pages/AdminPage';
 import { currentLocation, mockBackend, renderApp } from '@/test/render';
@@ -34,6 +37,35 @@ describe('zone editing', () => {
       expect(screen.getByRole('row', { name: /office/ })).toHaveTextContent('10.10.0.0/23'),
     );
     expect(screen.getByRole('row', { name: /office/ })).toHaveTextContent('L4');
+  });
+});
+
+describe('shell details', () => {
+  it('caps the quieter rail count without a double plus', () => {
+    renderApp(
+      <Rail
+        collapsed={false}
+        onToggle={() => {}}
+        canReview={false}
+        toReview={0}
+        changes={{ critical: 54, warning: 0, total: 400 }}
+      />,
+    );
+    const link = screen.getByRole('link', { name: /Changes/ });
+    expect(link).toHaveTextContent('5499+');
+    expect(link).not.toHaveTextContent('+99+');
+  });
+
+  it('shows the initial of the account name, not of the provider prefix', () => {
+    renderApp(<AppShell user={{ subject: 'local:zoe', email: '', role: 'viewer' }} />);
+    expect(screen.getByRole('button', { name: 'Account: local:zoe' })).toHaveTextContent(/^z$/);
+  });
+
+  it('a cleared sort goes back to the default, never to an unordered list', () => {
+    const fallback = { id: 'last_seen', desc: true };
+    expect(encodeSort(null)).toBe('');
+    expect(parseSort('none', fallback)).toEqual(fallback);
+    expect(parseSort('-name', fallback)).toEqual({ id: 'name', desc: true });
   });
 });
 

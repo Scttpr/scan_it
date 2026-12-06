@@ -40,6 +40,9 @@ import { useTheme } from '@/lib/theme';
 import { useGlobalSearch, useUrlState } from '@/lib/url';
 
 const RAIL_KEY = 'shell.railCollapsed';
+
+/** "local:alice" and "oidc:alice" read as "alice": the provider prefix is not a name. */
+const accountName = (subject: string) => subject.replace(/^[a-z][a-z0-9_-]*:/i, '');
 const THEMES: Array<[ThemeChoice, string]> = [
   ['system', 'System'],
   ['light', 'Light'],
@@ -219,7 +222,7 @@ export function AppShell({ user }: { user: User }) {
                     aria-hidden
                     className="flex h-6 w-6 items-center justify-center rounded-full bg-surface-3 text-xs font-semibold uppercase"
                   >
-                    {user.subject.slice(0, 1) || <UserRound size={13} />}
+                    {accountName(user.subject).slice(0, 1) || <UserRound size={13} />}
                   </span>
                   <ChevronDown size={14} className="text-muted" aria-hidden />
                 </Button>
@@ -248,6 +251,9 @@ export function AppShell({ user }: { user: User }) {
                       .logout()
                       .catch(() => undefined)
                       .then(() => {
+                        // A deliberate sign-out keeps no return path: the next person to sign in
+                        // on this browser starts from home, not from the previous user's page.
+                        void navigate('/', { replace: true });
                         // Show the login page at once and drop everything fetched under the old session.
                         qc.setQueryData(['me'], null);
                         forgetSession(qc);

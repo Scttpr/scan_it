@@ -564,6 +564,12 @@ describe('role change in the same tab', () => {
     window.localStorage.setItem('scanit.queryHistory.admin', JSON.stringify(['account:vendor-ops']));
     await user.click(screen.getByRole('button', { name: 'Account: admin' }));
     await user.click(await screen.findByRole('menuitem', { name: /Sign out/ }));
+    await screen.findByLabelText('Username');
+    // A deliberate sign-out keeps no return path: the next user starts from home.
+    expect(window.location.pathname + window.location.search).toBe('/');
+    expect(screen.getByRole('status')).toHaveTextContent(/^You are signed out\.$/);
+    // The viewer then follows a link to the same device.
+    window.history.pushState({}, '', `/devices?sel=d:${d.id}&tab=processes`);
     await user.type(await screen.findByLabelText('Username'), 'viewer');
     await user.type(screen.getByLabelText('Password'), 'demo');
     await user.click(screen.getByRole('button', { name: /Sign in/ }));
