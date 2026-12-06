@@ -17,8 +17,8 @@ cannot see, what it does to the network, and the exact commands.
 | [File import](#file-import) | No | `import` | An enrolled collector (any host) | Nothing | Exports from engineering tools, asset registers, earlier scans, recorded Zeek logs |
 | [Flow export](#flow-export) | No (it listens) | `flow` | `--flow-listen`, `--flow-exporters` | Nothing | Who talks to whom, internet and third-party paths |
 | [Passive sensor](#passive-sensor-zeek) | No (it listens) | `sensor` | Zeek, capture privileges on Zeek only | Nothing | Industrial protocols, device identity from traffic, OT cells |
-| [SNMP from network equipment](#snmp-from-network-equipment) | Yes, to switches and routers only | `netgear` | Local policy file, credentials file | Zone not passive-only, subnet opted in | Cabling, MAC and ARP tables, switch inventory |
-| [Active scan with nmap](#active-scan-with-nmap) | Yes, to every target | `scan` | Local policy file, nmap | Zone not passive-only, subnet opted in | IT subnets; OT only in a maintenance window |
+| [SNMP from network equipment](#snmp-from-network-equipment) | Yes, to switches and routers only | `netgear` | Local policy file, credentials file | Zone not passive-only, subnet opted in, an open maintenance window if the zone requires one | Cabling, MAC and ARP tables, switch inventory |
+| [Active scan with nmap](#active-scan-with-nmap) | Yes, to every target | `scan` | Local policy file, nmap | Zone not passive-only, subnet opted in, an open maintenance window if the zone requires one (OT by default) | IT subnets; OT only in a maintenance window |
 | [Host agent](#host-agent) | No network scan | `agent` | Runs on the host it describes | Agent mode listed in the token | Servers and engineering stations, with consent |
 | [Access logs](#access-logs-vpn-and-firewall) | No | `import` | Read access to the log files | Nothing | Third-party and remote access paths |
 | [Offline bundles](#offline-bundles) | Depends on what is collected into them | `import` on the pushing collector | Local policy file for active work | Nothing | Sites with no route to the server |
