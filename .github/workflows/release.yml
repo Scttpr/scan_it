@@ -1,7 +1,11 @@
-# Release: reproducible static builds, checksums, SBOM, Sigstore signature and
-# SLSA build provenance. Triggered by pushing a version tag (vX.Y.Z).
+# Release: reproducible static builds with third-party notices, checksums,
+# SBOM, Sigstore signature and SLSA build provenance; server and collector
+# container images pushed to GHCR by digest, signed and attested. Triggered by
+# pushing a version tag (vX.Y.Z).
 #
 # The release is created as a DRAFT. A maintainer checks it and publishes it.
+# The images are pushed when the tag is pushed, before the draft is
+# published; they carry the version tag only, never "latest".
 # No release has been made with this workflow yet.
 name: Release
 
@@ -23,8 +27,31 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
+  notices:
+    name: Third-party notices
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The dev shell pins go-licenses, Go and pnpm.
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      # Fails on a licence outside the allow-list of dependency-review.yml.
+      - name: Generate THIRD_PARTY_NOTICES
+        run: nix develop -c scripts/third-party-notices.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notices
+          path: THIRD_PARTY_NOTICES
+          if-no-files-found: error
+          retention-days: 7
+
   build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: notices
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -50,6 +77,9 @@ jobs:
           go-version-file: go.mod
           # A release build starts from a clean module cache.
           cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notices
       - name: Verify module checksums
         run: go mod verify
       - name: Build
@@ -73,7 +103,7 @@ jobs:
           stage="out/${name}"
           mkdir -p "${stage}" dist
           cp out/bin/* "${stage}/"
-          cp LICENSE NOTICE README.md "${stage}/"
+          cp LICENSE NOTICE THIRD_PARTY_NOTICES README.md "${stage}/"
           # Deterministic archives: fixed order, owner and timestamps.
           epoch="$(git log -1 --format=%ct)"
           find "${stage}" -exec touch --no-dereference --date="@${epoch}" {} +
@@ -91,9 +121,97 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  images:
+    name: Image scanit-${{ matrix.image }}
+    needs: notices
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # Push to ghcr.io.
+      packages: write
+      # Keyless cosign signature and the provenance attestation.
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: true
+      matrix:
+        image: [server, collector]
+    env:
+      VERSION: ${{ github.ref_name }}
+      IMAGE_KIND: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Copied into the image next to LICENSE and NOTICE.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notices
+      - name: Image name and source date
+        id: meta
+        run: |
+          set -euo pipefail
+          {
+            # Registry paths must be lower case.
+            echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/scanit-${IMAGE_KIND}"
+            echo "tag=${VERSION#v}"
+            echo "epoch=$(git log -1 --format=%ct)"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # The build stages cross-compile, so arm64 needs no emulation. BuildKit
+      # attaches an SBOM and a SLSA provenance to the image index.
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          SOURCE_DATE_EPOCH: ${{ steps.meta.outputs.epoch }}
+        with:
+          context: .
+          file: deploy/container/Containerfile.${{ matrix.image }}
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ env.VERSION }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          tags: ${{ steps.meta.outputs.name }}:${{ steps.meta.outputs.tag }}
+          push: true
+          sbom: true
+          provenance: mode=max
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign the image by digest (keyless, Sigstore)
+        env:
+          IMAGE: ${{ steps.meta.outputs.name }}@${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}"
+      - name: SLSA build provenance, stored in the registry and on GitHub
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.meta.outputs.name }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - name: Record the digest
+        env:
+          IMAGE: ${{ steps.meta.outputs.name }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          printf '%s:%s@%s\n' "${IMAGE}" "${TAG}" "${DIGEST}" | tee "image-${IMAGE_KIND}.txt" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ matrix.image }}
+          path: image-${{ matrix.image }}.txt
+          if-no-files-found: error
+          retention-days: 7
+
   release:
     name: Sign, attest and publish draft
-    needs: build
+    needs: [build, images]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -114,6 +232,17 @@ jobs:
           pattern: dist-*
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-*
+          path: images
+          merge-multiple: true
+      # Listed in SHA256SUMS, so signed and attested with the archives.
+      - name: Image references, pinned by digest
+        run: |
+          set -euo pipefail
+          LC_ALL=C sort images/*.txt > "dist/scanit_${VERSION}_images.txt"
+          cat "dist/scanit_${VERSION}_images.txt"
       - name: SBOM (CycloneDX) of the source tree and its dependencies
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:

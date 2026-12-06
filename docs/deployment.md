@@ -99,9 +99,13 @@ to skip TLS verification; that option exists only in builds made with the
 ### Verifying a release (planned)
 
 The release workflow is configured to publish, for each tag: archives for
-linux/amd64, linux/arm64, windows/amd64 and darwin/arm64, a `SHA256SUMS`
-file, a Sigstore bundle for it, a CycloneDX SBOM and a SLSA build provenance
-attestation. No release has been produced with it. The intended checks:
+linux/amd64, linux/arm64, windows/amd64 and darwin/arm64 (each with
+`LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES`), a file
+`scanit_vX.Y.Z_images.txt` naming the container images by digest (see
+[Release container images](#release-container-images-planned)), a
+`SHA256SUMS` file covering all of these, a Sigstore bundle for it, a
+CycloneDX SBOM and a SLSA build provenance attestation. No release has been
+produced with it. The intended checks:
 
 ```sh
 # 1. Integrity of the download.
@@ -410,6 +414,52 @@ Notes:
 - The server image declares the same healthcheck (`HEALTHCHECK`); Docker
   uses it, Podman keeps it only for images built with `--format docker`,
   which is why the compose file repeats it.
+
+### Release container images (planned)
+
+For each version tag the release workflow builds both images from the
+tagged source for linux/amd64 and linux/arm64 and pushes them to GitHub's
+registry:
+
+- `ghcr.io/OWNER/scanit-server:X.Y.Z`
+- `ghcr.io/OWNER/scanit-collector:X.Y.Z`
+
+Each image index is signed keylessly with cosign by the release workflow,
+carries a SLSA build provenance attestation (in the registry and on GitHub)
+and a BuildKit SBOM and provenance. The images contain `LICENSE`, `NOTICE`
+and `THIRD_PARTY_NOTICES` under `/usr/share/doc/scanit/`. There is no
+`latest` tag. No image has been published yet.
+
+A tag can be moved; a digest cannot. Deploy by digest:
+
+1. Take the reference from the release asset `scanit_vX.Y.Z_images.txt`,
+   after checking `SHA256SUMS` and its signature as above. Each line reads
+   `ghcr.io/OWNER/scanit-server:X.Y.Z@sha256:...`.
+2. Verify the signature and the provenance of that digest:
+
+   ```sh
+   # TODO(maintainers): replace OWNER/REPO with the repository's real path.
+   image=ghcr.io/OWNER/scanit-server@sha256:...
+   cosign verify "$image" \
+     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+     --certificate-identity-regexp '^https://github\.com/OWNER/REPO/\.github/workflows/release\.yml@refs/tags/v'
+   gh attestation verify "oci://$image" --repo OWNER/REPO
+   # The SBOM attached by BuildKit:
+   docker buildx imagetools inspect "$image" --format '{{ json .SBOM }}'
+   ```
+
+3. Pin the digest where the image is named. For compose, replace the
+   `build:` section and the `image:` line of the `server` service with:
+
+   ```yaml
+   image: ghcr.io/OWNER/scanit-server:X.Y.Z@sha256:...
+   ```
+
+   With both a tag and a digest, the runtime pulls by digest; the tag is a
+   reminder for people. For the collector, use the same reference in
+   `podman run` (see [Collector in a container](#collector-in-a-container)).
+4. To upgrade, repeat with the new release's file and read
+   [Upgrading](#upgrading) first.
 
 ## Collector on a Linux host (systemd)
 
