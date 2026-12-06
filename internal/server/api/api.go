@@ -23,6 +23,7 @@ import (
 	"scanit.local/scanit/internal/server/auth"
 	"scanit.local/scanit/internal/server/ingest"
 	"scanit.local/scanit/internal/server/pki"
+	"scanit.local/scanit/internal/server/sso"
 )
 
 // Request size limits.
@@ -50,6 +51,11 @@ type Config struct {
 	// NewDevicesPerHour is the budget of new devices per collector; 0 keeps
 	// the default, negative disables the limit.
 	NewDevicesPerHour int
+	// SSO is the OpenID Connect relying party; nil: single sign-on is off.
+	SSO *sso.Client
+	// LocalAdminsOnly refuses password sign-in to local accounts that are
+	// not admins (with SSO: the local admin is the break-glass account).
+	LocalAdminsOnly bool
 }
 
 func (c *Config) defaults() {
@@ -86,12 +92,18 @@ type API struct {
 	// Per account whatever the address (F-25): slows guessing spread over
 	// many addresses, never locks the account out (at most a minute).
 	loginAccountBackoff *auth.Backoff
-	enrolByIP           *auth.Limiter
-	pushByCollector     *auth.Limiter
-	renewByCollector    *auth.Limiter
-	querySlots          chan struct{}
-	ranks               rankingCache
-	warm                atomic.Bool // the start-up ranking warm-up is over (healthz: ranking ready)
+	// Wrong current passwords given to ChangeMyPassword, per account: a
+	// stolen session must not become a fast password oracle.
+	passwordBackoff *auth.Backoff
+	// Single sign-on starts and callbacks per client network: each callback
+	// can make a request to the identity provider.
+	ssoByIP          *auth.Limiter
+	enrolByIP        *auth.Limiter
+	pushByCollector  *auth.Limiter
+	renewByCollector *auth.Limiter
+	querySlots       chan struct{}
+	ranks            rankingCache
+	warm             atomic.Bool // the start-up ranking warm-up is over (healthz: ranking ready)
 }
 
 // New builds the API.
@@ -107,10 +119,12 @@ func New(pool *pgxpool.Pool, log *slog.Logger, ca *pki.CA, cfg Config) *API {
 	return &API{
 		pool: pool, log: log, ca: ca, cfg: cfg,
 		ing:                 ing,
-		sessions:            auth.Sessions{TTL: cfg.SessionTTL, Idle: cfg.SessionIdle},
+		sessions:            auth.Sessions{TTL: cfg.SessionTTL, Idle: cfg.SessionIdle, LocalAdminsOnly: cfg.LocalAdminsOnly},
 		loginBackoff:        &auth.Backoff{Free: 3, Base: time.Second, Max: 5 * time.Minute},
 		loginIPBackoff:      &auth.Backoff{Free: 20, Base: time.Second, Max: time.Minute},
 		loginAccountBackoff: &auth.Backoff{Free: 10, Base: time.Second, Max: time.Minute},
+		passwordBackoff:     &auth.Backoff{Free: 3, Base: time.Second, Max: 5 * time.Minute},
+		ssoByIP:             &auth.Limiter{Max: 30, Window: time.Minute},
 		enrolByIP:           &auth.Limiter{Max: 10, Window: time.Minute},
 		pushByCollector:     &auth.Limiter{Max: cfg.PushesPerMinute, Window: time.Minute},
 		renewByCollector:    &auth.Limiter{Max: 6, Window: time.Hour},

@@ -35,6 +35,7 @@ import {
   SiteSchema,
   ZoneSchema,
 } from '@/gen/scanit/v1/query_pb';
+import { UserService } from '@/gen/scanit/v1/users_pb';
 import { tokenize } from '@/lib/filter/tokenize';
 import { msToTs, tsToMs } from '@/lib/format';
 
@@ -43,6 +44,7 @@ import { buildDataset, hashString, mulberry32 } from './dataset';
 import { createChangeLog } from './changes';
 import { createMaintenanceMock } from './maintenance';
 import { buildDevice } from './detail';
+import { createUserService } from './users';
 import type { CompiledFilter } from './filter-eval';
 import { cidrsOverlap, compileFilter, FilterError } from './filter-eval';
 
@@ -393,7 +395,12 @@ function compile(ds: Dataset, filter: string, zones: readonly Zone[]): CompiledF
   }
 }
 
-export function createMockServer(getRole: () => string | null, now: number = Date.now()): MockServer {
+/** `getSubject` names the signed-in account for UserService; by default the demo accounts are named after their role. */
+export function createMockServer(
+  getRole: () => string | null,
+  now: number = Date.now(),
+  getSubject: () => string | null = getRole,
+): MockServer {
   const ds = buildDataset(now);
   let seq = 2000;
   // The change feed; built now for the demo site (it dates a few demo devices' first sighting).
@@ -1046,6 +1053,7 @@ export function createMockServer(getRole: () => string | null, now: number = Dat
   const transport = createRouterTransport(({ service }) => {
     service(QueryService, query);
     service(AdminService, admin);
+    service(UserService, createUserService(getSubject, getRole, now));
     service(MaintenanceService, maintenance.service);
     service(
       ChangeService,

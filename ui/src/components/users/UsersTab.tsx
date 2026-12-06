@@ -1,0 +1,582 @@
+import { Code } from '@connectrpc/connect';
+import { CircleCheck, MoreHorizontal, Plus } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+
+import type { User } from '@/api/backend';
+import { isCode } from '@/api/queries';
+import { useUserMutations, useUsers } from '@/api/users';
+import { SimpleTable, Time } from '@/components/bits';
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  CopyButton,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  errorMessage,
+  Field,
+  InlineError,
+  Input,
+  LoadingState,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+  Mono,
+  Select,
+  Spinner,
+} from '@/components/ui';
+import type { UserAccount } from '@/gen/scanit/v1/users_pb';
+import { UserKind } from '@/gen/scanit/v1/users_pb';
+import { cn } from '@/lib/cn';
+import { tsToMs } from '@/lib/format';
+
+/** What each role may do (docs/ARCHITECTURE.md). */
+export const ROLE_HELP: Record<string, string> = {
+  viewer: 'Reads the map, devices, flows and changes.',
+  operator: 'Also runs scan jobs, merges and reviews device identities, and triages changes.',
+  admin: 'Also manages sites, zones, collectors, enrolment and users.',
+};
+const ROLES = ['viewer', 'operator', 'admin'] as const;
+
+type Action = 'role' | 'reset' | 'revoke' | 'disable' | 'enable' | 'delete';
+
+const nameOf = (u: UserAccount) => u.displayName || u.subject.replace(/^[a-z]+:/, '');
+
+export function UsersTab({ me }: { me: User }) {
+  const users = useUsers();
+  const m = useUserMutations();
+  const [creating, setCreating] = useState(false);
+  const [action, setAction] = useState<{ kind: Action; user: UserAccount } | null>(null);
+  const [secret, setSecret] = useState<{ subject: string; password: string; created: boolean } | null>(null);
+  const [saved, setSaved] = useState('');
+  const triggers = useRef(new Map<string, HTMLButtonElement>());
+  // The row acted on, kept after its dialog closes: focus goes back to its actions button.
+  const lastRow = useRef('');
+  const newButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!saved) return;
+    const t = setTimeout(() => setSaved(''), 8000);
+    return () => clearTimeout(t);
+  }, [saved]);
+
+  const list = users.data ?? [];
+  const activeAdmins = list.filter((u) => u.role === 'admin' && !u.disabled).length;
+  const open = (kind: Action, user: UserAccount) => {
+    for (const mut of [m.update, m.resetPassword, m.revokeSessions, m.remove]) mut.reset();
+    lastRow.current = user.id;
+    setAction({ kind, user });
+  };
+  const close = () => setAction(null);
+  // A deleted row has no button left: the New local user button takes the focus.
+  const returnFocus = () => triggers.current.get(lastRow.current) ?? newButton.current;
+  const target = action?.user;
+
+  return (
+    <div>
+      {/* Always mounted so screen readers announce the confirmation when it appears. */}
+      <p role="status" className={cn('text-sm', saved && 'mb-3 rounded-md bg-ok-soft px-2.5 py-1.5')}>
+        {saved && <CircleCheck size={14} aria-hidden className="mr-1 inline align-[-2px]" />}
+        {saved}
+      </p>
+      <div className="mb-3 flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1 basis-72">
+          <h2 className="text-base font-semibold">Users</h2>
+          <p className="mt-0.5 max-w-3xl text-sm text-muted">
+            A <b className="font-medium text-fg">local</b> account has a scanit password. A{' '}
+            <b className="font-medium text-fg">single sign-on</b> account signs in through your identity
+            provider, which decides its role at each sign-in. Disabling an account keeps its owner out at
+            once, single sign-on included. Every change here is recorded in the audit log.
+          </p>
+        </div>
+        <Button ref={newButton} size="sm" variant="primary" onClick={() => setCreating(true)}>
+          <Plus size={14} aria-hidden /> New local user
+        </Button>
+      </div>
+      {users.isLoading ? (
+        <LoadingState label="Loading users…" />
+      ) : users.isError ? (
+        <ErrorState
+          error={users.error}
+          title={isCode(users.error, Code.PermissionDenied) ? 'Not allowed' : 'Could not load users'}
+          onRetry={() => void users.refetch()}
+        />
+      ) : !list.length ? (
+        <EmptyState title="No user">Create the first local account.</EmptyState>
+      ) : (
+        <SimpleTable
+          label="Users"
+          head={[
+            'User',
+            'Kind',
+            'Role',
+            'Status',
+            'Last sign-in',
+            'Sessions',
+            <span key="a" className="sr-only">
+              Actions
+            </span>,
+          ]}
+        >
+          {list.map((u) => {
+            const self = u.subject === me.subject;
+            const local = u.kind !== UserKind.OIDC;
+            const lastAdmin = u.role === 'admin' && !u.disabled && activeAdmins <= 1;
+            return (
+              <tr key={u.id} aria-label={`User ${u.subject}`}>
+                <td>
+                  <span className="font-medium">{nameOf(u)}</span>
+                  {self && (
+                    <Badge tone="accent" className="ml-1">
+                      you
+                    </Badge>
+                  )}
+                  <div className="text-muted">
+                    <Mono>{u.subject}</Mono>
+                  </div>
+                  {u.email && <div className="text-muted">{u.email}</div>}
+                </td>
+                <td>{local ? 'Local' : 'Single sign-on'}</td>
+                <td>
+                  <Badge tone={u.role === 'admin' ? 'accent' : 'neutral'}>{u.role}</Badge>
+                </td>
+                <td>
+                  {u.disabled ? (
+                    <Badge tone="danger">disabled</Badge>
+                  ) : u.mustChangePassword ? (
+                    <Badge tone="warn">must change password</Badge>
+                  ) : (
+                    <Badge tone="ok">active</Badge>
+                  )}
+                </td>
+                <td>
+                  <Time ms={tsToMs(u.lastLogin)} />
+                  {!u.lastLogin && <span className="sr-only">never</span>}
+                </td>
+                <td className="tabular-nums">{u.activeSessions}</td>
+                <td className="text-right">
+                  <Menu>
+                    <MenuTrigger asChild>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Actions for ${u.subject}`}
+                        ref={(el) => {
+                          if (el) triggers.current.set(u.id, el);
+                          else triggers.current.delete(u.id);
+                        }}
+                      >
+                        <MoreHorizontal size={16} aria-hidden />
+                      </Button>
+                    </MenuTrigger>
+                    <MenuContent align="end">
+                      {local && (
+                        <MenuItem disabled={self} onSelect={() => open('role', u)}>
+                          Change role…
+                        </MenuItem>
+                      )}
+                      {local && (
+                        <MenuItem disabled={self} onSelect={() => open('reset', u)}>
+                          Reset password…
+                        </MenuItem>
+                      )}
+                      <MenuItem disabled={u.activeSessions === 0} onSelect={() => open('revoke', u)}>
+                        Sign out everywhere…
+                      </MenuItem>
+                      <MenuSeparator />
+                      {u.disabled ? (
+                        <MenuItem onSelect={() => open('enable', u)}>Enable</MenuItem>
+                      ) : (
+                        <MenuItem disabled={self || lastAdmin} onSelect={() => open('disable', u)}>
+                          Disable…
+                        </MenuItem>
+                      )}
+                      <MenuItem
+                        disabled={self || lastAdmin}
+                        className="text-danger"
+                        onSelect={() => open('delete', u)}
+                      >
+                        Delete…
+                      </MenuItem>
+                    </MenuContent>
+                  </Menu>
+                </td>
+              </tr>
+            );
+          })}
+        </SimpleTable>
+      )}
+      <p className="mt-2 text-xs text-muted">
+        Your own role, account and password are changed elsewhere: another admin changes your role, and you
+        change your password from your account menu. The last active admin can be neither demoted, disabled
+        nor deleted.
+      </p>
+
+      <CreateUserDialog
+        open={creating}
+        onOpenChange={setCreating}
+        onCreated={(subject, password) => {
+          setCreating(false);
+          setSecret({ subject, password, created: true });
+          setSaved(`Account ${subject} created.`);
+        }}
+      />
+      <OneTimePasswordDialog secret={secret} onClose={() => setSecret(null)} />
+      <RoleDialog
+        user={action?.kind === 'role' ? target : undefined}
+        lastAdmin={!!target && target.role === 'admin' && activeAdmins <= 1}
+        onClose={close}
+        returnFocus={returnFocus}
+        onSaved={(u, role) => setSaved(`${u.subject} is now ${role}. Their sessions were ended.`)}
+      />
+      <ConfirmDialog
+        open={action?.kind === 'reset'}
+        onOpenChange={(o) => !o && close()}
+        returnFocus={returnFocus}
+        title={`Reset the password of ${target?.subject ?? ''}?`}
+        description="Their current password stops working and their sessions end. You get a one-time password to give them; at their next sign-in they must choose their own."
+        confirmLabel="Reset password"
+        busy={m.resetPassword.isPending}
+        error={m.resetPassword.isError ? errorMessage(m.resetPassword.error) : undefined}
+        onConfirm={() =>
+          target &&
+          m.resetPassword.mutate(target.id, {
+            onSuccess: (res) => {
+              const subject = target.subject;
+              close();
+              setSecret({ subject, password: res.oneTimePassword, created: false });
+              setSaved(`Password of ${subject} reset.`);
+            },
+          })
+        }
+      />
+      <ConfirmDialog
+        open={action?.kind === 'revoke'}
+        onOpenChange={(o) => !o && close()}
+        returnFocus={returnFocus}
+        title={`Sign ${target?.subject ?? ''} out everywhere?`}
+        description="Every session of this account ends now, in every browser, and its remembered browsers are forgotten. The account stays usable: its owner can sign in again."
+        confirmLabel="Sign out everywhere"
+        busy={m.revokeSessions.isPending}
+        error={m.revokeSessions.isError ? errorMessage(m.revokeSessions.error) : undefined}
+        onConfirm={() =>
+          target &&
+          m.revokeSessions.mutate(target.id, {
+            onSuccess: (res) => {
+              close();
+              setSaved(`${res.sessionsEnded} session(s) of ${target.subject} ended.`);
+            },
+          })
+        }
+      />
+      <ConfirmDialog
+        open={action?.kind === 'disable'}
+        onOpenChange={(o) => !o && close()}
+        returnFocus={returnFocus}
+        title={`Disable ${target?.subject ?? ''}?`}
+        description={
+          target?.kind === UserKind.OIDC
+            ? 'Their sessions end now and they can no longer sign in, even when the identity provider lets them through. Enable the account to let them back in.'
+            : 'Their sessions end now and they can no longer sign in. The account and its history are kept: enable it to let them back in.'
+        }
+        confirmLabel="Disable account"
+        busy={m.update.isPending}
+        error={action?.kind === 'disable' && m.update.isError ? errorMessage(m.update.error) : undefined}
+        onConfirm={() =>
+          target &&
+          m.update.mutate(
+            { id: target.id, disabled: true },
+            {
+              onSuccess: () => {
+                close();
+                setSaved(`${target.subject} is disabled.`);
+              },
+            },
+          )
+        }
+      />
+      <Dialog
+        open={action?.kind === 'enable'}
+        onOpenChange={(o) => !o && close()}
+        returnFocus={returnFocus}
+        title={`Enable ${target?.subject ?? ''}?`}
+        description="They can sign in again with their current password or through single sign-on."
+        footer={
+          <>
+            <Button onClick={close}>Cancel</Button>
+            <Button
+              variant="primary"
+              disabled={m.update.isPending}
+              onClick={() =>
+                target &&
+                m.update.mutate(
+                  { id: target.id, disabled: false },
+                  {
+                    onSuccess: () => {
+                      close();
+                      setSaved(`${target.subject} is enabled.`);
+                    },
+                  },
+                )
+              }
+            >
+              {m.update.isPending && <Spinner />} Enable account
+            </Button>
+          </>
+        }
+      >
+        {action?.kind === 'enable' && m.update.isError && (
+          <InlineError message={errorMessage(m.update.error)} />
+        )}
+      </Dialog>
+      <ConfirmDialog
+        open={action?.kind === 'delete'}
+        onOpenChange={(o) => !o && close()}
+        returnFocus={returnFocus}
+        title={`Delete ${target?.subject ?? ''}?`}
+        description={
+          target?.kind === UserKind.OIDC
+            ? 'The account, its sessions and its saved state are removed; the audit log keeps its name. A single sign-on account is created again at its next sign-in: disable it instead to keep its owner out.'
+            : 'The account, its sessions and its saved state are removed; the audit log keeps its name. This cannot be undone.'
+        }
+        confirmLabel="Delete account"
+        busy={m.remove.isPending}
+        error={m.remove.isError ? errorMessage(m.remove.error) : undefined}
+        onConfirm={() =>
+          target &&
+          m.remove.mutate(target.id, {
+            onSuccess: () => {
+              close();
+              setSaved(`${target.subject} is deleted.`);
+            },
+          })
+        }
+      />
+    </div>
+  );
+}
+
+function RoleSelect({
+  id,
+  describedBy,
+  value,
+  onChange,
+}: {
+  id: string;
+  describedBy?: string;
+  value: string;
+  onChange: (r: string) => void;
+}) {
+  return (
+    <Select id={id} aria-describedby={describedBy} value={value} onChange={(e) => onChange(e.target.value)}>
+      {ROLES.map((r) => (
+        <option key={r} value={r}>
+          {r}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+function CreateUserDialog({
+  open,
+  onOpenChange,
+  onCreated,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCreated: (subject: string, password: string) => void;
+}) {
+  const { create } = useUserMutations();
+  const [username, setUsername] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState('viewer');
+  useEffect(() => {
+    if (open) {
+      setUsername('');
+      setDisplayName('');
+      setEmail('');
+      setRole('viewer');
+      create.reset();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="New local user"
+      description="scanit makes a one-time password, shown once, for you to hand over. The new user must choose their own password at the first sign-in."
+    >
+      <form
+        className="flex flex-col gap-3"
+        aria-label="New local user"
+        onSubmit={(e) => {
+          e.preventDefault();
+          create.mutate(
+            { username: username.trim(), displayName, email, role },
+            { onSuccess: (res) => onCreated(res.user?.subject ?? username, res.oneTimePassword) },
+          );
+        }}
+      >
+        <Field label="User name" hint="Letters, digits, '.', '_', '-' or '@'; used to sign in.">
+          {(id, describedBy) => (
+            <Input
+              id={id}
+              required
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={64}
+              pattern="[A-Za-z0-9._@\-]+"
+              aria-describedby={describedBy}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+          )}
+        </Field>
+        <Field label="Display name (optional)">
+          {(id) => (
+            <Input
+              id={id}
+              maxLength={200}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+            />
+          )}
+        </Field>
+        <Field label="E-mail (optional)">
+          {(id) => (
+            <Input
+              id={id}
+              type="email"
+              autoComplete="off"
+              maxLength={320}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          )}
+        </Field>
+        <Field label="Role" hint={ROLE_HELP[role]}>
+          {(id, describedBy) => (
+            <RoleSelect id={id} describedBy={describedBy} value={role} onChange={setRole} />
+          )}
+        </Field>
+        {create.isError && <InlineError message={errorMessage(create.error)} />}
+        <div className="flex justify-end gap-2">
+          <Button type="button" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={create.isPending}>
+            {create.isPending && <Spinner />} Create user
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function RoleDialog({
+  user,
+  lastAdmin,
+  onClose,
+  onSaved,
+  returnFocus,
+}: {
+  user: UserAccount | undefined;
+  lastAdmin: boolean;
+  onClose: () => void;
+  onSaved: (u: UserAccount, role: string) => void;
+  returnFocus: () => HTMLElement | null | undefined;
+}) {
+  const { update } = useUserMutations();
+  const [role, setRole] = useState(user?.role ?? 'viewer');
+  const [shown, setShown] = useState<string | undefined>(undefined);
+  if (user && shown !== user.id) {
+    setShown(user.id);
+    setRole(user.role);
+    update.reset();
+  }
+  const demotesLastAdmin = lastAdmin && role !== 'admin';
+  return (
+    <Dialog
+      open={!!user}
+      onOpenChange={(o) => !o && onClose()}
+      returnFocus={returnFocus}
+      title={`Change the role of ${user?.subject ?? ''}`}
+      description="The new role applies at once: the account's sessions end and its owner signs in again."
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            disabled={!user || role === user.role || demotesLastAdmin || update.isPending}
+            onClick={() =>
+              user &&
+              update.mutate(
+                { id: user.id, role },
+                {
+                  onSuccess: () => {
+                    onClose();
+                    onSaved(user, role);
+                  },
+                },
+              )
+            }
+          >
+            {update.isPending && <Spinner />} Change role
+          </Button>
+        </>
+      }
+    >
+      <Field label="Role" hint={ROLE_HELP[role]}>
+        {(id, describedBy) => (
+          <RoleSelect id={id} describedBy={describedBy} value={role} onChange={setRole} />
+        )}
+      </Field>
+      {demotesLastAdmin && (
+        <p role="alert" className="mt-2 text-sm text-warn">
+          This is the last active admin: make another account admin first.
+        </p>
+      )}
+      {update.isError && <InlineError className="mt-2" message={errorMessage(update.error)} />}
+    </Dialog>
+  );
+}
+
+function OneTimePasswordDialog({
+  secret,
+  onClose,
+}: {
+  secret: { subject: string; password: string; created: boolean } | null;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      open={!!secret}
+      onOpenChange={(o) => !o && onClose()}
+      title={
+        secret?.created ? `Account ${secret.subject} created` : `New one-time password for ${secret?.subject}`
+      }
+      description="This password is shown only now: scanit keeps a hash, never the password. Give it to its owner by a safe channel (in person or by phone, not in the same message as the user name). They must choose their own password at the next sign-in."
+      footer={
+        <Button variant="primary" onClick={onClose}>
+          Done
+        </Button>
+      }
+    >
+      {secret && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="sr-only">One-time password:</span>
+          <code className="rounded-md bg-surface-2 px-2.5 py-1.5 font-mono text-base tracking-wide select-all">
+            {secret.password}
+          </code>
+          <CopyButton value={secret.password} label="Copy password" />
+        </div>
+      )}
+    </Dialog>
+  );
+}

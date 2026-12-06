@@ -145,3 +145,34 @@ func TestBoundedMemoryEvictsOldest(t *testing.T) {
 		t.Fatalf("limiter grew to %d entries", len(l.entries))
 	}
 }
+
+func TestGeneratePassword(t *testing.T) {
+	seen := map[string]bool{}
+	for range 200 {
+		p := GeneratePassword()
+		if len(p) != 23 || CheckPassword(p) != nil || strings.Count(p, "-") != 3 || strings.ContainsAny(p, "01lIoO") {
+			t.Fatalf("one-time password %q", p)
+		}
+		if seen[p] {
+			t.Fatal("repeated one-time password")
+		}
+		seen[p] = true
+	}
+}
+
+func TestOIDCSubject(t *testing.T) {
+	for in, want := range map[string]string{
+		"Alice":             "oidc:alice",
+		"alice@example.com": "oidc:alice@example.com",
+		"Jean Dupont":       "oidc:jean_dupont",
+		"":                  "oidc:user",
+		"x/../y":            "oidc:x_.._y",
+	} {
+		if got := OIDCSubject(in); got != want {
+			t.Errorf("OIDCSubject(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := OIDCSubject(strings.Repeat("a", 100)); len(got) != len("oidc:")+64 {
+		t.Errorf("long name not cut: %d", len(got))
+	}
+}

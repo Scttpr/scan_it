@@ -35,7 +35,7 @@ collector --(HTTPS + mTLS, outbound only)--> server <--(HTTPS + session)--> UI
 | Listener | Default | Auth | Serves |
 |---|---|---|---|
 | Collector API | `:8443` | TLS; client certificate required except for `Enroll` | `scanit.v1.CollectorService` |
-| User API | `:8080` | Session cookie | `scanit.v1.QueryService`, `scanit.v1.AdminService`, `scanit.v1.ChangeService`, `scanit.v1.MaintenanceService`, `/auth/*`, optionally the UI files |
+| User API | `:8080` | Session cookie | `scanit.v1.QueryService`, `scanit.v1.AdminService`, `scanit.v1.ChangeService`, `scanit.v1.MaintenanceService`, `scanit.v1.UserService`, `/auth/*`, optionally the UI files |
 
 The collector API terminates mTLS itself and must never sit behind a proxy
 that terminates TLS, because the client certificate is the collector's
@@ -49,19 +49,57 @@ HTTP does not work beyond local development.
 | Endpoint | Body | Result |
 |---|---|---|
 | `POST /auth/login` | `{"username","password"}` | `204`, sets `__Host-scanit_session` (HttpOnly, Secure, SameSite=Strict) |
-| `POST /auth/logout` | none | `204` |
-| `GET /auth/me` | none | `{"subject","email","role"}` or `401` |
+| `POST /auth/logout` | none | `204`; for a single sign-on session whose provider advertises an `end_session_endpoint`, `200 {"end_session_url"}` (RP-initiated logout, the UI goes there) |
+| `GET /auth/me` | none | `{"subject","email","role","kind","display_name","must_change_password"}` or `401` |
+| `GET /auth/config` | none | Public: `{"sso","sso_name","local_login"}` (`local_login` is `all` or `admins`) |
+| `GET /auth/oidc/start?return=<path>` | none | Single sign-on only (else `404`): sets the flow cookie `__Host-scanit_sso` (HttpOnly, Secure, SameSite=Lax, 10 minutes) and redirects to the identity provider |
+| `GET /auth/oidc/callback` | none | Clears the flow cookie, verifies the answer, sets the same session cookie as a password login and redirects (`303`) to the return path; on failure to `/?sso_error=<code>` |
 
-State-changing requests (AdminService, ChangeService, MaintenanceService, `/auth/login`,
-`/auth/logout`) must carry the header `X-Scanit-Csrf: 1`; the server
-rejects them otherwise. Roles: `viewer` (read), `operator` (jobs, merges),
-`admin` (everything). OIDC is planned and will sit beside local accounts.
+State-changing requests (AdminService, ChangeService, MaintenanceService,
+UserService, `/auth/login`, `/auth/logout`) must carry the header `X-Scanit-Csrf: 1`; the
+server rejects them otherwise. The two single sign-on endpoints are top-level
+browser navigations (GET) and are protected by the state, nonce and PKCE
+verifier bound to the flow cookie instead.
+
+**Accounts.** A *local* account (`local:<name>`) has an argon2id password.
+A *single sign-on* account (`oidc:<name>`) is identified by the issuer and
+`sub` claim of its ID tokens, never by its name, and has no password. Single
+sign-on is OpenID Connect, authorization code flow with PKCE (S256), state
+and nonce, against one issuer found by discovery, for a confidential client
+(`internal/server/sso`, on `github.com/coreos/go-oidc/v3` and
+`golang.org/x/oauth2`). The ID token is verified for signature (RSA, ECDSA
+or EdDSA only), issuer, audience, `azp`, expiry and nonce. A configured
+claim (`--oidc-role-claim`, a string or a list) maps to a role through
+`--oidc-role-map`; the highest match wins; without a match the sign-in is
+refused unless `--oidc-default-role` is `viewer` or `operator` (never
+`admin`). The role is re-evaluated at every sign-in, and a change ends the
+account's other sessions. The account is created at its first sign-in. An
+account disabled in scanit is refused whatever the provider says. With
+`--local-login-admins-only`, password sign-in is refused to local accounts
+that are not admins (the local admin is the break-glass account). A session
+whose password is a one-time password set by an admin may call nothing but
+`ChangeMyPassword` until it is changed.
+
+Roles: `viewer` (read), `operator` (jobs, merges, triage), `admin`
+(everything, users included).
 
 | AdminService RPC | Minimum role |
 |---|---|
 | `ListCollectors`, `ListJobs` | viewer |
 | `CreateJob`, `MergeDevices`, `SplitDevice`, `ListMergeCandidates`, `DismissMergeCandidate`, `UndoMerge`, `ListQuarantinedSightings`, `ResolveQuarantinedSighting` | operator |
 | `CreateSite`, `UpsertZone`, `CreateEnrolmentToken`, `RevokeCollector` | admin |
+
+| UserService RPC (`proto/scanit/v1/users.proto`) | Minimum role |
+|---|---|
+| `ChangeMyPassword` (the caller's own password, local accounts; needs the current password) | viewer |
+| `ListUsers`, `CreateUser`, `UpdateUser`, `ResetPassword`, `RevokeUserSessions`, `DeleteUser` | admin |
+
+Every UserService call is audited like AdminService calls. An admin can
+never demote, disable, delete or reset the password of their own account,
+nor demote, disable or delete the last active admin. A role change, a
+disable or a password reset ends the account's sessions and forgets its
+known browsers. The role, name and e-mail of a single sign-on account come
+from the provider; only its disabled state is managed in scanit.
 
 | ChangeService RPC (`proto/scanit/v1/changes.proto`) | Minimum role |
 |---|---|

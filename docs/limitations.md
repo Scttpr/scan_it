@@ -73,10 +73,6 @@ Known at the release candidate and deferred:
   folds zones into groups (name pattern, Purdue level or kind), which keeps
   the overview readable; opening a group of 50 zones draws 50 boxes again,
   with short titles. Open one zone of it, or filter the map (`zone:`).
-- **No Users page.** Accounts are created and changed on the server:
-  `scanit-server admin create-user` (also to change a password or a role),
-  `admin set-password`, `admin revoke-sessions`
-  (see [deployment.md](deployment.md)).
 - **The collector API address on the enrolment form is an assumption.** The
   server does not publish it: the form derives it from the page's address
   and the default collector port 8443. Check it is the address collectors
@@ -98,7 +94,12 @@ long-running installation has been measured.
 
 ## Not done
 
-- Single sign-on (OIDC); only local accounts exist.
+- Single sign-on limits: one identity provider; the role claim must be in
+  the ID token (the userinfo endpoint is not read); no back-channel logout,
+  so a person removed at the provider keeps an open scanit session until it
+  expires or an admin disables the account; no SAML.
+- The audit log, including user administration, is read in the database
+  only: there is no audit page.
 - Vulnerability matching (roadmap "later").
 - Signed or encrypted offline bundles.
 - Rotation of the internal CA.
