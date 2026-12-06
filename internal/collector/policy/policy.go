@@ -15,8 +15,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	scanitv1 "scanit.local/scanit/gen/scanit/v1"
+	"scanit.local/scanit/internal/window"
 )
 
 // Defaults applied when neither policy gives a value.
@@ -59,6 +61,10 @@ type Local struct {
 	// server.
 	AllowServiceDetection bool `json:"allow_service_detection"`
 	AllowOSDetection      bool `json:"allow_os_detection"`
+	// ActiveWindows, when present, restricts active jobs to these
+	// maintenance windows, on top of any the server requires. Present but
+	// empty means no active job at all.
+	ActiveWindows []LocalWindow `json:"active_windows"`
 }
 
 // LoadLocal reads and strictly validates a local policy file. Unknown fields
@@ -99,6 +105,9 @@ func ParseLocal(raw []byte) (*Local, error) {
 	}
 	if l.MaxNmapTiming != nil && *l.MaxNmapTiming > hardMaxTiming {
 		return nil, fmt.Errorf("local policy: max_nmap_timing %d is out of range 0..5", *l.MaxNmapTiming)
+	}
+	if _, err := parseLocalWindows(l.ActiveWindows); err != nil {
+		return nil, fmt.Errorf("local policy: %w", err)
 	}
 	return &l, nil
 }
@@ -163,6 +172,12 @@ type Effective struct {
 	CollectAccessAccounts bool
 
 	HasLocal bool
+
+	// Maintenance windows: each layer that requires one must be open.
+	serverWindowed bool
+	serverWindows  []window.Interval
+	localWindowed  bool
+	localWindows   []window.Window
 }
 
 // Combine merges the server policy (nil when the server sent none) with the
@@ -193,6 +208,10 @@ func Combine(server *scanitv1.Policy, local *Local) *Effective {
 	e.CollectSNMPContact = server.GetCollectSnmpContact()
 	e.CollectDomains = server.GetCollectDomains()
 	e.CollectAccessAccounts = server.GetCollectAccessAccounts()
+	if server.GetActiveRequiresWindow() {
+		e.serverWindowed = true
+		e.serverWindows = windowsFromServer(server)
+	}
 
 	// Numeric limits. Each side's value defaults to the collector default
 	// when it gives none, the stricter of the two applies, and nothing
@@ -234,6 +253,14 @@ func Combine(server *scanitv1.Policy, local *Local) *Effective {
 		e.AllowOSDetection = e.AllowOSDetection && local.AllowOSDetection
 		e.CollectProcessArgs = e.CollectProcessArgs && local.AllowProcessArgs
 		e.CollectUsernames = e.CollectUsernames && local.AllowUsernames
+		if local.ActiveWindows != nil {
+			e.localWindowed = true
+			ws, err := parseLocalWindows(local.ActiveWindows)
+			if err != nil {
+				e.invalid = "local policy: " + err.Error()
+			}
+			e.localWindows = ws
+		}
 	}
 	if local == nil {
 		e.AllowServiceDetection, e.AllowOSDetection = false, false
@@ -286,6 +313,9 @@ type Decision struct {
 	// Targets are the validated, canonical targets (CIDR form), IPv4 first.
 	// Empty for jobs that send nothing on the network.
 	Targets []netip.Prefix
+	// WindowEnd, when set, is when an allowed active job must stop: the end
+	// of the open maintenance window minus the clock-skew margin.
+	WindowEnd time.Time
 }
 
 func reject(format string, args ...any) Decision {
@@ -343,6 +373,10 @@ func (e *Effective) CheckActive(rawTargets []string, maxAddrs uint64) Decision {
 	if e.invalid != "" {
 		return reject("policy cannot be enforced safely: %s", e.invalid)
 	}
+	windowEnd, reason := e.checkWindow(now())
+	if reason != "" {
+		return reject("%s", reason)
+	}
 	if len(rawTargets) == 0 {
 		return reject("job has no targets")
 	}
@@ -387,7 +421,7 @@ func (e *Effective) CheckActive(rawTargets []string, maxAddrs uint64) Decision {
 	for _, r := range merged {
 		prefixes = append(prefixes, rangeToPrefixes(r)...)
 	}
-	return Decision{Allowed: true, Targets: prefixes}
+	return Decision{Allowed: true, Targets: prefixes, WindowEnd: windowEnd}
 }
 
 func sizeString(n uint64) string {
