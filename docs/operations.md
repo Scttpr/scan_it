@@ -15,8 +15,8 @@ when something is compromised. Installation is in
 | Role | Can |
 |---|---|
 | `viewer` | Read the map, devices, conversations and summaries. Process lists of workstations and mobiles, remote-access accounts and domains contacted by personal machines are withheld. |
-| `operator` | Everything a viewer can, without the withholding; create jobs; work the review queues (merge candidates, quarantined sightings, undo a merge). |
-| `admin` | Everything; sites, zones and their policies, enrolment tokens, revoking collectors, users. |
+| `operator` | Everything a viewer can, without the withholding; create jobs (inside a maintenance window where the zone requires one); work the review queues (merge candidates, quarantined sightings, undo a merge). |
+| `admin` | Everything; sites, zones and their policies, maintenance windows, enrolment tokens, revoking collectors, users. |
 
 ## Users
 
@@ -153,6 +153,55 @@ After an upgrade from a version before the fourth review, device
 placements made by earlier versions are marked unreviewed and are not
 treated as authoritative until a collector of the zone sees the device again
 or an operator confirms it.
+
+## Maintenance windows
+
+In a zone that requires one (by default every OT zone), active jobs (nmap
+scans, SNMP walks) are created, handed out and run only while a
+maintenance window is open; the collector stops a job still running when
+the window closes. The rule and its limits: [ot-safety.md](ot-safety.md#maintenance-windows).
+
+Manage windows in the web app (Administration, Sites and zones, Maintenance
+windows: admin role; the state of each zone is visible to every role in the
+job form) or on the server host:
+
+```sh
+# Every Tuesday and Thursday, 02:00 to 04:00 Paris time, in zone cell-2.
+scanit-server admin maintenance-window add --site Plant --zone cell-2 \
+  --label "weekly OT maintenance, agreed with the automation team" \
+  --days tue,thu --start 02:00 --duration 2h --time-zone Europe/Paris
+# Once, for every zone of the site.
+scanit-server admin maintenance-window add --site Plant --label "annual shutdown" \
+  --from 2026-12-24T06:00:00+01:00 --until 2026-12-24T18:00:00+01:00
+# Requirement per zone, whether a window is open now, and the windows.
+scanit-server admin maintenance-window list --site Plant
+scanit-server admin maintenance-window delete --id <id from list>
+# An IT zone can be made to require a window; an OT zone can be exempted.
+scanit-server admin maintenance-window require --site Plant --zone lab \
+  --requirement required   # or not-required, or default
+```
+
+Every change is in the audit log (`UpsertMaintenanceWindow`,
+`DeleteMaintenanceWindow`, `SetZoneWindowRequirement`; the last records the
+value before and after). Exempting an OT zone is the sensitive direction:
+review those entries.
+
+What operators see:
+
+- The job form says whether the collector's zone has a window open now, or
+  when the next one is, and does not let an active job be created outside
+  one. The server refuses it anyway (`refused by the safety policy: ... no
+  maintenance window is open now (next: ...)`).
+- A job that was still pending when the window closed is rejected when the
+  collector polls ("refused by the server when handing out"), never kept
+  for the next window.
+- A job stopped by the collector at the window end is failed with "stopped
+  at the end of the maintenance window"; its observations until then are
+  kept.
+- A collector whose local policy file lists `active_windows` rejects a job
+  outside them with `outside a maintenance window: the local policy file's
+  active_windows are closed`. Its `status` command shows which side requires
+  windows.
 
 ## Collectors
 

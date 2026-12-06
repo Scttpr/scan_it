@@ -52,6 +52,7 @@ import type { Collector, JobRecord, Zone } from '@/gen/scanit/v1/query_pb';
 import { ZoneSchema } from '@/gen/scanit/v1/query_pb';
 import { reusedRanges } from '@/components/assess/logic';
 import { UsersTab } from '@/components/users/UsersTab';
+import { JobWindowNotice, MaintenanceSection, useJobWindow } from '@/components/MaintenanceWindows';
 import { cn } from '@/lib/cn';
 import { formatDateTime, tsToMs } from '@/lib/format';
 import type { HealthState } from '@/lib/health';
@@ -300,6 +301,10 @@ function ZonesTab() {
             );
           })}
         </SimpleTable>
+      )}
+
+      {siteId && !!zones.data?.length && (
+        <MaintenanceSection siteId={siteId} zones={zones.data} onSaved={setSaved} />
       )}
 
       {editing && siteId && (
@@ -1109,6 +1114,10 @@ function JobDialog({
     .map((t) => t.trim())
     .filter(Boolean);
   const safety = createJob.isError && isCode(createJob.error, Code.FailedPrecondition);
+  const windowRefusal = safety && /maintenance window/.test(errorMessage(createJob.error));
+  // Active jobs in a zone that requires a maintenance window wait for it (checked again by the server).
+  const { siteId } = useSite();
+  const win = useJobWindow(siteId, jobZone?.id);
   return (
     <Dialog
       open
@@ -1122,7 +1131,7 @@ function JobDialog({
             variant="primary"
             type="submit"
             form="job-form"
-            disabled={createJob.isPending || !collectorId || !list.length}
+            disabled={createJob.isPending || !collectorId || !list.length || win.blocked}
           >
             {createJob.isPending && <Spinner />} Create job
           </Button>
@@ -1275,6 +1284,9 @@ function JobDialog({
             )}
           </Field>
         )}
+        <div aria-live="polite">
+          {jobZone && <JobWindowNotice zoneName={jobZone.name} verdict={win.verdict} />}
+        </div>
         {createJob.isError &&
           (safety ? (
             <div role="alert" className="rounded-md border border-danger bg-danger-soft p-3 text-sm">
@@ -1283,8 +1295,9 @@ function JobDialog({
               </p>
               <p className="mt-1 break-words">{errorMessage(createJob.error)}</p>
               <p className="mt-1 text-xs text-muted">
-                Nothing was sent. Change the targets. If this subnet really may be scanned, an admin has to
-                opt it in in the zone settings (Active scanning).
+                {windowRefusal
+                  ? 'Nothing was sent. Create the job while a maintenance window of the zone is open.'
+                  : 'Nothing was sent. Change the targets. If this subnet really may be scanned, an admin has to opt it in in the zone settings (Active scanning).'}
               </p>
             </div>
           ) : (

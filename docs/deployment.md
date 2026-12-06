@@ -353,7 +353,9 @@ written to the audit log. Its switches:
 | `--collect-domains`, `--collect-access-accounts` | Keep DNS/TLS names and remote-access account names from this zone, off by default; the collector must be told too (`--sensor-collect-domains`, `--collect-access-accounts`). Switching `--collect-access-accounts=false` also clears the accounts already stored for the zone. |
 
 A zone has no scan policy by default, so no active job is accepted for it.
-A zone marked passive-only accepts none whatever the policy says.
+A zone marked passive-only accepts none whatever the policy says. An OT zone
+also accepts active jobs only while one of its maintenance windows is open
+(`admin maintenance-window`, [ot-safety.md](ot-safety.md#maintenance-windows)).
 
 `create-token --modes` fixes what the collector may enrol as (`netgear`,
 `flow`, `scan`, `sensor`, `agent`, `import`); it is required. The
@@ -367,6 +369,7 @@ Other administration commands:
 |---|---|
 | `scanit-server admin undo-merge --decision <id> --reason <text>` | Reverse a recorded device merge (`merge_decisions.id`); operators can also do it with the `UndoMerge` RPC. It does not reverse an address move. What comes back and what stays on the survivor: docs/operations.md, "Merge candidates". |
 | `scanit-server admin zone-summary --site <name> --hours 24` | Prototype of the aggregated zone-to-zone flow summary, with its timing; `--explain` prints the query plan. |
+| `scanit-server admin maintenance-window list\|add\|delete\|require` | Maintenance windows for active jobs and the per-zone requirement; see [operations.md](operations.md#maintenance-windows). |
 
 Commands that use the internal CA need the server's data directory, given
 as `--data-dir` or `SCANIT_DATA_DIR`: `admin create-token` (to print the
@@ -747,6 +750,7 @@ CIDRs are errors, so a typing mistake cannot silently loosen the policy.
 | `allow_os_detection` | boolean | Allows nmap `-O`, if the zone allows it too. Default false. |
 | `allow_process_args` | boolean | Privacy switch. Collection happens only if this **and** the server policy enable it. |
 | `allow_usernames` | boolean | Privacy switch, same rule. |
+| `active_windows` | list of windows | Optional. When present, an active job may only start, and is stopped, inside one of these windows **and** inside a window the server requires for the zone. Present but empty: no active job. Absent: no local window restriction. See below. |
 
 Rules:
 
@@ -770,6 +774,22 @@ Rules:
 - Targets in reserved and translated ranges are refused whatever the
   policies allow: loopback, link-local, multicast, broadcast, `0.0.0.0/8`,
   IPv4-compatible IPv6, NAT64, 6to4 and Teredo.
+
+A window in `active_windows` is weekly or one-off. Weekly: `days` (`mon`
+to `sun`), `start_time` (`HH:MM`, 24-hour, local time of `time_zone`),
+`duration_minutes` (1 to 10,080) and `time_zone` (an explicit IANA name;
+`Local` is refused). One-off: `starts_at` and `ends_at` in RFC 3339, at most
+31 days apart. `label` is free text for people. A two-minute margin applies
+at both ends ([ot-safety.md](ot-safety.md#maintenance-windows)).
+
+```json
+"active_windows": [
+  {"label": "weekly OT maintenance", "days": ["tue", "thu"], "start_time": "02:00",
+   "duration_minutes": 120, "time_zone": "Europe/Paris"},
+  {"label": "annual shutdown", "starts_at": "2026-12-24T06:00:00+01:00",
+   "ends_at": "2026-12-24T18:00:00+01:00"}
+]
+```
 
 ## Collector credentials
 

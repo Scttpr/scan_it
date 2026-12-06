@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { createContext, useContext, useMemo } from 'react';
 
 import { ChangeService } from '@/gen/scanit/v1/changes_pb';
+import { MaintenanceService } from '@/gen/scanit/v1/maintenance_pb';
 import { AdminService, QueryService } from '@/gen/scanit/v1/query_pb';
 import { UserService } from '@/gen/scanit/v1/users_pb';
 
@@ -17,6 +18,8 @@ interface Api {
   changes: Client<typeof ChangeService>;
   /** User administration (admin) and the caller's own password (`scanit.v1.UserService`). */
   users: Client<typeof UserService>;
+  /** Maintenance windows for active jobs (`scanit.v1.MaintenanceService`). */
+  maintenance: Client<typeof MaintenanceService>;
 }
 
 const ApiContext = createContext<Api | null>(null);
@@ -29,6 +32,7 @@ export function ApiProvider({ backend, children }: { backend: Backend; children:
       admin: createClient(AdminService, backend.transport),
       changes: createClient(ChangeService, backend.transport),
       users: createClient(UserService, backend.transport),
+      maintenance: createClient(MaintenanceService, backend.transport),
     }),
     [backend],
   );

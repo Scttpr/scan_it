@@ -31,10 +31,14 @@ var descriptions = map[string]string{
 	"admin list-sessions": "List user sessions (active ones unless --all), most recently used first. The session id\nshown is the first 12 hex digits of the stored hash, enough for revoke-sessions --session.",
 	"admin revoke-sessions": "End sessions: every session of --username, one --session (id prefix from list-sessions),\n" +
 		"or every session of every user (--everyone). With --username or --everyone the known browsers\nof the accounts are forgotten too, unless --keep-known-devices.",
-	"admin create-token": "Create a one-time collector enrolment token (printed once).",
-	"admin zone-policy":  "Show or change the active-scan and privacy policy of a zone; only the flags given change.",
-	"admin undo-merge":   "Undo a recorded device merge.",
-	"admin zone-summary": "Print the aggregated zone-to-zone flow summary of a site, with timing (diagnostics).",
+	"admin create-token":               "Create a one-time collector enrolment token (printed once).",
+	"admin zone-policy":                "Show or change the active-scan and privacy policy of a zone; only the flags given change.",
+	"admin maintenance-window list":    "List the maintenance windows of a site and whether each zone requires one and has one open.",
+	"admin maintenance-window add":     "Add a weekly or one-off maintenance window for active jobs (audited).",
+	"admin maintenance-window delete":  "Delete a maintenance window (audited).",
+	"admin maintenance-window require": "Set whether active jobs in a zone require an open maintenance window (audited).",
+	"admin undo-merge":                 "Undo a recorded device merge.",
+	"admin zone-summary":               "Print the aggregated zone-to-zone flow summary of a site, with timing (diagnostics).",
 }
 
 // helpRequested reports whether err is the flag package's -h/-help result.
