@@ -48,7 +48,7 @@ HTTP does not work beyond local development.
 
 | Endpoint | Body | Result |
 |---|---|---|
-| `POST /auth/login` | `{"username","password"}` | `204`, sets `scanit_session` (HttpOnly, Secure, SameSite=Strict) |
+| `POST /auth/login` | `{"username","password"}` | `204`, sets `__Host-scanit_session` (HttpOnly, Secure, SameSite=Strict) |
 | `POST /auth/logout` | none | `204` |
 | `GET /auth/me` | none | `{"subject","email","role"}` or `401` |
 
