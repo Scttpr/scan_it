@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	scanitv1 "scanit.local/scanit/gen/scanit/v1"
+	"scanit.local/scanit/internal/filter"
 	"scanit.local/scanit/internal/server/store"
 )
 
@@ -82,6 +83,49 @@ func encodeChangesToken(id int64, hash string) string {
 
 // changeFilter compiles the feed's filter keys into conditions over
 // change_events e. Values travel as bind arguments.
+// checkChangeZones refuses a zone: term of a change filter that names no
+// zone of the site (by id or name) and no zone kind, with the same message
+// as the other filters (checkFilterZones): a typo must not read as "no
+// change". The filter has been validated by changeFilter.
+func (a *API) checkChangeZones(ctx context.Context, site, input string) error {
+	var wanted []filter.Value
+	pos := 0
+	for _, word := range strings.Fields(input) {
+		pos = strings.Index(input[pos:], word) + pos
+		if key, value, _ := strings.Cut(word, ":"); strings.EqualFold(key, "zone") {
+			wanted = append(wanted, filter.Value{Text: value, Pos: pos + len(key) + 1})
+		}
+		pos += len(word)
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	rows, err := a.pool.Query(ctx, "select id::text, name, kind from zones where site_id = $1 order by name", site)
+	if err != nil {
+		return a.internal(ctx, "list zone names", err)
+	}
+	known := map[string]bool{}
+	var names []string
+	var id, name, kind string
+	if _, err := pgx.ForEachRow(rows, []any{&id, &name, &kind}, func() error {
+		known[id], known[strings.ToLower(name)], known[kind] = true, true, true
+		names = append(names, name)
+		return nil
+	}); err != nil {
+		return a.internal(ctx, "list zone names", err)
+	}
+	for _, v := range wanted {
+		if known[strings.ToLower(v.Text)] {
+			continue
+		}
+		if _, ok := scanitv1.ZoneKind_value["ZONE_KIND_"+strings.ToUpper(v.Text)]; ok {
+			continue
+		}
+		return filterError(filter.UnknownZone(v, names))
+	}
+	return nil
+}
+
 func changeFilter(input, site string, arg func(any) string) ([]string, error) {
 	if len(input) > 2000 {
 		return nil, invalidArg("filter is longer than 2000 bytes")
@@ -167,6 +211,9 @@ func (s changeService) ListChanges(ctx context.Context, req *connect.Request[sca
 	conds := []string{"e.site_id = " + arg(site)}
 	more, err := changeFilter(m.GetFilter(), site, arg)
 	if err != nil {
+		return nil, err
+	}
+	if err := a.checkChangeZones(ctx, site, m.GetFilter()); err != nil {
 		return nil, err
 	}
 	conds = append(conds, more...)
