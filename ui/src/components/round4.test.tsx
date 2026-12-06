@@ -247,7 +247,8 @@ describe('remote access', () => {
     const paths = buildAccessPaths(
       [
         c('1', 'vpn', { x: 'e1' }, ra),
-        c('2', '10.99.0.10', { d: 'eng' }, ra),
+        // as a viewer gets it: no account, the server's tie to the vendor endpoint
+        c('2', '10.99.0.10', { d: 'eng' }, { remoteAccessTool: 'ipsec', remoteAccessViaExternalId: 'e1' }),
         c('3', 'hmi', { d: 'plc' }, { remoteAccessTool: 'teamviewer' }),
       ],
       new Map(),

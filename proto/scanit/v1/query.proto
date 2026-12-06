@@ -252,6 +252,12 @@ message Conversation {
   // Programs seen on each end (host agent). Withheld for some roles.
   repeated string src_processes = 24;
   repeated string dst_processes = 25;
+  // Internal third-party conversation (no external end) that carries the
+  // same remote-access account as a third-party conversation with this
+  // external endpoint of the site (a VPN-assigned address inside the
+  // vendor's session). Set for every role: it attributes the hop to the
+  // vendor without revealing the account.
+  string remote_access_via_external_id = 26;
 }
 
 message TimeRange {

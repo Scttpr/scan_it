@@ -156,15 +156,16 @@ export function buildAccessPaths(
   }
 
   // A VPN hands out its own addresses: the session then shows up as an internal device (the
-  // client address) talking to targets, apart from the vendor-facing conversation. Join such
-  // a path to the vendor path that carries the same account (the tunnel and the client flows
-  // are often reported with different tools, e.g. ipsec and the protocol inside it).
-  const keyOf = (c: Conversation) => c.remoteAccessAccount;
+  // client address) talking to targets, apart from the vendor-facing conversation. The server
+  // ties such a hop to the vendor endpoint whose session carries the same account
+  // (`remoteAccessViaExternalId`, set for every role while the account is not): join it to the
+  // path of that endpoint (the tunnel and the client flows are often reported with different
+  // tools, e.g. ipsec and the protocol inside it).
   for (const p of [...paths.values()]) {
     if (!p.unattributed) continue;
-    const keys = new Set(p.conversations.map(keyOf).filter(Boolean));
+    const via = new Set(p.conversations.map((c) => c.remoteAccessViaExternalId).filter(Boolean));
     const target = [...paths.values()].find(
-      (q) => !q.unattributed && q.conversations.some((c) => keys.has(keyOf(c))),
+      (q) => !q.unattributed && q.conversations.some((c) => via.has(c.dstExternalId)),
     );
     if (!target) continue;
     for (const e of p.entries) if (!target.entries.some((x) => x.id === e.id)) target.entries.push(e);

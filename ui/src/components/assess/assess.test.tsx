@@ -133,7 +133,8 @@ describe('remote access logic', () => {
         dstDeviceId: dst.d ?? '',
         dstExternalId: dst.x ?? '',
         flowClass: 3,
-        remoteAccessAccount: 'integrator-ops',
+        // the server's tie for internal hops (the account itself may be withheld)
+        remoteAccessViaExternalId: dst.x ? '' : 'e1',
         ...extra,
       });
     const [p, ...rest] = buildAccessPaths(
