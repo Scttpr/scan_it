@@ -770,6 +770,19 @@ const ENROL_MODES: Array<{ mode: CollectorMode; label: string; hint: string }> =
   { mode: CollectorMode.AGENT, label: 'agent', hint: 'inventory of the host it runs on' },
 ];
 
+/**
+ * Modes pre-ticked for a zone. A passive-only zone gets only passive modes: the server still
+ * accepts scan or netgear there (every active job would be refused), so they stay an explicit
+ * opt-in, with a warning.
+ */
+function defaultModes(zone?: Zone): ReadonlySet<CollectorMode> {
+  return new Set(
+    zone?.passiveOnly
+      ? [CollectorMode.SENSOR, CollectorMode.FLOW, CollectorMode.IMPORT]
+      : [CollectorMode.SCAN, CollectorMode.NETGEAR, CollectorMode.IMPORT],
+  );
+}
+
 function EnrolmentTab() {
   const { params } = useUrlState();
   const { siteId } = useSite();
@@ -780,11 +793,12 @@ function EnrolmentTab() {
   const [ttl, setTtl] = useState(3600);
   const [server, setServer] = useState(() => `https://${window.location.hostname}:8443`);
   const [name, setName] = useState('');
-  const [modes, setModes] = useState<ReadonlySet<CollectorMode>>(
-    new Set([CollectorMode.SCAN, CollectorMode.NETGEAR, CollectorMode.IMPORT]),
-  );
+  // The modes ticked by hand; until then (and again after a zone change) the zone's default.
+  const [picked, setPicked] = useState<ReadonlySet<CollectorMode> | null>(null);
   const zid = (zones.data?.some((z) => z.id === zoneId) ? zoneId : '') || zones.data?.[0]?.id || '';
   const zone = zones.data?.find((z) => z.id === zid);
+  const modes = picked ?? defaultModes(zone);
+  const setModes = setPicked;
   const token = createToken.data?.token;
   const modeList = ENROL_MODES.filter((m) => modes.has(m.mode))
     .map((m) => m.label)
@@ -818,7 +832,10 @@ function EnrolmentTab() {
               <Select
                 id={id}
                 value={zid}
-                onChange={(e) => setZoneId(e.target.value)}
+                onChange={(e) => {
+                  setZoneId(e.target.value);
+                  setPicked(null);
+                }}
                 disabled={!zones.data?.length}
               >
                 {zones.data?.map((z) => (
@@ -887,7 +904,7 @@ function EnrolmentTab() {
         </fieldset>
         <Field
           label="Collector API address"
-          hint="Where collectors reach the server (mutual-TLS listener, port 8443 by default). Only used to build the command below."
+          hint="Assumed from this page's address and the default collector port 8443: the server does not publish it. Check it is the address collectors reach (mutual-TLS listener, --collector-listen) before copying. Only used to build the command below."
         >
           {(id, d) => (
             <Input
