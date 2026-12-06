@@ -25,6 +25,7 @@ import { GraphLayer } from '@/gen/scanit/v1/query_pb';
 import { msToTs } from '@/lib/format';
 import type { TimeWindow } from '@/lib/time';
 
+import type { User } from './backend';
 import { useApi } from './context';
 
 const NO_RETRY = new Set([
@@ -47,7 +48,7 @@ export function createQueryClient(): QueryClient {
         // Session expired: drop every cached response (the next person to sign in on this browser
         // must not see them), then re-check /auth/me, which shows the login page.
         if (isCode(error, Code.Unauthenticated)) {
-          client.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
+          forgetSession(client);
           void client.invalidateQueries({ queryKey: ['me'] });
         }
       },
@@ -63,9 +64,31 @@ export function createQueryClient(): QueryClient {
   return client;
 }
 
+/** Drops every cached response except `me` itself (F-45). */
+export function forgetSession(client: QueryClient) {
+  client.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
+}
+
+const identityOf = (u: User | null | undefined) => (u ? `${u.subject}|${u.role}` : '');
+
 export function useMe() {
   const { backend } = useApi();
-  return useQuery({ queryKey: ['me'], queryFn: () => backend.auth.me(), staleTime: 60_000, retry: 1 });
+  const qc = useQueryClient();
+  return useQuery({
+    queryKey: ['me'],
+    queryFn: async () => {
+      const next = await backend.auth.me();
+      // Nothing fetched under one identity or role may be shown under another (sign-out, expired
+      // session, another account signed in from another tab). The cache is emptied here, before
+      // the new identity is published, so the next user's pages never mount on the old data.
+      // The first answer of the tab has nothing to forget (and removing would cancel first fetches).
+      const prev = qc.getQueryData<User | null>(['me']);
+      if (prev !== undefined && identityOf(prev) !== identityOf(next)) forgetSession(qc);
+      return next;
+    },
+    staleTime: 60_000,
+    retry: 1,
+  });
 }
 
 export function useSites() {
