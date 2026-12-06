@@ -1,6 +1,8 @@
 // Package pki holds the server's internal certificate authority: it signs
-// collector client certificates at enrolment and, when no certificate is
-// provided, the server's own TLS certificate.
+// collector client certificates at enrolment and renewal and, when no
+// certificate is provided, the server's own TLS certificates. The CA can be
+// rotated (authority.go): planned, with a transition during which the
+// previous CA stays trusted, or in an emergency, retiring it at once.
 package pki
 
 import (
@@ -30,95 +32,123 @@ const (
 	caCertFile = "ca.crt"
 	// MaxCSRSize bounds the PEM a collector may submit.
 	MaxCSRSize = 16 << 10
+
+	// caLifetime is the validity of a new CA. Ten years: the CA can be
+	// rotated (admin ca rotate), and expiry is warned about 30 days ahead.
+	caLifetime = 10
+	// serverCertLifetime is the validity of a self-issued server
+	// certificate; it is re-issued 7 days before the end.
+	serverCertLifetime = 90 * 24 * time.Hour
+	serverCertRenew    = 7 * 24 * time.Hour
 )
 
-// CA is the internal certificate authority (ECDSA P-256).
+// CA is one internal certificate authority (ECDSA P-256).
 type CA struct {
 	cert    *x509.Certificate
 	key     *ecdsa.PrivateKey
 	certPEM []byte
+	fp      string
 }
 
-// LoadOrCreateCA loads the CA from dir, creating it on first start. The
-// directory is created 0700 and the key is written 0600; a key readable by
-// group or others is refused.
+func newCA(cert *x509.Certificate, key *ecdsa.PrivateKey) *CA {
+	sum := sha256.Sum256(cert.Raw)
+	return &CA{
+		cert: cert, key: key, fp: hex.EncodeToString(sum[:]),
+		certPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}),
+	}
+}
+
+// LoadOrCreateCA loads the active CA from dir, creating it on first start.
+// The directory is created 0700 and the key is written 0600; a key readable
+// by group or others is refused.
 func LoadOrCreateCA(dir string) (*CA, error) {
-	return loadCA(dir, true)
+	a, err := OpenAuthority(dir, true)
+	if err != nil {
+		return nil, err
+	}
+	return a.Current().Active, nil
 }
 
 // ErrNoCA is returned by LoadCA when the directory holds no CA.
 var ErrNoCA = errors.New("no CA in the data directory")
 
-// LoadCA loads an existing CA and never creates one: admin commands use it,
+// LoadCA loads the active CA and never creates one: admin commands use it,
 // so that a wrong --data-dir fails clearly instead of minting a new CA whose
 // fingerprint no collector would accept (F-30).
 func LoadCA(dir string) (*CA, error) {
-	return loadCA(dir, false)
+	a, err := OpenAuthority(dir, false)
+	if err != nil {
+		return nil, err
+	}
+	return a.Current().Active, nil
 }
 
-func loadCA(dir string, create bool) (*CA, error) {
-	if !create {
-		if _, err := os.Stat(filepath.Join(dir, caKeyFile)); errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("%w %s (give the server's --data-dir)", ErrNoCA, dir)
-		}
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("create data directory: %w", err)
-	}
-	keyPath, certPath := filepath.Join(dir, caKeyFile), filepath.Join(dir, caCertFile)
-	keyPEM, err := os.ReadFile(keyPath) //nolint:gosec // path is built from the operator's data directory
-	if errors.Is(err, os.ErrNotExist) {
-		return createCA(keyPath, certPath)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read CA key: %w", err)
-	}
+// readCA reads a key and certificate pair, refusing a key readable by group
+// or others and a key that does not match the certificate.
+func readCA(keyPath, certPath string) (*CA, error) {
 	st, err := os.Stat(keyPath)
 	if err != nil {
-		return nil, fmt.Errorf("stat CA key: %w", err)
+		return nil, fmt.Errorf("CA key: %w", err)
 	}
 	if st.Mode().Perm()&0o077 != 0 {
 		return nil, fmt.Errorf("CA key %s has permissions %04o; refusing anything wider than 0600", keyPath, st.Mode().Perm())
 	}
-	certPEM, err := os.ReadFile(certPath) //nolint:gosec // as above
+	keyPEM, err := os.ReadFile(keyPath) //nolint:gosec // path is built from the operator's data directory
 	if err != nil {
-		return nil, fmt.Errorf("read CA certificate: %w", err)
+		return nil, fmt.Errorf("read CA key: %w", err)
+	}
+	cert, err := readCert(certPath)
+	if err != nil {
+		return nil, err
 	}
 	kb, _ := pem.Decode(keyPEM)
-	cb, _ := pem.Decode(certPEM)
-	if kb == nil || cb == nil {
-		return nil, errors.New("CA files are not valid PEM")
+	if kb == nil {
+		return nil, errors.New("CA key is not valid PEM")
 	}
 	key, err := x509.ParseECPrivateKey(kb.Bytes)
 	if err != nil {
-		return nil, fmt.Errorf("parse CA key: %w", err)
-	}
-	cert, err := x509.ParseCertificate(cb.Bytes)
-	if err != nil {
-		return nil, fmt.Errorf("parse CA certificate: %w", err)
+		return nil, errors.New("CA key cannot be parsed") // never echo key material
 	}
 	pub, ok := cert.PublicKey.(*ecdsa.PublicKey)
 	if !ok || !pub.Equal(&key.PublicKey) {
-		return nil, errors.New("CA key does not match CA certificate")
+		return nil, fmt.Errorf("CA key %s does not match CA certificate %s", filepath.Base(keyPath), filepath.Base(certPath))
 	}
-	return &CA{cert: cert, key: key, certPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})}, nil
+	return newCA(cert, key), nil
 }
 
-func createCA(keyPath, certPath string) (*CA, error) {
+func readCert(path string) (*x509.Certificate, error) {
+	certPEM, err := os.ReadFile(path) //nolint:gosec // path is built from the operator's data directory
+	if err != nil {
+		return nil, fmt.Errorf("read CA certificate: %w", err)
+	}
+	cb, _ := pem.Decode(certPEM)
+	if cb == nil || cb.Type != "CERTIFICATE" {
+		return nil, fmt.Errorf("%s is not a PEM certificate", filepath.Base(path))
+	}
+	cert, err := x509.ParseCertificate(cb.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("parse CA certificate %s: %w", filepath.Base(path), err)
+	}
+	return cert, nil
+}
+
+// generateCA makes a new self-signed CA and returns its key and certificate
+// in PEM form.
+func generateCA(name string) (keyPEM, certPEM []byte, err error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return nil, fmt.Errorf("generate CA key: %w", err)
+		return nil, nil, fmt.Errorf("generate CA key: %w", err)
 	}
 	serial, err := newSerial()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	now := time.Now()
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "scanit internal CA", Organization: []string{"scanit"}},
+		Subject:               pkix.Name{CommonName: name, Organization: []string{"scanit"}},
 		NotBefore:             now.Add(-5 * time.Minute),
-		NotAfter:              now.AddDate(10, 0, 0),
+		NotAfter:              now.AddDate(caLifetime, 0, 0),
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 		BasicConstraintsValid: true,
 		IsCA:                  true,
@@ -127,24 +157,14 @@ func createCA(keyPath, certPath string) (*CA, error) {
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
-		return nil, fmt.Errorf("self-sign CA: %w", err)
+		return nil, nil, fmt.Errorf("self-sign CA: %w", err)
 	}
 	keyDER, err := x509.MarshalECPrivateKey(key)
 	if err != nil {
-		return nil, fmt.Errorf("marshal CA key: %w", err)
+		return nil, nil, fmt.Errorf("marshal CA key: %w", err)
 	}
-	if err := writeExclusive(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
-		return nil, err
-	}
-	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	if err := os.WriteFile(certPath, certPEM, 0o600); err != nil {
-		return nil, fmt.Errorf("write CA certificate: %w", err)
-	}
-	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		return nil, fmt.Errorf("parse new CA certificate: %w", err)
-	}
-	return &CA{cert: cert, key: key, certPEM: certPEM}, nil
+	return pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}),
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), nil
 }
 
 func writeExclusive(path string, data []byte, perm os.FileMode) error {
@@ -152,12 +172,36 @@ func writeExclusive(path string, data []byte, perm os.FileMode) error {
 	if err != nil {
 		return fmt.Errorf("create %s: %w", filepath.Base(path), err)
 	}
+	if err := matchOwner(path); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return err
+	}
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
 		return fmt.Errorf("write %s: %w", filepath.Base(path), err)
 	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("sync %s: %w", filepath.Base(path), err)
+	}
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("close %s: %w", filepath.Base(path), err)
+	}
+	return nil
+}
+
+// writeAtomic writes through a temporary file and a rename, so a reader
+// sees the old or the new content and never a part.
+func writeAtomic(path string, data []byte, perm os.FileMode) error {
+	tmp := path + ".tmp"
+	_ = os.Remove(tmp)
+	if err := writeExclusive(tmp, data, perm); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("rename %s: %w", filepath.Base(path), err)
 	}
 	return nil
 }
@@ -173,12 +217,26 @@ func newSerial() (*big.Int, error) {
 // CertPEM returns the CA certificate in PEM form.
 func (ca *CA) CertPEM() []byte { return ca.certPEM }
 
+// Certificate returns the CA certificate.
+func (ca *CA) Certificate() *x509.Certificate { return ca.cert }
+
+// NotAfter is the end of validity of the CA certificate.
+func (ca *CA) NotAfter() time.Time { return ca.cert.NotAfter }
+
 // Pool returns a pool containing only this CA.
 func (ca *CA) Pool() *x509.CertPool {
 	p := x509.NewCertPool()
 	p.AddCert(ca.cert)
 	return p
 }
+
+// Current makes a single CA usable where a Source is expected (tests,
+// seed-demo): a set with only this CA, no rotation.
+func (ca *CA) Current() *Set { return newSet(ca, nil, nil) }
+
+// FingerprintHex is the SHA-256 of the CA certificate in hex. Collectors pin
+// it at enrolment so they never trust an unknown server.
+func (ca *CA) FingerprintHex() string { return ca.fp }
 
 // Fingerprint is the SHA-256 of a certificate's DER encoding, the value
 // stored in collectors.cert_fingerprint.
@@ -255,30 +313,48 @@ func (ca *CA) SignClientCSR(csrPEM []byte, collectorID string, ttl time.Duration
 }
 
 // ServerCert issues and transparently renews a TLS server certificate for
-// the given host names and addresses, signed by the CA.
+// the given host names and addresses, signed by the CA that signer returns
+// at the time: re-issued when that CA changes (end of a CA rotation) and 7
+// days before the end of validity, never valid beyond its CA.
 type ServerCert struct {
-	ca    *CA
-	hosts []string
-	mu    sync.Mutex
-	cur   *tls.Certificate
-	until time.Time
+	signer func() *CA
+	hosts  []string
+	mu     sync.Mutex
+	cur    *tls.Certificate
+	until  time.Time
+	by     string // fingerprint of the CA that signed cur
 }
 
 // NewServerCert returns a certificate source for tls.Config.GetCertificate.
-func (ca *CA) NewServerCert(hosts []string) (*ServerCert, error) {
-	s := &ServerCert{ca: ca, hosts: hosts}
+func NewServerCert(hosts []string, signer func() *CA) (*ServerCert, error) {
+	s := &ServerCert{signer: signer, hosts: hosts}
 	if _, err := s.GetCertificate(nil); err != nil {
 		return nil, err
 	}
 	return s, nil
 }
 
-// GetCertificate implements tls.Config.GetCertificate.
-func (s *ServerCert) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+// NewServerCert returns a certificate source signed by this CA only.
+func (ca *CA) NewServerCert(hosts []string) (*ServerCert, error) {
+	return NewServerCert(hosts, func() *CA { return ca })
+}
+
+// NotAfter is the end of validity of the certificate currently served.
+func (s *ServerCert) NotAfter() time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cur != nil && time.Until(s.until) > 7*24*time.Hour {
-		return s.cur, nil
+	return s.until
+}
+
+// GetCertificate implements tls.Config.GetCertificate.
+func (s *ServerCert) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	ca := s.signer()
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cur != nil && s.by == ca.fp && now.Before(s.until) &&
+		(s.until.Sub(now) > serverCertRenew || s.until.Equal(ca.cert.NotAfter)) {
+		return s.cur, nil // also when capped by a CA near its end: re-issuing would not help
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -288,15 +364,17 @@ func (s *ServerCert) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, err
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
 		Subject:               pkix.Name{CommonName: "scanit server", Organization: []string{"scanit"}},
 		NotBefore:             now.Add(-5 * time.Minute),
-		NotAfter:              now.AddDate(0, 0, 90),
+		NotAfter:              now.Add(serverCertLifetime),
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
+	}
+	if tmpl.NotAfter.After(ca.cert.NotAfter) {
+		tmpl.NotAfter = ca.cert.NotAfter
 	}
 	for _, h := range s.hosts {
 		if ip := net.ParseIP(h); ip != nil {
@@ -305,18 +383,11 @@ func (s *ServerCert) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, err
 			tmpl.DNSNames = append(tmpl.DNSNames, h)
 		}
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, s.ca.cert, &key.PublicKey, s.ca.key)
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca.cert, &key.PublicKey, ca.key)
 	if err != nil {
 		return nil, fmt.Errorf("sign server certificate: %w", err)
 	}
-	s.cur = &tls.Certificate{Certificate: [][]byte{der, s.ca.cert.Raw}, PrivateKey: key}
-	s.until = tmpl.NotAfter
+	s.cur = &tls.Certificate{Certificate: [][]byte{der, ca.cert.Raw}, PrivateKey: key}
+	s.until, s.by = tmpl.NotAfter, ca.fp
 	return s.cur, nil
-}
-
-// FingerprintHex is the SHA-256 of the CA certificate in hex. Collectors pin
-// it at enrolment so they never trust an unknown server.
-func (ca *CA) FingerprintHex() string {
-	sum := sha256.Sum256(ca.cert.Raw)
-	return hex.EncodeToString(sum[:])
 }
