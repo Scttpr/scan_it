@@ -1,10 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	scanitv1 "scanit.local/scanit/gen/scanit/v1"
 )
@@ -45,6 +47,22 @@ func TestAccessAttributionSameForEveryRole(t *testing.T) {
 			}
 			if (role == "viewer") != (c.GetRemoteAccessAccount() == "") {
 				t.Errorf("%s: account %q", role, c.GetRemoteAccessAccount())
+			}
+			// The detail attributes the hop the same way, and gives a viewer
+			// nothing of the account (QA: GetConversation never set it).
+			g, err := h.as(role).Query.GetConversation(ctx, connect.NewRequest(&scanitv1.GetConversationRequest{Id: c.GetId()}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := g.Msg.GetConversation().GetRemoteAccessViaExternalId(); got != ext {
+				t.Errorf("%s: detail attributes the hop to %q, want %q", role, got, ext)
+			}
+			raw, err := proto.Marshal(g.Msg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if leaked := bytes.Contains(raw, []byte("integrator-ops")); leaked != (role != "viewer") {
+				t.Errorf("%s: account in the detail: %v", role, leaked)
 			}
 		}
 		if !found {

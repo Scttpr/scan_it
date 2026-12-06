@@ -375,6 +375,10 @@ func (s queryService) GetConversation(ctx context.Context, req *connect.Request[
 			return nil, a.internal(ctx, "get conversation", err)
 		}
 	}
+	// Attribution from the account before it is withheld, as in the lists.
+	if err := a.attributeByAccount(ctx, []*scanitv1.Conversation{resp.Conversation}); err != nil {
+		return nil, a.internal(ctx, "get conversation", err)
+	}
 	if redactAccounts(ctx, []*scanitv1.Conversation{resp.Conversation}) {
 		resp.Redacted = append(resp.Redacted, redactedAccount)
 	}

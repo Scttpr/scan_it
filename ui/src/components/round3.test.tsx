@@ -205,6 +205,22 @@ describe('redaction from the server', () => {
     expect(screen.getAllByText(/Hidden for your role/).length).toBeGreaterThanOrEqual(2);
   });
 
+  it('ties a viewer to the third party of an internal hop without the account', async () => {
+    const user = userEvent.setup();
+    const backend = mockBackend('viewer');
+    const q = createClient(QueryService, backend.transport);
+    const all = await q.listConversations({
+      siteId: 'site-lyon',
+      filter: 'class:third_party',
+      pageSize: 500,
+    });
+    const hop = all.conversations.find((x) => x.remoteAccessViaExternalId)!;
+    expect(hop.remoteAccessAccount).toBe('');
+    renderApp(<DetailHost />, { backend, route: `/flows?sel=c:${hop.id}` });
+    await user.click(await screen.findByRole('button', { name: /open the third party's endpoint/ }));
+    expect(decodeURIComponent(currentLocation())).toContain(`sel=x:${hop.remoteAccessViaExternalId}`);
+  });
+
   it('shows operators the same conversation in full', async () => {
     const backend = mockBackend('operator');
     const q = createClient(QueryService, backend.transport);

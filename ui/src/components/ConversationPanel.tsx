@@ -135,12 +135,25 @@ export function ConversationPanel({
               <span className="ml-1.5 text-xs text-muted">(source → destination, host agent)</span>
             </KV>
           )}
-          {(c.remoteAccessTool || c.remoteAccessAccount) && (
+          {(c.remoteAccessTool || c.remoteAccessAccount || c.remoteAccessViaExternalId) && (
             <KV label="Remote access">
               {c.remoteAccessTool && (
                 <ToolBadge tool={c.remoteAccessTool} evidence={c.remoteAccessEvidence} />
               )}{' '}
               {c.remoteAccessAccount ? <Badge>account {c.remoteAccessAccount}</Badge> : null}
+              {/* Set for every role from the account, which a viewer does not see. */}
+              {c.remoteAccessViaExternalId && (
+                <span className="block text-xs text-muted">
+                  Part of a third-party session:{' '}
+                  <button
+                    type="button"
+                    className="font-medium text-accent hover:underline"
+                    onClick={() => onOpenExternal(c.remoteAccessViaExternalId)}
+                  >
+                    open the third party&apos;s endpoint
+                  </button>
+                </span>
+              )}
             </KV>
           )}
           {c.writesObserved && (
