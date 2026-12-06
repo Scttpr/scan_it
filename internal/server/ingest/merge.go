@@ -2,9 +2,9 @@ package ingest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -37,59 +37,91 @@ func MergeDevices(ctx context.Context, tx pgx.Tx, keep, gone, decidedBy, reason 
 		detail = map[string]any{}
 	}
 	detail["moved_identifiers"] = movedIDs
+	undo := undoRecord{Moved: map[string][]int64{}, Copied: map[string][]int64{}}
 
-	steps := []string{
-		`update identifiers set device_id = $1 where device_id = $2`,
-		// attributes: the better (then newer) value per (key, source) wins
-		`insert into attributes (device_id, key, source, collector_id, value, confidence, observed_at, trust)
-			select $1, key, source, collector_id, value, confidence, observed_at, trust from attributes where device_id = $2
-			on conflict (device_id, key, source, collector_id) do update set
-				value = excluded.value, confidence = excluded.confidence, observed_at = excluded.observed_at, trust = excluded.trust
-			where (excluded.confidence, excluded.observed_at) > (attributes.confidence, attributes.observed_at)`,
-		`delete from attributes where device_id = $2`,
-		`update interfaces i set device_id = $1 where device_id = $2 and not exists (
-			select 1 from interfaces k where k.device_id = $1 and k.name = i.name and k.mac is not distinct from i.mac)`,
-		`delete from interfaces where device_id = $2`,
-		`update services s set device_id = $1 where device_id = $2 and not exists (
-			select 1 from services k where k.device_id = $1 and k.ip is not distinct from s.ip
-				and k.transport = s.transport and k.port = s.port)`,
-		`delete from services where device_id = $2`,
-		`update software s set device_id = $1 where device_id = $2 and not exists (
-			select 1 from software k where k.device_id = $1 and k.vendor = s.vendor and k.product = s.product
-				and k.version = s.version)`,
-		`delete from software where device_id = $2`,
-		`update processes p set device_id = $1 where device_id = $2 and not exists (
-			select 1 from processes k where k.device_id = $1 and k.name = p.name and k.path = p.path
-				and k.username = p.username)`,
-		`delete from processes where device_id = $2`,
-		`update observations set device_id = $1 where device_id = $2`,
-		`update devices k set
-				first_seen = least(k.first_seen, g.first_seen), last_seen = greatest(k.last_seen, g.last_seen),
-				sources = (select coalesce(array_agg(distinct x order by x), '{}') from unnest(k.sources || g.sources) as u(x))
-			from devices g where k.id = $1 and g.id = $2`,
-		`update devices set merged_into = $1 where id = $2 or merged_into = $2`,
-		`delete from merge_candidates where (device_a = $2 or device_b = $2) and status = 'open'`,
-	}
 	// a candidate for this pair, if any, is resolved by the merge
 	if _, err := tx.Exec(ctx, `update merge_candidates set status = 'merged', resolved_by = $3, resolved_reason = $4, resolved_at = now()
 		where device_a = least($1::uuid, $2::uuid) and device_b = greatest($1::uuid, $2::uuid)`, keep, gone, decidedBy, reason); err != nil {
 		return fmt.Errorf("merge: resolve candidate: %w", err)
 	}
-	for _, q := range steps {
-		args := []any{keep, gone}
-		if !strings.Contains(q, "$1") {
-			q, args = strings.ReplaceAll(q, "$2", "$1"), []any{gone}
-		}
-		if _, err := tx.Exec(ctx, q, args...); err != nil {
-			return fmt.Errorf("merge: %w", err)
-		}
+	if _, err := tx.Exec(ctx, `update identifiers set device_id = $1 where device_id = $2`, keep, gone); err != nil {
+		return fmt.Errorf("merge: move identifiers: %w", err)
 	}
-	if err := mergeLinks(ctx, tx, keep, gone); err != nil {
+	// Attributes: the better (then newer) value per (key, source, collector)
+	// wins. Both sides are kept in the decision so an undo can put them back.
+	if err := tx.QueryRow(ctx, `select
+			(select coalesce(jsonb_agg(to_jsonb(g)), '[]') from attributes g where g.device_id = $2),
+			(select coalesce(jsonb_agg(to_jsonb(k)), '[]') from attributes k join attributes g on g.device_id = $2
+				and (g.key, g.source, g.collector_id) = (k.key, k.source, k.collector_id) where k.device_id = $1),
+			(select first_seen from devices where id = $1), (select sources from devices where id = $1)`, keep, gone).
+		Scan(&undo.Attributes, &undo.KeepAttributes, &undo.FirstSeen, &undo.Sources); err != nil {
+		return fmt.Errorf("merge: read attributes: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `insert into attributes (device_id, key, source, collector_id, value, confidence, observed_at, trust)
+			select $1, key, source, collector_id, value, confidence, observed_at, trust from attributes where device_id = $2
+			on conflict (device_id, key, source, collector_id) do update set
+				value = excluded.value, confidence = excluded.confidence, observed_at = excluded.observed_at, trust = excluded.trust
+			where (excluded.confidence, excluded.observed_at) > (attributes.confidence, attributes.observed_at)`, keep, gone); err != nil {
+		return fmt.Errorf("merge: attributes: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `delete from attributes where device_id = $1`, gone); err != nil {
+		return fmt.Errorf("merge: attributes: %w", err)
+	}
+	// Inventory rows move unless the survivor has the same one; the ids of
+	// both kinds are recorded.
+	for _, inv := range inventories {
+		var copied, moved []int64
+		if err := tx.QueryRow(ctx, `select coalesce(array_agg(k.id order by k.id), '{}') from `+inv.table+` g
+			join `+inv.table+` k on k.device_id = $1 and `+inv.same+` where g.device_id = $2`, keep, gone).Scan(&copied); err != nil {
+			return fmt.Errorf("merge: %s: %w", inv.table, err)
+		}
+		rows, err := tx.Query(ctx, `update `+inv.table+` g set device_id = $1 where g.device_id = $2 and not exists (
+			select 1 from `+inv.table+` k where k.device_id = $1 and `+inv.same+`) returning g.id`, keep, gone)
+		if err == nil {
+			moved, err = pgx.CollectRows(rows, pgx.RowTo[int64])
+		}
+		if err != nil {
+			return fmt.Errorf("merge: %s: %w", inv.table, err)
+		}
+		if _, err := tx.Exec(ctx, `delete from `+inv.table+` where device_id = $1`, gone); err != nil {
+			return fmt.Errorf("merge: %s: %w", inv.table, err)
+		}
+		undo.Moved[inv.table], undo.Copied[inv.table] = moved, copied
+	}
+	rows, err = tx.Query(ctx, `update observations set device_id = $1 where device_id = $2 returning id`, keep, gone)
+	if err == nil {
+		undo.Observations, err = pgx.CollectRows(rows, pgx.RowTo[int64])
+	}
+	if err != nil {
+		return fmt.Errorf("merge: move observations: %w", err)
+	}
+	rows, err = tx.Query(ctx, `update devices set merged_into = $1 where merged_into = $2 returning id::text`, keep, gone)
+	if err == nil {
+		undo.Redirected, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	}
+	if err != nil {
+		return fmt.Errorf("merge: redirect earlier merges: %w", err)
+	}
+	if err := tx.QueryRow(ctx, `with d as (delete from merge_candidates where (device_a = $1 or device_b = $1) and status = 'open'
+		returning to_jsonb(merge_candidates) as c) select coalesce(jsonb_agg(c), '[]') from d`, gone).Scan(&undo.Candidates); err != nil {
+		return fmt.Errorf("merge: drop candidates: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `update devices k set
+			first_seen = least(k.first_seen, g.first_seen), last_seen = greatest(k.last_seen, g.last_seen),
+			sources = (select coalesce(array_agg(distinct x order by x), '{}') from unnest(k.sources || g.sources) as u(x))
+		from devices g where k.id = $1 and g.id = $2`, keep, gone); err != nil {
+		return fmt.Errorf("merge: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `update devices set merged_into = $1 where id = $2`, keep, gone); err != nil {
+		return fmt.Errorf("merge: %w", err)
+	}
+	if undo.Links, err = mergeLinks(ctx, tx, keep, gone); err != nil {
 		return err
 	}
-	if err := mergeConversations(ctx, tx, keep, gone); err != nil {
+	if err := mergeConversations(ctx, tx, keep, gone, &undo.Conversations); err != nil {
 		return err
 	}
+	detail["undo"] = undo
 	var decision int64
 	if err := tx.QueryRow(ctx, `insert into merge_decisions (action, device_a, device_b, detail, reason, decided_by)
 		values ('merge', $1, $2, $3, $4, $5) returning id`, keep, gone, detail, reason, decidedBy).Scan(&decision); err != nil {
@@ -105,46 +137,80 @@ func MergeDevices(ctx context.Context, tx pgx.Tx, keep, gone, decidedBy, reason 
 	return changes.SyncDeviceHistory(ctx, tx, []string{gone})
 }
 
-func mergeLinks(ctx context.Context, tx pgx.Tx, keep, gone string) error {
-	type link struct {
-		site, a, aIf, b, bIf, kind, source string
-		vlan                               *int32
-		first, last                        time.Time
+// movedLink is a physical link of the merged-away device as it was, and
+// whether the merge created its counterpart on the survivor (a link between
+// the two devices has none).
+type movedLink struct {
+	Site    string    `json:"site_id"`
+	A       string    `json:"a"`
+	AIf     string    `json:"a_if"`
+	B       string    `json:"b"`
+	BIf     string    `json:"b_if"`
+	Kind    string    `json:"kind"`
+	VLAN    *int32    `json:"vlan,omitempty"`
+	Source  string    `json:"source"`
+	First   time.Time `json:"first"`
+	Last    time.Time `json:"last"`
+	Created bool      `json:"created,omitempty"`
+}
+
+// survivorKey is the link as the merge rewrote it onto the survivor; ok is
+// false when it joined the two merged devices.
+func (l movedLink) survivorKey(keep, gone string) (a, aIf, b, bIf string, ok bool) {
+	a, aIf, b, bIf = l.A, l.AIf, l.B, l.BIf
+	if a == gone {
+		a = keep
 	}
+	if b == gone {
+		b = keep
+	}
+	if b < a {
+		a, b, aIf, bIf = b, a, bIf, aIf
+	}
+	return a, aIf, b, bIf, a != b
+}
+
+func mergeLinks(ctx context.Context, tx pgx.Tx, keep, gone string) ([]movedLink, error) {
 	rows, err := tx.Query(ctx, `delete from physical_links where a_device = $1 or b_device = $1
 		returning site_id, a_device, a_interface, b_device, b_interface, kind, vlan, source, first_seen, last_seen`, gone)
 	if err != nil {
-		return fmt.Errorf("merge: move links: %w", err)
+		return nil, fmt.Errorf("merge: move links: %w", err)
 	}
-	links, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (link, error) {
-		var l link
-		err := r.Scan(&l.site, &l.a, &l.aIf, &l.b, &l.bIf, &l.kind, &l.vlan, &l.source, &l.first, &l.last)
+	links, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (movedLink, error) {
+		var l movedLink
+		err := r.Scan(&l.Site, &l.A, &l.AIf, &l.B, &l.BIf, &l.Kind, &l.VLAN, &l.Source, &l.First, &l.Last)
 		return l, err
 	})
 	if err != nil {
-		return fmt.Errorf("merge: move links: %w", err)
+		return nil, fmt.Errorf("merge: move links: %w", err)
 	}
-	for _, l := range links {
-		if l.a == gone {
-			l.a = keep
-		}
-		if l.b == gone {
-			l.b = keep
-		}
-		if l.a == l.b {
+	for i, l := range links {
+		a, aIf, b, bIf, ok := l.survivorKey(keep, gone)
+		if !ok {
 			continue // the link was between the two merged devices
 		}
-		if l.b < l.a {
-			l.a, l.b, l.aIf, l.bIf = l.b, l.a, l.bIf, l.aIf
+		if err := tx.QueryRow(ctx, `select not exists (select 1 from physical_links
+			where a_device = $1 and a_interface = $2 and b_device = $3 and b_interface = $4)`, a, aIf, b, bIf).Scan(&links[i].Created); err != nil {
+			return nil, fmt.Errorf("merge: move links: %w", err)
 		}
-		if _, err := tx.Exec(ctx, upsertLinkSQL, l.site, l.a, l.aIf, l.b, l.bIf, l.kind, l.vlan, l.source, l.first, l.last); err != nil {
-			return fmt.Errorf("merge: move links: %w", err)
+		if _, err := tx.Exec(ctx, upsertLinkSQL, l.Site, a, aIf, b, bIf, l.Kind, l.VLAN, l.Source, l.First, l.Last); err != nil {
+			return nil, fmt.Errorf("merge: move links: %w", err)
 		}
 	}
-	return nil
+	return links, nil
 }
 
-func mergeConversations(ctx context.Context, tx pgx.Tx, keep, gone string) error {
+// movedConv is a conversation the merge moved whole onto the survivor, with
+// its endpoints as they were.
+type movedConv struct {
+	ID  string  `json:"id"`
+	Src string  `json:"src"`
+	Dst *string `json:"dst,omitempty"`
+}
+
+// mergeConversations moves or folds the conversations of `gone` onto `keep`
+// and appends those it moved whole to `moved`.
+func mergeConversations(ctx context.Context, tx pgx.Tx, keep, gone string, moved *[]movedConv) error {
 	type conv struct {
 		id, src, transport     string
 		dstDevice, dstExternal *string
@@ -164,6 +230,7 @@ func mergeConversations(ctx context.Context, tx pgx.Tx, keep, gone string) error
 		return fmt.Errorf("merge: read conversations: %w", err)
 	}
 	for _, c := range convs {
+		was := movedConv{ID: c.id, Src: c.src, Dst: c.dstDevice}
 		if c.src == gone {
 			c.src = keep
 		}
@@ -235,6 +302,7 @@ func mergeConversations(ctx context.Context, tx pgx.Tx, keep, gone string) error
 				c.id, c.src, c.dstDevice); err != nil {
 				return fmt.Errorf("merge: move conversation: %w", err)
 			}
+			*moved = append(*moved, was)
 		default:
 			return fmt.Errorf("merge: find conversation: %w", err)
 		}
@@ -260,14 +328,48 @@ func DeleteConversation(ctx context.Context, tx pgx.Tx, id string) error {
 // ErrCannotUndo is returned when a merge decision cannot be undone.
 var ErrCannotUndo = errors.New("merge cannot be undone")
 
-// UndoMerge reverses a recorded merge as far as the record allows: the
-// merged-away device comes back and takes the identifiers it brought
-// (merge_decisions.detail.moved_identifiers). Facts, interfaces, links and
-// conversations that were folded into the survivor stay there, because the
-// merge does not record which rows came from which device; they re-attach to
-// the revived device as new sightings arrive. The undo is recorded as a
-// split, which also keeps the pair from being merged automatically again.
-// The caller holds the site lock. It returns the two device ids.
+// undoRecord is what a merge moved, kept in merge_decisions.detail.undo so
+// the merge can be undone. It is removed once the merge is undone.
+type undoRecord struct {
+	// the merged-away device's attributes, and the survivor's attributes
+	// with the same (key, source, collector) as they were before the merge
+	Attributes     json.RawMessage `json:"attributes"`
+	KeepAttributes json.RawMessage `json:"keep_attributes"`
+	// per inventory table: rows that moved, and survivor rows that stood for
+	// an identical row of the merged-away device (that row was dropped)
+	Moved         map[string][]int64 `json:"moved"`
+	Copied        map[string][]int64 `json:"copied"`
+	Observations  []int64            `json:"observations"`
+	Redirected    []string           `json:"redirected"` // devices merged into `gone` earlier
+	Candidates    json.RawMessage    `json:"candidates"` // open review pairs of `gone`
+	Links         []movedLink        `json:"links"`
+	Conversations []movedConv        `json:"conversations"`
+	FirstSeen     time.Time          `json:"first_seen"` // the survivor's, before
+	Sources       []string           `json:"sources"`
+}
+
+// inventories are the per-device tables a merge moves, with the condition
+// under which a row g of the merged-away device duplicates a survivor row k.
+var inventories = [...]struct{ table, same string }{
+	{"interfaces", "k.name = g.name and k.mac is not distinct from g.mac"},
+	{"services", "k.ip is not distinct from g.ip and k.transport = g.transport and k.port = g.port"},
+	{"software", "k.vendor = g.vendor and k.product = g.product and k.version = g.version"},
+	{"processes", "k.name = g.name and k.path = g.path and k.username = g.username"},
+}
+
+// UndoMerge reverses a recorded merge: the merged-away device comes back
+// with the identifiers it brought (detail.moved_identifiers) and, for merges
+// recorded with detail.undo, its attributes, interfaces, services,
+// software, processes, observations, physical links and the conversations
+// that moved whole; the survivor gets back the attribute values the merge
+// overwrote, and both devices' facts are derived again. What cannot be
+// separated stays on the survivor: a conversation both devices had with the
+// same peer (the traffic was added up), and one between the two devices
+// (deleted). Changes the survivor saw after the merge stay with it. The undo
+// is recorded as a split, which keeps the pair from being merged
+// automatically again, and the pair goes back to the review queue for a
+// human decision. The caller holds the site lock. It returns the two device
+// ids.
 func UndoMerge(ctx context.Context, tx pgx.Tx, decisionID int64, decidedBy, reason string) (keep, gone string, err error) {
 	var action string
 	var detail struct {
@@ -276,6 +378,11 @@ func UndoMerge(ctx context.Context, tx pgx.Tx, decisionID int64, decidedBy, reas
 			Value string `json:"value"`
 			Zone  string `json:"zone_id"`
 		} `json:"moved_identifiers"`
+		Matched []struct {
+			Kind  string `json:"kind"`
+			Value string `json:"value"`
+		} `json:"matched"`
+		Undo *undoRecord `json:"undo"`
 	}
 	var goneID *string
 	err = tx.QueryRow(ctx, "select action, device_a, device_b::text, detail from merge_decisions where id = $1", decisionID).
@@ -314,6 +421,15 @@ func UndoMerge(ctx context.Context, tx pgx.Tx, decisionID int64, decidedBy, reas
 	if moved == 0 {
 		return "", "", fmt.Errorf("%w: none of the identifiers it brought are on the survivor any more", ErrCannotUndo)
 	}
+	if detail.Undo != nil {
+		if err := restoreMerged(ctx, tx, keep, gone, detail.Undo); err != nil {
+			return "", "", err
+		}
+	}
+	// the copies of attribute values are not needed any more
+	if _, err := tx.Exec(ctx, "update merge_decisions set detail = detail - 'undo' where id = $1", decisionID); err != nil {
+		return "", "", fmt.Errorf("undo merge: %w", err)
+	}
 	var split int64
 	if err := tx.QueryRow(ctx, `insert into merge_decisions (action, device_a, device_b, detail, reason, decided_by)
 		values ('split', $1, $2, $3, $4, $5) returning id`, keep, gone, map[string]any{"undo_of": decisionID, "identifiers": detail.Moved},
@@ -326,12 +442,101 @@ func UndoMerge(ctx context.Context, tx pgx.Tx, decisionID int64, decidedBy, reas
 	}); err != nil {
 		return "", "", err
 	}
-	if _, err := tx.Exec(ctx, `update merge_candidates set status = 'dismissed', resolved_by = $3, resolved_reason = $4, resolved_at = now()
-		where device_a = least($1::uuid, $2::uuid) and device_b = greatest($1::uuid, $2::uuid)`, keep, gone, decidedBy, reason); err != nil {
-		return "", "", fmt.Errorf("undo merge: %w", err)
+	// Back to the review queue: undoing says "not like this", not "these are
+	// two machines" (that is Dismiss).
+	shared := []map[string]string{}
+	for _, m := range detail.Matched {
+		shared = append(shared, map[string]string{"kind": m.Kind, "value": m.Value})
+	}
+	if len(shared) == 0 {
+		for _, m := range detail.Moved {
+			shared = append(shared, map[string]string{"kind": m.Kind, "value": m.Value})
+		}
+	}
+	if _, err := tx.Exec(ctx, `insert into merge_candidates (site_id, device_a, device_b, reason, detail)
+		select site_id, least($1::uuid, $2::uuid), greatest($1::uuid, $2::uuid), 'merge_undone', $3 from devices where id = $1
+		on conflict (device_a, device_b) do update set status = 'open', reason = excluded.reason, detail = excluded.detail,
+			last_seen = now(), resolved_by = null, resolved_reason = '', resolved_at = null`,
+		keep, gone, map[string]any{"identifiers": shared}); err != nil {
+		return "", "", fmt.Errorf("undo merge: requeue the pair: %w", err)
 	}
 	if err := RefreshDevices(ctx, tx, []string{keep, gone}); err != nil {
 		return "", "", err
 	}
 	return keep, gone, nil
+}
+
+// restoreMerged moves back what a merge recorded in u (see undoRecord).
+func restoreMerged(ctx context.Context, tx pgx.Tx, keep, gone string, u *undoRecord) error {
+	attrs, keepAttrs := string(u.Attributes), string(u.KeepAttributes)
+	if attrs == "" || attrs == "null" {
+		attrs = "[]"
+	}
+	if keepAttrs == "" || keepAttrs == "null" {
+		keepAttrs = "[]"
+	}
+	cands := string(u.Candidates)
+	if cands == "" || cands == "null" {
+		cands = "[]"
+	}
+	// A survivor attribute that still holds exactly what the merge brought
+	// gets its earlier value back, or goes when it had none; one updated by
+	// a sighting since is left alone.
+	const same = `(a.key, a.source, a.collector_id) = (g.key, g.source, g.collector_id)
+		and (a.value, a.confidence, a.observed_at) = (g.value, g.confidence, g.observed_at)`
+	type step struct {
+		q    string
+		args []any
+	}
+	steps := []step{
+		{`update attributes a set value = k.value, confidence = k.confidence, observed_at = k.observed_at, trust = k.trust
+			from jsonb_populate_recordset(null::attributes, $2::jsonb) g
+			join jsonb_populate_recordset(null::attributes, $3::jsonb) k using (key, source, collector_id)
+			where a.device_id = $1 and ` + same, []any{keep, attrs, keepAttrs}},
+		{`delete from attributes a using jsonb_populate_recordset(null::attributes, $2::jsonb) g
+			where a.device_id = $1 and ` + same + ` and not exists (
+				select 1 from jsonb_populate_recordset(null::attributes, $3::jsonb) k
+				where (k.key, k.source, k.collector_id) = (g.key, g.source, g.collector_id))`, []any{keep, attrs, keepAttrs}},
+		{`insert into attributes select r.* from jsonb_array_elements($2::jsonb) x,
+			jsonb_populate_record(null::attributes, x || jsonb_build_object('device_id', $1::uuid)) r
+			on conflict do nothing`, []any{gone, attrs}},
+		{`update observations set device_id = $1 where device_id = $2 and id = any($3)`, []any{gone, keep, u.Observations}},
+		{`update devices set merged_into = $1 where merged_into = $2 and id = any($3::uuid[])`, []any{gone, keep, u.Redirected}},
+		{`insert into merge_candidates overriding system value select r.* from jsonb_array_elements($1::jsonb) x,
+			jsonb_populate_record(null::merge_candidates, x) r on conflict do nothing`, []any{cands}},
+		{`update devices k set first_seen = $2,
+				sources = (select coalesce(array_agg(distinct s order by s), '{}') from unnest(k.sources) as u(s)
+					where s = any($3::text[]) or not s = any(g.sources))
+			from devices g where k.id = $1 and g.id = $4`, []any{keep, u.FirstSeen, u.Sources, gone}},
+	}
+	for _, inv := range inventories {
+		steps = append(steps,
+			step{`update ` + inv.table + ` set device_id = $1 where device_id = $2 and id = any($3)`, []any{gone, keep, u.Moved[inv.table]}},
+			step{`insert into ` + inv.table + ` overriding user value select r.* from ` + inv.table + ` k,
+				jsonb_populate_record(null::` + inv.table + `, to_jsonb(k) || jsonb_build_object('device_id', $1::uuid)) r
+				where k.device_id = $2 and k.id = any($3) on conflict do nothing`, []any{gone, keep, u.Copied[inv.table]}})
+	}
+	for _, s := range steps {
+		if _, err := tx.Exec(ctx, s.q, s.args...); err != nil {
+			return fmt.Errorf("undo merge: %w", err)
+		}
+	}
+	for _, l := range u.Links {
+		if a, aIf, b, bIf, ok := l.survivorKey(keep, gone); ok && l.Created {
+			if _, err := tx.Exec(ctx, `delete from physical_links where a_device = $1 and a_interface = $2
+				and b_device = $3 and b_interface = $4`, a, aIf, b, bIf); err != nil {
+				return fmt.Errorf("undo merge: links: %w", err)
+			}
+		}
+		if _, err := tx.Exec(ctx, upsertLinkSQL, l.Site, l.A, l.AIf, l.B, l.BIf, l.Kind, l.VLAN, l.Source, l.First, l.Last); err != nil {
+			return fmt.Errorf("undo merge: links: %w", err)
+		}
+	}
+	for _, c := range u.Conversations {
+		if _, err := tx.Exec(ctx, `update conversations set src_device = $2, dst_device = $3
+			where id = $1 and (src_device = $4 or dst_device = $4)`, c.ID, c.Src, c.Dst, keep); err != nil {
+			return fmt.Errorf("undo merge: conversations: %w", err)
+		}
+	}
+	return nil
 }

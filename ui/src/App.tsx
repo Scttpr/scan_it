@@ -15,6 +15,7 @@ import { ApiProvider } from '@/api/context';
 import { createQueryClient, useMe } from '@/api/queries';
 import { AppShell } from '@/components/AppShell';
 import { ErrorState, LoadingState, TooltipProvider } from '@/components/ui';
+import { Toaster } from '@/components/ui/toast';
 import { LoginPage } from '@/pages/LoginPage';
 
 // Pages are split into their own chunks; the login screen stays in the entry chunk.
@@ -136,6 +137,7 @@ export function App({ backend, client }: { backend: Backend; client?: QueryClien
       <ApiProvider backend={backend}>
         <TooltipProvider>
           <Root />
+          <Toaster />
         </TooltipProvider>
       </ApiProvider>
     </QueryClientProvider>
