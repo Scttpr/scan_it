@@ -469,6 +469,11 @@ export function createChangeLog(ds: Dataset): ChangeLog {
       for (const t of tokenize(filter)) {
         const v = t.values[0]?.text ?? '';
         let test: ((e: Ev) => boolean) | null = null;
+        if (t.problem && !t.problem.startsWith('Unknown key'))
+          throw new ConnectError(
+            `filter: ${t.problem.replace(/^P/, 'p')} at position ${t.start}`,
+            Code.InvalidArgument,
+          );
         switch (t.key) {
           case 'kind':
             if (t.negated) test = (e) => !e.kind.startsWith(v);
@@ -481,8 +486,24 @@ export function createChangeLog(ds: Dataset): ChangeLog {
             break;
           }
           case 'zone': {
-            const z = zones.find((x) => x.id === v || x.name.toLowerCase() === v.toLowerCase());
-            test = (e) => !!z && e.zoneId === z.id;
+            const found = t.values.flatMap((x) => {
+              const kind = ZoneKind[`ZONE_KIND_${x.text.toUpperCase()}` as keyof typeof ZoneKind];
+              const hit = zones.filter((z) =>
+                kind ? z.kind === kind : z.id === x.text || z.name.toLowerCase() === x.text.toLowerCase(),
+              );
+              return kind || hit.length ? hit : [undefined];
+            });
+            const missing = t.values.findIndex(
+              (x) =>
+                !(`ZONE_KIND_${x.text.toUpperCase()}` in ZoneKind) &&
+                !zones.some((z) => z.id === x.text || z.name.toLowerCase() === x.text.toLowerCase()),
+            );
+            if (missing >= 0)
+              throw new ConnectError(
+                `filter: unknown zone "${t.values[missing]!.text}" (zones: ${zones.map((z) => z.name).join(', ')}; or a kind: it, ot, dmz, guest) at position ${t.values[missing]!.start}`,
+                Code.InvalidArgument,
+              );
+            test = (e) => found.some((z) => e.zoneId === z!.id);
             break;
           }
           case 'field':

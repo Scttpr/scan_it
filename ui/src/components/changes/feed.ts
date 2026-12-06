@@ -488,6 +488,25 @@ export function writeChangeFilter(f: ChangeFilter): string {
     .join(' ');
 }
 
+/**
+ * What the Changes page sends for the `q` in its URL: the chips' filter when the chips say
+ * everything `q` says, else `q` as typed, so the server applies it or refuses it (boolean
+ * syntax, an unknown zone…) instead of the page quietly reading something else.
+ */
+export function changeServerFilter(q: string): string {
+  const seen = new Set<string>();
+  const representable = tokenize(q).every((t) => {
+    const problem = t.problem && !t.problem.startsWith('Unknown key');
+    if (t.negated || problem || !t.key || t.values.some((v) => v.prefix || !v.text)) return false;
+    if (t.key === 'kind') return true;
+    if (!['severity', 'zone', 'device'].includes(t.key) || t.values.length !== 1 || seen.has(t.key))
+      return false;
+    seen.add(t.key);
+    return t.key !== 'severity' || SEVERITIES.some((s) => s.key === t.values[0]!.text);
+  });
+  return representable ? writeChangeFilter(readChangeFilter(q)) : q.trim();
+}
+
 export function toggleKind(f: ChangeFilter, kind: string): ChangeFilter {
   return {
     ...f,

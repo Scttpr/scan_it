@@ -7,12 +7,14 @@
  * "New to me" is a server cursor per user and site (ChangeService): the rows above it are
  * marked, and looking at the top of the whole feed moves it (or "Mark all as seen").
  */
+import { Code } from '@connectrpc/connect';
 import { CheckCheck, History, Inbox } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { changeFeedAvailable, useChangeCounts, useChanges, useTriageChanges } from '@/api/changes';
-import { useMe, useZones } from '@/api/queries';
+import type { CountChangesResponse } from '@/gen/scanit/v1/changes_pb';
+import { isCode, useMe, useZones } from '@/api/queries';
 import { stepIndex } from '@/components/assess/logic';
 import { useTriage } from '@/components/assess/useTriage';
 import type { FacetCounts } from '@/components/changes/ChangeFilters';
@@ -22,6 +24,7 @@ import { ChangeRow } from '@/components/changes/ChangeRow';
 import {
   badgeCounts,
   changeLinks,
+  changeServerFilter,
   compareIds,
   groupByDay,
   isFiltered,
@@ -36,7 +39,16 @@ import { useAutoMarkSeen } from '@/components/changes/useAutoMarkSeen';
 import { DetailHost } from '@/components/DetailHost';
 import { useWithGlobal } from '@/components/home/QuestionCard';
 import { PageBody, PageFrame } from '@/components/page/PageFrame';
-import { Button, EmptyState, ErrorState, errorMessage, Kbd, LoadingState, Spinner } from '@/components/ui';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  errorMessage,
+  InlineError,
+  Kbd,
+  LoadingState,
+  Spinner,
+} from '@/components/ui';
 import { toast } from '@/components/ui/toast';
 import { formatAtLeast, formatDateTime, tsToMs } from '@/lib/format';
 import { useSite } from '@/lib/site';
@@ -92,8 +104,8 @@ export function ChangesPage() {
   const q = params.get('q') ?? '';
   const unseenOnly = params.get(UNSEEN_PARAM) === '1';
   const filter = useMemo(() => readChangeFilter(q), [q]);
-  const serverFilter = writeChangeFilter(filter);
-  const filtered = isFiltered(filter);
+  const serverFilter = changeServerFilter(q);
+  const filtered = isFiltered(filter) || serverFilter !== '';
   const zones = useZones(siteId);
   const counts = useChangeCounts(siteId);
   const feed = useChanges({ siteId, filter: serverFilter, unseenOnly });
@@ -107,6 +119,12 @@ export function ChangesPage() {
   if (siteId && first && !feed.isPlaceholderData && opened?.site !== siteId)
     setOpened({ site: siteId, through: first.seenThrough || '0' });
   const cursorAtOpen = opened && opened.site === siteId ? opened.through : undefined;
+  // The unseen totals as they were when the page opened, for "Marked as seen: …" once the
+  // cursor has moved (the loaded page holds only the newest of them).
+  const [countsAtOpen, setCountsAtOpen] = useState<{ site: string; c: CountChangesResponse } | null>(null);
+  if (siteId && counts.data && !counts.isPlaceholderData && countsAtOpen?.site !== siteId)
+    setCountsAtOpen({ site: siteId, c: counts.data });
+  const unseenAtOpen = countsAtOpen && countsAtOpen.site === siteId ? countsAtOpen.c : undefined;
   const isFresh = (id: string) => (cursorAtOpen === undefined ? false : compareIds(id, cursorAtOpen) > 0);
 
   const top = useRef<HTMLDivElement>(null);
@@ -129,17 +147,29 @@ export function ChangesPage() {
     now: Date.now(),
     onSelect: (sel) => patch({ sel, tab: null }),
     onTriage: canTriage
-      ? (c, state) =>
+      ? (c, state) => {
+          // Focus goes back to the row's Triage button; an expected change leaves the feed,
+          // so to the next row's (or the previous one's at the end).
+          const i = rows.findIndex((r) => r.id === c.id);
+          const then = state === 'expected' ? (rows[i + 1] ?? rows[i - 1])?.id : c.id;
           triage.mutate(
             { ids: [c.id], state },
             {
-              onSuccess: () =>
+              onSuccess: () => {
                 toast(
                   state ? `Marked as ${state}` : 'Triage cleared',
                   state === 'expected' ? 'Expected changes are hidden from the feed.' : undefined,
-                ),
+                );
+                requestAnimationFrame(() =>
+                  document
+                    .getElementById(`change-${then}`)
+                    ?.querySelector<HTMLElement>('[data-triage-trigger]')
+                    ?.focus(),
+                );
+              },
             },
-          )
+          );
+        }
       : undefined,
     triaging: triage.isPending ? triage.variables?.ids[0] : undefined,
   };
@@ -190,6 +220,16 @@ export function ChangesPage() {
     const n = severityCounts(fresh);
     return { ...n, total: fresh.length };
   }, [rows, cursorAtOpen]);
+  const marked = unseenAtOpen?.unseen
+    ? {
+        total: unseenAtOpen.unseen,
+        totalCapped: unseenAtOpen.unseenCapped,
+        critical: unseenAtOpen.unseenCritical,
+        criticalCapped: unseenAtOpen.unseenCriticalCapped,
+        warning: unseenAtOpen.unseenWarning,
+        warningCapped: unseenAtOpen.unseenWarningCapped,
+      }
+    : { ...freshCounts, totalCapped: false, criticalCapped: false, warningCapped: false };
   const unavailable = feed.isError && !changeFeedAvailable(feed.error);
 
   let body;
@@ -201,6 +241,20 @@ export function ChangesPage() {
         icon={<History size={28} strokeWidth={1.5} />}
       >
         The change feed needs a newer scanit server. The tables still mark what was first seen recently.
+      </EmptyState>
+    );
+  else if (feed.isError && isCode(feed.error, Code.InvalidArgument))
+    body = (
+      <EmptyState title="The filter is not valid">
+        <p className="mb-2 font-mono text-xs break-all text-fg">{q}</p>
+        <InlineError message={errorMessage(feed.error)} className="text-left" />
+        <button
+          type="button"
+          className="mt-2 font-medium text-accent hover:underline"
+          onClick={() => patch({ q: null }, { replace: true })}
+        >
+          Clear the filter
+        </button>
       </EmptyState>
     );
   else if (feed.isError)
@@ -261,12 +315,13 @@ export function ChangesPage() {
               <DayCount n={g.changes.length} partial={gi === groups.length - 1 && !!feed.hasNextPage} />
             </h2>
             <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface shadow-xs">
-              {g.changes.map((c) => {
+              {g.changes.flatMap((c) => {
                 const fresh = isFresh(c.id);
                 const at = i++;
                 const showDivider = !fresh && sawFresh && !dividerShown && !unseenOnly;
                 if (fresh) sawFresh = true;
                 if (showDivider) dividerShown = true;
+                // Flat, keyed children: a nested array would remount every row when one leaves.
                 return [
                   showDivider && (
                     <li
@@ -383,17 +438,26 @@ export function ChangesPage() {
                     </span>
                   )}
                 </>
-              ) : freshCounts.total > 0 ? (
+              ) : marked.total > 0 ? (
                 <>
                   <CheckCheck size={14} className="text-ok" aria-hidden />
                   <span className="text-muted">
-                    Marked as seen: {freshCounts.total.toLocaleString('en')} new since your previous visit,
-                    still highlighted below
+                    Marked as seen: {formatAtLeast(marked.total, marked.totalCapped)} new since your previous
+                    visit,{' '}
+                    {marked.total > freshCounts.total || marked.totalCapped
+                      ? `the newest ${freshCounts.total.toLocaleString('en')} loaded are highlighted below`
+                      : 'still highlighted below'}
                   </span>
-                  {freshCounts.critical > 0 && (
-                    <SeverityPill severity="critical" count={freshCounts.critical} />
+                  {marked.critical > 0 && (
+                    <SeverityPill
+                      severity="critical"
+                      count={marked.critical}
+                      capped={marked.criticalCapped}
+                    />
                   )}
-                  {freshCounts.warning > 0 && <SeverityPill severity="warning" count={freshCounts.warning} />}
+                  {marked.warning > 0 && (
+                    <SeverityPill severity="warning" count={marked.warning} capped={marked.warningCapped} />
+                  )}
                 </>
               ) : (
                 <span className="text-muted">

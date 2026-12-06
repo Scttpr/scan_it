@@ -23,6 +23,7 @@ import {
   autoMarkThrough,
   badgeCounts,
   changeLinks,
+  changeServerFilter,
   changeSentence,
   compareIds,
   dayLabel,
@@ -224,6 +225,23 @@ describe('the Changes page filter', () => {
     expect(toggleKind(f, 'identity').kinds).toEqual(['device.appeared']);
     expect(toggleKind(f, 'digest').kinds).toEqual(['device.appeared', 'identity', 'digest']);
   });
+
+  it('sends what the chips cannot say as typed, for the server to apply or refuse', () => {
+    expect(changeServerFilter('kind:device zone:ot severity:warning')).toBe(
+      'severity:warning kind:device zone:ot',
+    );
+    for (const q of [
+      'NOT kind:plc',
+      'zone:cell-a OR zone:cell-b',
+      '(((',
+      '-kind:device',
+      'zone:a,b',
+      'zone:a zone:b',
+      'field:zone',
+      'severity:loud',
+    ])
+      expect(changeServerFilter(q)).toBe(q);
+  });
 });
 
 function counting(backend: Backend) {
@@ -250,6 +268,11 @@ describe('ChangesPage', () => {
     });
     // Rows stay highlighted for this visit; the summary says they were marked.
     await waitFor(() => expect(screen.getByTestId('changes-unseen')).toHaveTextContent(/Marked as seen/));
+    // Totals from CountChanges as they were on opening, critical ones always named.
+    const banner = screen.getByTestId('changes-unseen');
+    expect(banner).toHaveTextContent(`Marked as seen: ${before.unseen} new`);
+    expect(before.unseenCritical).toBeGreaterThan(0);
+    expect(banner).toHaveTextContent(`${before.unseenCritical} critical`);
     expect(screen.getAllByTestId('change-row').filter((r) => r.dataset.fresh).length).toBe(before.unseen);
   });
 
@@ -290,6 +313,21 @@ describe('ChangesPage', () => {
         screen.getAllByTestId('change-row').every((r) => within(r).queryAllByText(/^New device$/).length > 0),
       ).toBe(true),
     );
+  });
+
+  it('refuses boolean syntax and unknown zones as a filter error, not a read error', async () => {
+    for (const q of ['NOT kind:device', 'zone:nope']) {
+      const { unmount } = renderApp(<ChangesPage />, {
+        route: `/changes?site=site-lyon&q=${encodeURIComponent(q)}`,
+      });
+      expect(await screen.findByText('The filter is not valid', {}, { timeout: 8000 })).toBeVisible();
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        q.startsWith('NOT') ? /NOT is not supported: exclude with a minus/ : /unknown zone "nope"/,
+      );
+      expect(screen.queryByText(/Could not read the change feed/)).toBeNull();
+      expect(screen.queryAllByTestId('change-row')).toHaveLength(0);
+      unmount();
+    }
   });
 
   it('says so when everything is seen', async () => {
@@ -344,7 +382,28 @@ describe('triage on the Changes page', () => {
     expect(
       within(screen.getAllByTestId('change-row')[0]!).getByRole('button', { name: /^Triage/ }),
     ).toHaveAccessibleName('Triage (now investigating)');
+    // Focus comes back to the row's Triage button (the toast region announces the result).
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(screen.getAllByTestId('change-row')[0]!).getByRole('button', { name: /^Triage/ }),
+      ),
+    );
   });
+
+  it('moves focus to the next row when a change marked expected leaves the feed', async () => {
+    const user = userEvent.setup();
+    renderApp(<ChangesPage />, { route: '/changes?site=site-lyon', backend: mockBackend('operator') });
+    const rows = await screen.findAllByTestId('change-row', {}, { timeout: 8000 });
+    const nextId = rows[1]!.id;
+    await user.click(within(rows[0]!).getByRole('button', { name: /^Triage/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /Expected/ }));
+    await waitFor(() => expect(screen.getAllByTestId('change-row')[0]!.id).toBe(nextId));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(document.getElementById(nextId)!).getByRole('button', { name: /^Triage/ }),
+      ),
+    );
+  }, 15_000);
 
   it('hides the explanation sentence of info rows', async () => {
     renderApp(<ChangesPage />, { route: '/changes?site=site-lyon', backend: mockBackend('viewer') });
