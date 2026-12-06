@@ -96,6 +96,18 @@ from its first release. No version has been released yet.
 
 ### Security
 
+- F-41 (host agent adopting another device) fixed: an agent sighting that
+  names another device by a MAC, address or name is queued, never applied,
+  at binding and afterwards; an `agent_id` identifier is now refused
+  anywhere but in the agent's own device sighting (or naming its own bound
+  host), which closes taking a device over by planting the agent identifier
+  through a link end, a conversation end or a sighting of another source.
+  F-48 (trust-on-first-use binding) narrowed accordingly and documented.
+- F-49 (zone misplacement of link endpoints) fixed: an authoritative
+  sighting with an address of its zone takes over a device of another zone
+  that holds only MAC addresses and no facts, without review and without
+  deleting anything; the move is recorded as a merge decision (`move`,
+  kind `zone`) and an `identity.moved` event (field `zone`).
 - Internal security review of the first milestone; open findings are tracked
   in `docs/threat-model.md` under "Code review status".
 - Third internal review: verification of the fixes for findings F-01 to F-18

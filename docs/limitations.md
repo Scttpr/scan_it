@@ -48,7 +48,15 @@ independent security review.
   a forwarding-table entry was not seen.
 - **Zone placement** follows the first collector of a zone that reports the
   device with an address of that zone; competing claims wait for an
-  operator (see [operations.md](operations.md#conflicting-authority)).
+  operator (see [operations.md](operations.md#conflicting-authority)). A
+  device known only by its MAC address from another zone's switch tables
+  (no address, no facts) is moved without review, and the move appears in
+  the Changes feed; one that switch described with facts (an LLDP
+  neighbour's name or description) is a competing claim.
+- **Host agent binding is trust on first use:** the first agent-mode
+  collector to report a host's agent identifier holds it. A rogue early
+  binding reaches only an empty device, but the real agent is then refused
+  until an admin revokes the rogue collector.
 
 ## Platforms
 

@@ -198,8 +198,11 @@ schema). Collectors reconnect with their existing certificates.
    Devices, links and conversations it created stay until they age out or
    are reviewed.
 6. If it had the `agent` mode, check which device its agent identifier is
-   attached to (`identifiers` of kind `agent_id`): see the open finding
-   F-41 in the [threat model](threat-model.md#code-review-status).
+   attached to (`identifiers` of kind `agent_id`) and look for open
+   `agent_adoption` entries in the review queue: an agent that named
+   another device was queued, not applied (F-41 in the
+   [threat model](threat-model.md#code-review-status)). Revoking the
+   collector releases its agent identifier for the host's real agent.
 7. Enrol a replacement with a new token after the host is rebuilt.
 
 A collector's local policy file is on its own host: a compromised server
