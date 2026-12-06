@@ -1,20 +1,23 @@
-import { toBinary } from '@bufbuild/protobuf';
+import { create, toBinary } from '@bufbuild/protobuf';
 import { createClient } from '@connectrpc/connect';
 import { describe, expect, it } from 'vitest';
 
-import { FlowClass } from '@/gen/scanit/v1/model_pb';
+import { DeviceKind, FlowClass } from '@/gen/scanit/v1/model_pb';
 import {
   GetGraphResponseSchema,
   GetGraphSummaryResponseSchema,
   GraphLayer,
+  KindCountSchema,
   QueryService,
+  ZoneKindsSchema,
 } from '@/gen/scanit/v1/query_pb';
 import { createMockServer } from '@/mock/server';
 import { TEST_NOW } from '@/test/render';
 
 import { INTERNET_KEY } from './aggregate';
-import { groupId, nodeCount, zoneNodeId } from './model';
-import { mergeDetail, summaryFilter, summaryModel } from './summary';
+import { clusterNodeId, groupId, nodeCount, zoneNodeId } from './model';
+import { nodeLabel } from './nodeStyle';
+import { mergeDetail, summaryFilter, summaryModel, UNZONED_KEY } from './summary';
 
 const ALL = { physical: true, internal: true, external: true };
 const LAYERS = [GraphLayer.PHYSICAL, GraphLayer.INTERNAL_FLOWS, GraphLayer.EXTERNAL_FLOWS];
@@ -48,7 +51,30 @@ describe('summary-driven overview', () => {
     expect(internal.every((e) => e.source.startsWith('zone:') && e.target.startsWith('zone:'))).toBe(true);
     expect(m.nodeById.has(groupId(INTERNET_KEY))).toBe(true);
     expect(m.edges.some((e) => e.cls === 'physical' && (e.linkCount ?? 0) > 0)).toBe(true);
-    expect(m.counts.devices).toBe(zones.reduce((a, z) => a + z.deviceCount, 0));
+    // Every device of the site, the one without a zone included (QA: 294 of 295).
+    const unzoned = ds.devices.filter((d) => d.siteId === 'site-lyon' && !d.zoneId).length;
+    expect(unzoned).toBeGreaterThan(0);
+    expect(m.counts.devices).toBe(zones.reduce((a, z) => a + z.deviceCount, 0) + unzoned);
+    expect(nodeCount(m.nodeById.get(clusterNodeId(UNZONED_KEY))!)).toBe(unzoned);
+  });
+
+  it('keeps the devices without a zone in the overview and its count', async () => {
+    const { q } = client();
+    const summary = await q.getGraphSummary({ siteId: 'site-lyon', filter: '' });
+    const zoned = summary.zones.reduce((a, z) => a + z.deviceCount, 0);
+    summary.zoneKinds = [
+      ...summary.zoneKinds.filter((z) => z.zoneId !== ''),
+      create(ZoneKindsSchema, {
+        zoneId: '',
+        kinds: [create(KindCountSchema, { kind: DeviceKind.PLC, count: 1 })],
+      }),
+    ];
+    const m = summaryModel({ summary, parts: [], loadedZones: new Set(), layers: ALL }, {});
+    expect(m.counts.devices).toBe(zoned + 1);
+    const n = m.nodeById.get(clusterNodeId(UNZONED_KEY));
+    expect(n?.zoneId).toBeUndefined();
+    expect(nodeCount(n!)).toBe(1);
+    expect(nodeLabel(n!)).toBe('1 plc');
   });
 
   it('expands a zone from its own GetGraph and folds far ends into collapsed zones', async () => {

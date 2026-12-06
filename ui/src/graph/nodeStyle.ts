@@ -39,6 +39,7 @@ export function nodeLabel(n: GNode): string {
     return n.count !== undefined && n.count > (n.members?.length ?? 0) && !n.kindCounts
       ? plural(n.count, 'device')
       : kindSummary(n);
-  if (n.type === 'cluster') return plural(nodeCount(n), deviceKindLabel(n.kind ?? 0).toLowerCase());
+  if (n.type === 'cluster')
+    return plural(nodeCount(n), n.kind === undefined ? 'device' : deviceKindLabel(n.kind).toLowerCase());
   return clip(n.label, 30);
 }
