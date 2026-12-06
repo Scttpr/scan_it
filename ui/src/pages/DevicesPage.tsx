@@ -20,12 +20,13 @@ import { buildVocabulary } from '@/lib/vocab';
 import { useNavigate } from 'react-router';
 
 export function parseSort(raw: string | null, fallback: Sort | null): Sort | null {
-  if (raw === 'none') return null;
-  if (!raw) return fallback;
+  // 'none' came from older links: an unordered list is never what anyone wants.
+  if (!raw || raw === 'none') return fallback;
   const desc = raw.startsWith('-');
   return { id: desc ? raw.slice(1) : raw, desc };
 }
-export const encodeSort = (s: Sort | null): string => (s ? `${s.desc ? '-' : ''}${s.id}` : 'none');
+/** A cleared sort (third click on a header) encodes to nothing: back to the page's default. */
+export const encodeSort = (s: Sort | null): string => (s ? `${s.desc ? '-' : ''}${s.id}` : '');
 
 /** Recently active devices first: named, live equipment rather than stale address-only rows. */
 const DEFAULT_SORT: Sort = { id: 'last_seen', desc: true };

@@ -77,18 +77,18 @@ function RailLink({ page, collapsed, badge }: { page: NavPage; collapsed: boolea
       </span>
       <span className={cn(collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate')}>{page.label}</span>
       {!collapsed && count && (
-        <span aria-hidden className="flex shrink-0 items-center gap-1">
+        <span aria-hidden className="flex shrink-0 items-center gap-0.5">
           <span
             className={cn(
-              'min-w-5 rounded-full px-1.5 text-center text-2xs leading-5 font-semibold tabular-nums',
+              'min-w-5 rounded-full px-1 text-center text-2xs leading-5 font-semibold tabular-nums',
               BADGE_SOFT[badge!.tone],
             )}
           >
             {count}
           </span>
           {!!badge!.extra && (
-            <span className="min-w-5 rounded-full bg-surface-3 px-1.5 text-center text-2xs leading-5 font-medium text-muted tabular-nums">
-              +{short(badge!.extra)}
+            <span className="min-w-5 rounded-full bg-surface-3 px-1 text-center text-2xs leading-5 font-medium text-muted tabular-nums">
+              {badge!.extra > 99 ? '99+' : `+${badge!.extra}`}
             </span>
           )}
         </span>
