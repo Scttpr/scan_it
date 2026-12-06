@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package scanit.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "scanit.local/scanit/gen/scanit/v1;scanitv1";
+
+// Retention of the stored data (docs/privacy.md, "Retention"). Read-only:
+// a period is changed with `scanit-server admin retention set`, within the
+// bounds listed here. Minimum roles per RPC are listed in
+// docs/ARCHITECTURE.md; calls are audited.
+service RetentionService {
+  // Every retention class in the order the retention task runs them. admin.
+  rpc ListRetention(ListRetentionRequest) returns (ListRetentionResponse);
+}
+
+message RetentionClass {
+  // The data_class of the retention table, for example stale_devices.
+  string name = 1;
+  // Rows older than this many days go.
+  int32 days = 2;
+  // The bounds `admin retention set` accepts.
+  int32 min_days = 3;
+  int32 max_days = 4;
+  // What goes, in a few words.
+  string prunes = 5;
+  // The last run of the retention task that completed this class; unset
+  // when it never ran.
+  google.protobuf.Timestamp last_run = 6;
+  // Rows that run removed.
+  int64 last_removed = 7;
+  // Monthly partitions that run dropped whole (their rows are not counted).
+  int64 last_partitions = 8;
+}
+
+message ListRetentionRequest {}
+
+message ListRetentionResponse {
+  repeated RetentionClass classes = 1;
+}
