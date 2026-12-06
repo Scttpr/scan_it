@@ -553,11 +553,13 @@ export function ErrorState({
   error,
   title = 'Something went wrong',
   onRetry,
+  retryLabel = 'Try again',
   className,
 }: {
   error: unknown;
   title?: string;
   onRetry?: () => void;
+  retryLabel?: string;
   className?: string;
 }) {
   return (
@@ -573,7 +575,7 @@ export function ErrorState({
       <p className="max-w-md text-sm break-words text-muted">{errorMessage(error)}</p>
       {onRetry && (
         <Button size="sm" onClick={onRetry}>
-          Try again
+          {retryLabel}
         </Button>
       )}
     </div>
