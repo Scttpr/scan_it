@@ -42,11 +42,30 @@ export interface Region {
    * stations, controllers, field) and the y of the separator above it, layout coordinates.
    */
   tiers?: Array<{ label: string; y: number; first: boolean }>;
+  /** A collapsed zone group (graph/zoneGroups.ts): how many zones it folds. */
+  groupZones?: number;
+}
+
+/**
+ * The frame drawn around the zones of an open group, one per row they span; `first` carries
+ * the group's caption (click it to fold the group again). Decoration only: trunks are routed
+ * between the zone boxes, never around frames.
+ */
+export interface GroupFrame {
+  key: string;
+  label: string;
+  zones: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  first: boolean;
 }
 
 export interface Layout {
   positions: Map<string, Point>;
   regions: Region[];
+  groupFrames: GroupFrame[];
   bounds: { x: number; y: number; w: number; h: number };
 }
 
@@ -114,7 +133,11 @@ interface Box {
   local: Array<{ id: string; x: number; y: number }>;
 }
 
-function zoneSubtitle(zone: Zone): string {
+function zoneSubtitle(zone: Zone, groupZones?: number): string {
+  if (groupZones) {
+    const purdue = zone.purdueLevel >= 0 ? `Purdue L${zone.purdueLevel}` : '';
+    return [`${groupZones} zones`, purdue].filter(Boolean).join(' · ');
+  }
   const purdue = zone.kind === ZoneKind.OT && zone.purdueLevel >= 0 ? `Purdue L${zone.purdueLevel}` : '';
   return [purdue, zone.passiveOnly ? 'passive-only' : '', zone.cidrs.join(', ')].filter(Boolean).join(' · ');
 }
@@ -131,7 +154,9 @@ function collapsedBox(zone: Zone, members: GNode[]): Box {
   const pinRows = pinCols ? Math.ceil(pins.length / pinCols) : 0;
   const body = Math.max(COLLAPSED_H - HEADER, pinRows * CELL_H + 2 * PAD - 10);
   const left = zoneNode ? (pins.length ? ZONE_SLOT : COLLAPSED_W) : PAD;
-  const w = Math.max(COLLAPSED_W, left + (pinCols ? pinCols * PIN_W + PAD - 10 : 0));
+  // A collapsed group is wider: its header also says how many zones it folds.
+  const minW = zoneNode?.zoneGroup ? COLLAPSED_W + 60 : COLLAPSED_W;
+  const w = Math.max(minW, left + (pinCols ? pinCols * PIN_W + PAD - 10 : 0));
   const h = HEADER + body;
   const local: Box['local'] = [];
   if (zoneNode)
@@ -151,7 +176,8 @@ function collapsedBox(zone: Zone, members: GNode[]): Box {
       zone,
       collapsed: true,
       title: zone.name,
-      subtitle: zoneSubtitle(zone),
+      subtitle: zoneSubtitle(zone, zoneNode?.zoneGroup?.zones.length),
+      groupZones: zoneNode?.zoneGroup?.zones.length,
       x: 0,
       y: 0,
       w,
@@ -355,7 +381,7 @@ function placeRows(boxes: Box[], startY: number, positions: Map<string, Point>, 
   return y;
 }
 
-export function computeLayout(model: Pick<GraphModel, 'nodes' | 'zones'>): Layout {
+export function computeLayout(model: Pick<GraphModel, 'nodes' | 'zones' | 'zoneGroups'>): Layout {
   const positions = new Map<string, Point>();
   const regions: Region[] = [];
 
@@ -380,6 +406,12 @@ export function computeLayout(model: Pick<GraphModel, 'nodes' | 'zones'>): Layou
     const o = zoneRowOrder(z);
     (rowsByOrder.get(o) ?? rowsByOrder.set(o, []).get(o)!).push(z);
   }
+  // The zones of an open group sit side by side (sorted by the group's name among the
+  // others), so one frame per row holds them.
+  const openGroup = new Map<string, { key: string; label: string }>();
+  for (const g of model.zoneGroups ?? [])
+    if (g.open) for (const id of g.zoneIds) openGroup.set(id, { key: g.key, label: g.label });
+  const sortName = (z: Zone) => openGroup.get(z.id)?.label ?? z.name;
   const orders = [...rowsByOrder.keys()].sort((a, b) => a - b);
   // The perimeter: a DMZ sits between the internet (left) and third parties (right) in one
   // row, which keeps the diagram wide rather than tall. Without a DMZ the outside has its
@@ -394,6 +426,7 @@ export function computeLayout(model: Pick<GraphModel, 'nodes' | 'zones'>): Layou
       .sort(
         (a, b) =>
           (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9) ||
+          collator.compare(sortName(a), sortName(b)) ||
           collator.compare(a.name, b.name) ||
           (a.id < b.id ? -1 : 1),
       );
@@ -422,6 +455,8 @@ export function computeLayout(model: Pick<GraphModel, 'nodes' | 'zones'>): Layou
     } as unknown as Zone;
     const box = expandedBox(fake, orphans);
     box.region.zone = undefined;
+    // The "No zone" node folds the unzoned devices: its header unfolds them (zone:none).
+    box.region.collapsed = orphans.some((n) => n.type === 'cluster' && n.clusterKey === '__nozone');
     placeRows([box], y, positions, regions);
   }
 
@@ -433,8 +468,52 @@ export function computeLayout(model: Pick<GraphModel, 'nodes' | 'zones'>): Layou
     maxX = Math.max(maxX, r.x + r.w);
     maxY = Math.max(maxY, r.y + r.h);
   }
-  if (!regions.length) return { positions, regions, bounds: { x: 0, y: 0, w: 1, h: 1 } };
-  return { positions, regions, bounds: { x: minX, y: 0, w: maxX - minX, h: maxY } };
+  const groupFrames = frames(regions, openGroup, model.zoneGroups ?? []);
+  if (!regions.length) return { positions, regions, groupFrames, bounds: { x: 0, y: 0, w: 1, h: 1 } };
+  return { positions, regions, groupFrames, bounds: { x: minX, y: 0, w: maxX - minX, h: maxY } };
+}
+
+/** Room between a frame and the boxes it holds (the gaps between boxes are 56 wide). */
+export const FRAME_PAD = 12;
+
+/** One frame per row the zones of an open group occupy (see GroupFrame). */
+function frames(
+  regions: readonly Region[],
+  openGroup: ReadonlyMap<string, { key: string }>,
+  groups: NonNullable<GraphModel['zoneGroups']>,
+): GroupFrame[] {
+  const out: GroupFrame[] = [];
+  for (const g of groups) {
+    if (!g.open) continue;
+    const boxes = regions
+      .filter((r) => r.zone && openGroup.get(r.zone.id)?.key === g.key)
+      .sort((a, b) => a.y - b.y || a.x - b.x);
+    if (boxes.length < 2) continue;
+    // Boxes of one row overlap vertically (placeRows centres shorter ones on the row).
+    const rows: Region[][] = [];
+    for (const b of boxes) {
+      const row = rows.find((r) => r.some((x) => b.y < x.y + x.h && b.y + b.h > x.y));
+      if (row) row.push(b);
+      else rows.push([b]);
+    }
+    rows.forEach((row, i) => {
+      const x0 = Math.min(...row.map((r) => r.x)) - FRAME_PAD;
+      const y0 = Math.min(...row.map((r) => r.y)) - FRAME_PAD;
+      const x1 = Math.max(...row.map((r) => r.x + r.w)) + FRAME_PAD;
+      const y1 = Math.max(...row.map((r) => r.y + r.h)) + FRAME_PAD;
+      out.push({
+        key: g.key,
+        label: g.label,
+        zones: g.zoneIds.length,
+        x: x0,
+        y: y0,
+        w: x1 - x0,
+        h: y1 - y0,
+        first: i === 0,
+      });
+    });
+  }
+  return out;
 }
 
 /** Node radius in layout units. */
