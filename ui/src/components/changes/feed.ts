@@ -246,6 +246,11 @@ export function changeSentence(c: Change, ctx: SentenceContext): Sentence {
       break;
     case 'identity.merged':
       // The absorbed record usually no longer exists: its name at merge time is in old_value.
+      // Under the same name it was a duplicate: "Record “x” was merged into x" reads as a loop.
+      if (c.oldValue && c.device && c.oldValue === c.device.displayName) {
+        parts.push(txt('A duplicate record of '), devicePart(c.device), txt(' was merged into it'));
+        break;
+      }
       if (c.oldValue) parts.push(txt(`Record “${c.oldValue}” was merged into `));
       else if (c.peerDevice) parts.push(devicePart(c.peerDevice), txt(' was merged into '));
       else parts.push(txt('Another record was merged into '));
