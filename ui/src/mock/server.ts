@@ -4,6 +4,7 @@ import type { Transport as ConnectTransport, ServiceImpl } from '@connectrpc/con
 import { Code, ConnectError, createRouterTransport } from '@connectrpc/connect';
 
 import { ChangeService, ChangeSeverity } from '@/gen/scanit/v1/changes_pb';
+import { MaintenanceService } from '@/gen/scanit/v1/maintenance_pb';
 import { JobKind, JobStatus } from '@/gen/scanit/v1/collector_pb';
 import { DeviceKind, FlowClass, IdentifierKind, Source } from '@/gen/scanit/v1/model_pb';
 import type {
@@ -40,6 +41,7 @@ import { msToTs, tsToMs } from '@/lib/format';
 import type { Dataset } from './dataset';
 import { buildDataset, hashString, mulberry32 } from './dataset';
 import { createChangeLog } from './changes';
+import { createMaintenanceMock } from './maintenance';
 import { buildDevice } from './detail';
 import type { CompiledFilter } from './filter-eval';
 import { cidrsOverlap, compileFilter, FilterError } from './filter-eval';
@@ -397,6 +399,13 @@ export function createMockServer(getRole: () => string | null, now: number = Dat
   // The change feed; built now for the demo site (it dates a few demo devices' first sighting).
   const changeLog = createChangeLog(ds);
   changeLog.events('site-lyon');
+  // Maintenance windows: the clock starts at `now` (fixed in tests) and runs in real time.
+  const started = Date.now();
+  const maintenance = createMaintenanceMock(
+    () => ds.zones,
+    () => now + (Date.now() - started),
+    getRole,
+  );
 
   const authed = () => {
     if (!getRole()) throw new ConnectError('not signed in', Code.Unauthenticated);
@@ -812,6 +821,8 @@ export function createMockServer(getRole: () => string | null, now: number = Dat
             Code.FailedPrecondition,
           );
       }
+      const outsideWindow = maintenance.refusal(colZone);
+      if (outsideWindow) throw new ConnectError(outsideWindow, Code.FailedPrecondition);
       if (job.spec.case === 'nmapScan') {
         const pol = colZone?.policy;
         if (job.spec.value.serviceDetection && !pol?.allowServiceDetection)
@@ -1035,6 +1046,7 @@ export function createMockServer(getRole: () => string | null, now: number = Dat
   const transport = createRouterTransport(({ service }) => {
     service(QueryService, query);
     service(AdminService, admin);
+    service(MaintenanceService, maintenance.service);
     service(
       ChangeService,
       changeLog.service(getRole, (id) => {
