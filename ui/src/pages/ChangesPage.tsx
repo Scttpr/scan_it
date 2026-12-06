@@ -11,8 +11,8 @@ import { CheckCheck, History, Inbox } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { changeFeedAvailable, useChangeCounts, useChanges } from '@/api/changes';
-import { useZones } from '@/api/queries';
+import { changeFeedAvailable, useChangeCounts, useChanges, useTriageChanges } from '@/api/changes';
+import { useMe, useZones } from '@/api/queries';
 import { stepIndex } from '@/components/assess/logic';
 import { useTriage } from '@/components/assess/useTriage';
 import type { FacetCounts } from '@/components/changes/ChangeFilters';
@@ -37,6 +37,7 @@ import { DetailHost } from '@/components/DetailHost';
 import { useWithGlobal } from '@/components/home/QuestionCard';
 import { PageBody, PageFrame } from '@/components/page/PageFrame';
 import { Button, EmptyState, ErrorState, errorMessage, Kbd, LoadingState, Spinner } from '@/components/ui';
+import { toast } from '@/components/ui/toast';
 import { formatAtLeast, formatDateTime, tsToMs } from '@/lib/format';
 import { useSite } from '@/lib/site';
 import { useUrlState } from '@/lib/url';
@@ -119,11 +120,28 @@ export function ChangesPage() {
   });
 
   const zoneById = useMemo(() => new Map((zones.data ?? []).map((z) => [z.id, z])), [zones.data]);
+  const me = useMe();
+  const triage = useTriageChanges();
+  const canTriage = me.data?.role === 'operator' || me.data?.role === 'admin';
   const ctx: RowContext = {
     siteId: siteId ?? '',
     zoneById,
     now: Date.now(),
     onSelect: (sel) => patch({ sel, tab: null }),
+    onTriage: canTriage
+      ? (c, state) =>
+          triage.mutate(
+            { ids: [c.id], state },
+            {
+              onSuccess: () =>
+                toast(
+                  state ? `Marked as ${state}` : 'Triage cleared',
+                  state === 'expected' ? 'Expected changes are hidden from the feed.' : undefined,
+                ),
+            },
+          )
+      : undefined,
+    triaging: triage.isPending ? triage.variables?.ids[0] : undefined,
   };
 
   const facetCounts = useMemo<FacetCounts>(() => {
@@ -307,6 +325,11 @@ export function ChangesPage() {
           {mark.isError && (
             <span role="alert" className="text-xs text-danger">
               Could not mark as seen: {errorMessage(mark.error)}
+            </span>
+          )}
+          {triage.isError && (
+            <span role="alert" className="text-xs text-danger">
+              Could not save the triage: {errorMessage(triage.error)}
             </span>
           )}
         </>
