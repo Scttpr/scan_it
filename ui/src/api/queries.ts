@@ -13,6 +13,7 @@ import {
 } from '@tanstack/react-query';
 
 import type { CollectorMode, Job } from '@/gen/scanit/v1/collector_pb';
+import type { MaintenanceWindow, WindowRequirement } from '@/gen/scanit/v1/maintenance_pb';
 import type { Identifier } from '@/gen/scanit/v1/model_pb';
 import type {
   Conversation,
@@ -506,6 +507,41 @@ export function useAdminMutations() {
     createJob: useMutation({
       mutationFn: (p: { collectorId: string; job: Job }) => admin.createJob(p),
       onSuccess: () => qc.invalidateQueries({ queryKey: ['jobs'] }),
+    }),
+  };
+}
+
+// ------------------------------------------------------------------------------ maintenance windows
+
+/** Windows of a site and each zone's state (requirement, open now, next). Viewer. */
+export function useMaintenance(siteId: string | undefined, enabled = true) {
+  const { maintenance } = useApi();
+  return useQuery({
+    queryKey: ['maintenance', siteId],
+    queryFn: () => maintenance.listMaintenanceWindows({ siteId: siteId! }),
+    enabled: !!siteId && enabled,
+    // "Open now" changes with the clock.
+    refetchInterval: 60_000,
+  });
+}
+
+export function useMaintenanceMutations() {
+  const { maintenance } = useApi();
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: ['maintenance'] });
+  return {
+    upsert: useMutation({
+      mutationFn: (window: MaintenanceWindow) => maintenance.upsertMaintenanceWindow({ window }),
+      onSuccess: refresh,
+    }),
+    remove: useMutation({
+      mutationFn: (id: string) => maintenance.deleteMaintenanceWindow({ id }),
+      onSuccess: refresh,
+    }),
+    setRequirement: useMutation({
+      mutationFn: (p: { zoneId: string; requirement: WindowRequirement }) =>
+        maintenance.setZoneWindowRequirement(p),
+      onSuccess: refresh,
     }),
   };
 }

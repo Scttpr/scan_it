@@ -24,7 +24,9 @@ describe('zone editing', () => {
     await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Purdue level' }), 'Level 4');
     await user.click(within(dialog).getByRole('button', { name: 'Save zone' }));
     expect(await screen.findByRole('status', {}, { timeout: 3000 })).toHaveTextContent('Zone saved: office.');
-    const row = await screen.findByRole('row', { name: /office/ });
+    const row = await within(screen.getByRole('table', { name: 'Zones' })).findByRole('row', {
+      name: /office/,
+    });
     expect(row).toHaveTextContent('L4');
 
     // An unrelated change must not wipe it.
@@ -35,9 +37,13 @@ describe('zone editing', () => {
     await user.type(within(dialog).getByRole('textbox', { name: 'CIDRs' }), '10.10.0.0/23');
     await user.click(within(dialog).getByRole('button', { name: 'Save zone' }));
     await waitFor(() =>
-      expect(screen.getByRole('row', { name: /office/ })).toHaveTextContent('10.10.0.0/23'),
+      expect(
+        within(screen.getByRole('table', { name: 'Zones' })).getByRole('row', { name: /office/ }),
+      ).toHaveTextContent('10.10.0.0/23'),
     );
-    expect(screen.getByRole('row', { name: /office/ })).toHaveTextContent('L4');
+    expect(
+      within(screen.getByRole('table', { name: 'Zones' })).getByRole('row', { name: /office/ }),
+    ).toHaveTextContent('L4');
   });
 });
 

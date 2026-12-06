@@ -59,6 +59,8 @@ a safety property, not a feature flag.
 - **Opt-in and rate limited.** Outside passive-only zones, active scanning is
   allowed only for subnets that were explicitly listed, at a bounded packet
   rate.
+- **Inside maintenance windows.** In OT zones, active jobs run only inside
+  an agreed window; the collector stops a job when its window closes.
 - **Outbound only.** Nothing listens inside a monitored zone except explicit
   receivers.
 
