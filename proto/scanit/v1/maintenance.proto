@@ -78,6 +78,10 @@ message ZoneWindowState {
   google.protobuf.Timestamp next_start = 6;
   google.protobuf.Timestamp next_end = 7;
   string next_label = 8;
+  // IANA zone of the weekly window the occurrence comes from, for display;
+  // empty for a one-off window.
+  string open_time_zone = 9;
+  string next_time_zone = 10;
 }
 
 message ListMaintenanceWindowsRequest {

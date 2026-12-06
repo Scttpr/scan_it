@@ -115,10 +115,10 @@ func activeWindows(ws []mw.Window, now time.Time) []*scanitv1.ActiveWindow {
 func zoneState(zone string, requires, isDefault bool, ws []mw.Window, now time.Time) *scanitv1.ZoneWindowState {
 	st := &scanitv1.ZoneWindowState{ZoneId: zone, RequiresWindow: requires, RequirementIsDefault: isDefault}
 	if open, ok := mw.OpenAt(mw.Expand(ws, now, now.Add(mw.Horizon)), now, mw.Margin); ok {
-		st.OpenUntil, st.OpenLabel = ts(open.End), open.Label
+		st.OpenUntil, st.OpenLabel, st.OpenTimeZone = ts(open.End), open.Label, locName(open.Location)
 	}
 	if next, ok := mw.Next(ws, now); ok {
-		st.NextStart, st.NextEnd, st.NextLabel = ts(next.Start), ts(next.End), next.Label
+		st.NextStart, st.NextEnd, st.NextLabel, st.NextTimeZone = ts(next.Start), ts(next.End), next.Label, locName(next.Location)
 	}
 	return st
 }
@@ -376,4 +376,11 @@ func (s maintenanceService) SetZoneWindowRequirement(ctx context.Context, req *c
 	return connect.NewResponse(&scanitv1.SetZoneWindowRequirementResponse{
 		Zone: zoneState(id, requires, isDefault, windowsForZone(windows, id), time.Now()),
 	}), nil
+}
+
+func locName(l *time.Location) string {
+	if l == nil {
+		return ""
+	}
+	return l.String()
 }

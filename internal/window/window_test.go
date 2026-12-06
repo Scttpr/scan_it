@@ -143,7 +143,7 @@ func TestNext(t *testing.T) {
 	w := tueThu(t)
 	now := at(t, "2026-12-08T05:00:00Z") // Tuesday after the window
 	iv, ok := Next([]Window{w}, now)
-	if !ok || !iv.Start.Equal(at(t, "2026-12-10T01:00:00Z")) {
+	if !ok || !iv.Start.Equal(at(t, "2026-12-10T01:00:00Z")) || iv.Location.String() != "Europe/Paris" {
 		t.Fatalf("next %v %v", iv, ok)
 	}
 	if _, ok := Next(nil, now); ok {

@@ -53,6 +53,9 @@ type Window struct {
 type Interval struct {
 	Start, End time.Time
 	Label      string
+	// Location is the time zone of the weekly window it comes from (nil
+	// for a one-off), for display.
+	Location *time.Location
 }
 
 // Weekly reports whether w recurs.
@@ -181,7 +184,7 @@ func (w Window) Occurrences(from, to time.Time) []Interval {
 			s := time.Date(day.Year(), day.Month(), day.Day(), w.StartMinute/60, w.StartMinute%60, 0, 0, w.Location)
 			e := s.Add(w.Duration)
 			if s.Before(to) && e.After(from) {
-				out = append(out, Interval{Start: s.UTC(), End: e.UTC(), Label: w.Label})
+				out = append(out, Interval{Start: s.UTC(), End: e.UTC(), Label: w.Label, Location: w.Location})
 			}
 		}
 		day = time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, w.Location)
@@ -263,7 +266,7 @@ func OpenAt(ivs []Interval, now time.Time, margin time.Duration) (Interval, bool
 	for _, iv := range Merge(ivs) {
 		s, e := iv.Start.Add(margin), iv.End.Add(-margin)
 		if !now.Before(s) && now.Before(e) {
-			return Interval{Start: s, End: e, Label: iv.Label}, true
+			return Interval{Start: s, End: e, Label: iv.Label, Location: iv.Location}, true
 		}
 	}
 	return Interval{}, false
