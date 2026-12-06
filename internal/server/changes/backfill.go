@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -157,11 +158,17 @@ func backfillSite(ctx context.Context, tx pgx.Tx, site string, now time.Time) (i
 		case "move":
 			ev.Kind = "identity.moved"
 			var mv struct {
-				Kind  string `json:"kind"`
-				Value string `json:"value"`
+				Kind     string `json:"kind"`
+				Value    string `json:"value"`
+				FromZone string `json:"from_zone_id"`
 			}
 			_ = json.Unmarshal(d.detail, &mv)
 			ev.Field, ev.Value = mv.Kind, mv.Value
+			if mv.Kind == "zone" {
+				if _, err := uuid.Parse(mv.FromZone); err == nil {
+					ev.FromZoneID = mv.FromZone
+				}
+			}
 		}
 		if err := identityBackfilled(ctx, tx, ev); err != nil {
 			return 0, err

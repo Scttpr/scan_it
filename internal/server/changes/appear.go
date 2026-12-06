@@ -142,6 +142,7 @@ type IdentityEvent struct {
 	DecidedBy   string // "auto" or a user subject
 	Field       string // identity.moved: identifier kind
 	Value       string // identity.moved: identifier value
+	FromZoneID  string // identity.moved of a zone: the zone the device left (detail.from_zone_id)
 	CollectorID string
 	At          time.Time // zero = now
 }
@@ -153,18 +154,19 @@ func Identity(ctx context.Context, db DB, ev IdentityEvent) error {
 }
 
 func identity(ctx context.Context, db DB, ev IdentityEvent, actor string, backfilled bool) error {
-	var site, zone, zoneKind, kind, peerName, peerKind string
+	var site, zone, zoneKind, kind, peerName, peerKind, fromKind string
 	var opted bool
 	err := db.QueryRow(ctx, `select d.site_id::text, coalesce(d.zone_id::text, ''), coalesce(z.kind, ''), d.kind, s.track_personal_history,
-			coalesce(p.display_name, ''), coalesce(p.kind, '')
+			coalesce(p.display_name, ''), coalesce(p.kind, ''), coalesce(f.kind, '')
 		from devices d join sites s on s.id = d.site_id left join zones z on z.id = d.zone_id
 		left join devices p on p.id = nullif($2, '')::uuid
-		where d.id = $1`, ev.DeviceID, ev.PeerID).Scan(&site, &zone, &zoneKind, &kind, &opted, &peerName, &peerKind)
+		left join zones f on f.id = nullif($3, '')::uuid
+		where d.id = $1`, ev.DeviceID, ev.PeerID, ev.FromZoneID).Scan(&site, &zone, &zoneKind, &kind, &opted, &peerName, &peerKind, &fromKind)
 	if err != nil {
 		return fmt.Errorf("record identity change: %w", err)
 	}
 	manual := ev.DecidedBy != "" && ev.DecidedBy != "auto"
-	sev, why := Rate(ev.Kind, Subject{ZoneKind: zoneKind, DeviceKind: kind, Manual: manual, Field: ev.Field})
+	sev, why := Rate(ev.Kind, Subject{ZoneKind: zoneKind, FromZoneKind: fromKind, DeviceKind: kind, Manual: manual, Field: ev.Field})
 	at := ev.At
 	if at.IsZero() {
 		at = time.Now()
@@ -179,6 +181,10 @@ func identity(ctx context.Context, db DB, ev IdentityEvent, actor string, backfi
 	}
 	if actor != "" {
 		out.Actor = actor
+	}
+	if ev.FromZoneID != "" {
+		// the zone the device left sees the move in its feed (zone filter)
+		out.Detail["from_zone_id"] = ev.FromZoneID
 	}
 	if !personal {
 		out.NewValue = ev.Value

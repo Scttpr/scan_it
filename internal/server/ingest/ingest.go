@@ -770,6 +770,7 @@ type zoneInfo struct {
 	collectSNMPContact bool
 	collectDomains     bool
 	collectAccounts    bool
+	guarded            bool // kind ot or passive_only: nothing leaves it without review (F-50)
 }
 
 func (z *zoneInfo) contains(ip netip.Addr) (bits int, ok bool) {
@@ -791,7 +792,7 @@ type siteInfo struct {
 
 func loadSite(ctx context.Context, tx pgx.Tx, siteID string) (*siteInfo, error) {
 	rows, err := tx.Query(ctx,
-		"select id, name, cidrs::text[], collect_usernames, collect_snmp_contact, collect_domains, collect_access_accounts from zones where site_id = $1 order by name", siteID)
+		"select id, name, cidrs::text[], collect_usernames, collect_snmp_contact, collect_domains, collect_access_accounts, kind = 'ot' or passive_only from zones where site_id = $1 order by name", siteID)
 	if err != nil {
 		return nil, fmt.Errorf("load zones: %w", err)
 	}
@@ -800,7 +801,7 @@ func loadSite(ctx context.Context, tx pgx.Tx, siteID string) (*siteInfo, error) 
 	for rows.Next() {
 		z := &zoneInfo{}
 		var cidrs []string
-		if err := rows.Scan(&z.id, &z.name, &cidrs, &z.collectUsernames, &z.collectSNMPContact, &z.collectDomains, &z.collectAccounts); err != nil {
+		if err := rows.Scan(&z.id, &z.name, &cidrs, &z.collectUsernames, &z.collectSNMPContact, &z.collectDomains, &z.collectAccounts, &z.guarded); err != nil {
 			return nil, fmt.Errorf("load zones: %w", err)
 		}
 		for _, c := range cidrs {

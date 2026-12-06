@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
 
 	scanitv1 "scanit.local/scanit/gen/scanit/v1"
 	"scanit.local/scanit/internal/server/changes"
@@ -76,6 +77,22 @@ func virtualInterface(name string) bool {
 		}
 	}
 	return false
+}
+
+// bareNeighbour reports a neighbour-table sighting (LLDP, CDP) that carries
+// MAC addresses and nothing else.
+func bareNeighbour(d *scanitv1.DeviceSighting, ids []ident.ID, source string) bool {
+	if source != "lldp" && source != "cdp" || len(ids) == 0 {
+		return false
+	}
+	for _, id := range ids {
+		if id.Kind != ident.MAC {
+			return false
+		}
+	}
+	rest := proto.CloneOf(d)
+	rest.Identifiers = nil
+	return proto.Size(rest) == 0
 }
 
 type ifaceRow struct {
@@ -195,7 +212,14 @@ func (b *batch) deviceSighting(ctx context.Context, d *scanitv1.DeviceSighting, 
 			return "", err
 		}
 	}
-	dev, err := b.resolve(ctx, ids, obsZone, at, identitySighting)
+	// A site-wide switch's bare neighbour sighting (LLDP or CDP, MAC only,
+	// nothing else) names the end of a link: it is a placeholder, not a
+	// placement or a claim (F-49, F-50), like the link sighting it comes with.
+	mode := identitySighting
+	if b.col.ZoneID == "" && bareNeighbour(d, ids, source) {
+		mode = endpointSighting
+	}
+	dev, err := b.resolve(ctx, ids, obsZone, at, mode)
 	var q *quarantined
 	if errors.As(err, &q) {
 		// Not applied: the raw observation is kept and the case is queued.
@@ -208,7 +232,9 @@ func (b *batch) deviceSighting(ctx context.Context, d *scanitv1.DeviceSighting, 
 	b.dirty[dev] = struct{}{}
 
 	pb := &pgx.Batch{}
-	pb.Queue("update devices set seen_from_outside = false, placeholder = false where id = $1 and (seen_from_outside or placeholder)", dev)
+	if mode == identitySighting {
+		pb.Queue("update devices set seen_from_outside = false, placeholder = false where id = $1 and (seen_from_outside or placeholder)", dev)
+	}
 	for _, a := range d.GetAttributes() {
 		if a.GetKey() == "" || a.GetValue() == "" {
 			continue

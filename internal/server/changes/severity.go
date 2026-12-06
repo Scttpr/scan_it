@@ -23,6 +23,7 @@ const (
 type Subject struct {
 	ZoneKind       string // zones.kind of the subject: it, ot, dmz, guest, or "" when unplaced
 	PeerZoneKind   string
+	FromZoneKind   string // identity.moved of a zone: the zone the device left
 	DeviceKind     string // devices.kind of the subject (plc, server, ...)
 	PeerDeviceKind string
 	FlowClass      string // internal, internet, third_party
@@ -131,6 +132,11 @@ var rules = []rule{
 		[]string{"identity.moved"},
 		func(s Subject) bool { return s.Field == "zone" && s.ZoneKind == "ot" },
 		Warning, "A device known only from another zone's switch tables was moved into this OT zone.",
+	},
+	{
+		[]string{"identity.moved"},
+		func(s Subject) bool { return s.Field == "zone" && s.FromZoneKind == "ot" },
+		Warning, "A device was moved out of an OT zone.",
 	},
 	{
 		[]string{"identity.moved"},

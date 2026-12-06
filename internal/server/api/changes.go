@@ -109,8 +109,10 @@ func changeFilter(input, site string, arg func(any) string) ([]string, error) {
 			}
 			conds = append(conds, "e.severity >= "+arg(sev))
 		case "zone":
-			conds = append(conds, "e.zone_id in (select z.id from zones z where z.site_id = "+arg(site)+
-				" and (z.id::text = "+arg(value)+" or lower(z.name) = "+arg(value)+" or z.kind = "+arg(value)+"))")
+			// a device moved out of a zone stays in that zone's feed (F-50)
+			zones := "(select z.id from zones z where z.site_id = " + arg(site) +
+				" and (z.id::text = " + arg(value) + " or lower(z.name) = " + arg(value) + " or z.kind = " + arg(value) + "))"
+			conds = append(conds, "(e.zone_id in "+zones+" or (e.kind = 'identity.moved' and e.field = 'zone' and e.detail->>'from_zone_id' in (select x.id::text from "+zones+" x)))")
 		case "field":
 			conds = append(conds, "e.field = "+arg(value))
 		case "device":

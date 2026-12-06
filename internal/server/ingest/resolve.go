@@ -168,7 +168,7 @@ func (b *batch) resolve(ctx context.Context, ids []ident.ID, obsZone *zoneInfo, 
 		return "", err
 	}
 	// A collector bound to a zone has no say over other zones (F-01, F-19).
-	auth := b.authoritative(scoped)
+	auth, inside := b.authoritative(scoped)
 	conflict, takeover := false, false
 	if mode == identitySighting && auth && len(matches) > 0 {
 		if takeover, err = b.endpointTakeover(ctx, scoped, matches, effective); err != nil {
@@ -176,7 +176,7 @@ func (b *batch) resolve(ctx context.Context, ids []ident.ID, obsZone *zoneInfo, 
 		}
 	}
 	if b.col.ZoneID != "" {
-		verdict, device, err := b.zoneCheck(ctx, scoped, matches, auth, takeover)
+		verdict, device, err := b.zoneCheck(ctx, scoped, matches, auth, inside, takeover)
 		if err != nil {
 			return "", err
 		}
@@ -680,12 +680,15 @@ func (b *batch) resolveRemote(ctx context.Context, key string, scoped []scopedID
 // lives (F-19): from a collector bound to a zone, it carries an address
 // inside that zone, or an address outside every zone CIDR (a public address
 // in a DMZ, an unconfigured range); a site-wide collector's sightings count as
-// authoritative (rule 4 of the F-19 decision).
-func (b *batch) authoritative(scoped []scopedID) bool {
+// authoritative (rule 4 of the F-19 decision). inside reports an address
+// inside the collector's own zone CIDRs: an address outside every CIDR lets a
+// collector describe and create devices, but not take over or place an
+// existing device learned elsewhere (F-50, F-51). It is false for a
+// site-wide collector (see insideZone).
+func (b *batch) authoritative(scoped []scopedID) (auth, inside bool) {
 	if b.col.ZoneID == "" {
-		return true
+		return true, false
 	}
-	own := b.site.byID[b.col.ZoneID]
 	for _, id := range scoped {
 		if id.Kind != ident.IP {
 			continue
@@ -694,12 +697,33 @@ func (b *batch) authoritative(scoped []scopedID) bool {
 		if err != nil {
 			continue
 		}
-		z, inside := b.site.zoneForIP(addr, own)
-		if inside && z != nil && z.id == b.col.ZoneID {
-			return true
+		z, in := b.site.zoneForIP(addr, b.site.byID[b.col.ZoneID])
+		if in && z != nil && z.id == b.col.ZoneID {
+			return true, true
 		}
-		if !inside { // outside every zone CIDR (public, unconfigured): the collector's own
-			return true
+		if !in { // outside every zone CIDR (public, unconfigured): the collector's own
+			auth = true
+		}
+	}
+	return auth, false
+}
+
+// insideZone reports whether the sighting carries an address inside the
+// CIDRs of the zone (not merely scoped to it, as an address outside every
+// CIDR is).
+func (b *batch) insideZone(scoped []scopedID, zone string) bool {
+	z := b.site.byID[zone]
+	if z == nil {
+		return false
+	}
+	for _, id := range scoped {
+		if id.Kind != ident.IP {
+			continue
+		}
+		if addr, err := netip.ParseAddr(id.Value); err == nil {
+			if _, ok := z.contains(addr); ok {
+				return true
+			}
 		}
 	}
 	return false
@@ -723,7 +747,7 @@ const (
 // device the sighting would have changed (matched by the strongest
 // identifier). A link-endpoint placeholder the sighting may take over
 // (takeover, F-49) is the collector's own.
-func (b *batch) zoneCheck(ctx context.Context, scoped []scopedID, matches []identRow, auth, takeover bool) (zoneVerdict, string, error) {
+func (b *batch) zoneCheck(ctx context.Context, scoped []scopedID, matches []identRow, auth, inside, takeover bool) (zoneVerdict, string, error) {
 	own := b.site.byID[b.col.ZoneID]
 	best := ""
 	if len(matches) > 0 {
@@ -781,12 +805,21 @@ func (b *batch) zoneCheck(ctx context.Context, scoped []scopedID, matches []iden
 	}
 	// A placeholder (named only as a link or conversation end, F-49) or an
 	// unplaced device (F-19) is not a placement: an authoritative sighting
-	// places it, without review.
+	// places it, without review (claim still sends a move out of an OT or
+	// passive_only zone to review, F-50). An address outside every zone CIDR
+	// is authority enough only over a device learned in the collector's own
+	// zone alone (F-51): otherwise any zone-bound collector could claim a
+	// device another zone's switch learned by inventing such an address.
 	if auth && !authoritative {
 		var unplaced bool
 		if err := b.tx.QueryRow(ctx, `select bool_and(unplaced or placeholder) from devices where id = any($1::uuid[]) and zone_id is distinct from $2`,
 			devices, b.col.ZoneID).Scan(&unplaced); err != nil {
 			return 0, "", fmt.Errorf("check unplaced devices: %w", err)
+		}
+		if unplaced && !inside {
+			if unplaced, err = b.learnedOnlyIn(ctx, devices, b.col.ZoneID); err != nil {
+				return 0, "", err
+			}
 		}
 		if unplaced {
 			return zoneOwn, "", nil
@@ -832,14 +865,23 @@ func (b *batch) claim(ctx context.Context, device, zone string, conflict, takeov
 	}
 	// A site-wide claim that places the device by an address of another zone
 	// than the one another collector placed it in is a conflicting claim too.
-	if b.col.ZoneID == "" && placedIn != nil && zone != "" && *placedIn != zone && !takeover {
+	if b.col.ZoneID == "" && placedIn != nil && zone != "" && *placedIn != zone {
 		conflict = true
+	}
+	// A device learned in an OT or passive_only zone is never placed in
+	// another zone automatically: the claim goes to review (F-50).
+	if (takeover || placeholder) && !pending && !conflict && !b.reviewed && (from == nil || *from != zone) {
+		guarded, err := b.learnedInGuardedZone(ctx, []string{device}, zone)
+		if err != nil {
+			return err
+		}
+		conflict = guarded
 	}
 	if (pending || conflict) && !b.reviewed {
 		return b.markConflict(ctx, device, !pending)
 	}
 	if _, err := b.tx.Exec(ctx, `update devices set zone_authoritative = true, claimed_by = $2, placement_migrated = false,
-		zone_id = case when $4 or unplaced or placeholder or conflict_pending then nullif($3, '')::uuid else zone_id end,
+		zone_id = case when ($4 and not zone_authoritative) or unplaced or placeholder or conflict_pending then nullif($3, '')::uuid else zone_id end,
 		unplaced = false, placeholder = false, conflict_pending = false,
 		provisional = case when conflict_pending then false else provisional end
 		where id = $1 and ($4 or not zone_authoritative or claimed_by is distinct from $2 or placement_migrated or unplaced or placeholder or conflict_pending)`,
@@ -854,20 +896,16 @@ func (b *batch) claim(ctx context.Context, device, zone string, conflict, takeov
 }
 
 // endpointTakeover reports whether an authoritative sighting may take over
-// the devices it matched in another zone (F-49): each holds nothing but MAC
-// addresses (what a link end names: an LLDP neighbour, a MAC-table entry)
-// and no fact, is not under review, and the sighting carries an address of
-// the zone it would place the device in. Such a device was placed by a
-// switch's tables, not described; nothing is deleted, the move is recorded.
+// the devices it matched in another zone (F-49, F-50): each holds nothing but
+// MAC addresses (what a link end names: an LLDP neighbour, a MAC-table entry)
+// and no fact, carries no placement (not zone_authoritative, no claimant),
+// is not under review and was not learned in an OT or passive_only zone; and
+// the sighting carries an address inside the CIDRs of the zone it would place
+// the device in (an address outside every CIDR does not count). Such a device
+// was placed by a switch's tables, not described; nothing is deleted, the
+// move is recorded.
 func (b *batch) endpointTakeover(ctx context.Context, scoped []scopedID, matches []identRow, zone string) (bool, error) {
-	if zone == "" {
-		return false, nil
-	}
-	addressed := false
-	for _, id := range scoped {
-		addressed = addressed || (id.Kind == ident.IP && id.zone == zone)
-	}
-	if !addressed {
+	if zone == "" || !b.insideZone(scoped, zone) {
 		return false, nil
 	}
 	devices := make([]string, 0, len(matches))
@@ -876,12 +914,66 @@ func (b *batch) endpointTakeover(ctx context.Context, scoped []scopedID, matches
 	}
 	var ok *bool
 	if err := b.tx.QueryRow(ctx, `select bool_and(d.zone_id is distinct from $2::uuid and not d.conflict_pending
+			and not d.zone_authoritative and d.claimed_by is null
 			and not exists (select 1 from identifiers i where i.device_id = d.id and i.kind <> 'mac')
 			and not exists (select 1 from attributes a where a.device_id = d.id))
 		from devices d where d.id = any($1::uuid[])`, devices, zone).Scan(&ok); err != nil {
 		return false, fmt.Errorf("check link-endpoint placeholders: %w", err)
 	}
-	return ok != nil && *ok, nil
+	if ok == nil || !*ok {
+		return false, nil
+	}
+	guarded, err := b.learnedInGuardedZone(ctx, devices, zone)
+	return !guarded, err
+}
+
+// sourceZones returns the zones the devices were learned in: their own zone
+// and the zones of the devices they are linked to (the switch whose tables
+// named them). Devices without a zone add nothing.
+func (b *batch) sourceZones(ctx context.Context, devices []string) ([]string, error) {
+	rows, err := b.tx.Query(ctx, `select d.zone_id::text from devices d where d.id = any($1::uuid[]) and d.zone_id is not null
+		union select o.zone_id::text from physical_links l
+			join devices o on o.id = case when l.a_device = any($1::uuid[]) then l.b_device else l.a_device end
+		where (l.a_device = any($1::uuid[]) or l.b_device = any($1::uuid[])) and o.zone_id is not null`, devices)
+	if err != nil {
+		return nil, fmt.Errorf("read source zones: %w", err)
+	}
+	zones, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("read source zones: %w", err)
+	}
+	return zones, nil
+}
+
+// learnedInGuardedZone reports whether a device was learned in an OT or
+// passive_only zone other than zone: such a device never leaves that zone
+// without review (F-50).
+func (b *batch) learnedInGuardedZone(ctx context.Context, devices []string, zone string) (bool, error) {
+	zones, err := b.sourceZones(ctx, devices)
+	if err != nil {
+		return false, err
+	}
+	for _, z := range zones {
+		if info := b.site.byID[z]; z != zone && info != nil && info.guarded {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// learnedOnlyIn reports whether a device was learned in zone and in no other
+// zone (F-51).
+func (b *batch) learnedOnlyIn(ctx context.Context, devices []string, zone string) (bool, error) {
+	zones, err := b.sourceZones(ctx, devices)
+	if err != nil {
+		return false, err
+	}
+	for _, z := range zones {
+		if z != zone {
+			return false, nil
+		}
+	}
+	return len(zones) > 0, nil
 }
 
 // recordZoneMove records that an authoritative sighting moved a device
@@ -900,7 +992,7 @@ func (b *batch) recordZoneMove(ctx context.Context, device, from, to string, at 
 	}
 	return changes.Identity(ctx, b.tx, changes.IdentityEvent{
 		Kind: "identity.moved", DecisionID: decision, DeviceID: device, DecidedBy: "auto",
-		Field: "zone", Value: name, CollectorID: b.col.ID, At: at,
+		Field: "zone", Value: name, FromZoneID: from, CollectorID: b.col.ID, At: at,
 	})
 }
 
