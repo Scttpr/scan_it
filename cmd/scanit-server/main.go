@@ -17,6 +17,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"flag"
 	"fmt"
@@ -60,6 +61,7 @@ Usage:
   scanit-server admin create-token  create a one-time collector enrolment token
   scanit-server admin zone-policy   set the active-scan and privacy policy of a zone
   scanit-server admin maintenance-window  list, add or delete maintenance windows for active jobs
+  scanit-server admin ca status|rotate|finish  rotate the internal CA (planned or emergency)
   scanit-server admin undo-merge    undo a recorded device merge
   scanit-server admin zone-summary  aggregated zone-to-zone flow summary (prototype, with timing)
   scanit-server seed-demo      generate a demo site through the ingest path
@@ -124,6 +126,8 @@ func run(args []string) error {
 			return cmdMaintenanceWindow(ctx, args[2:])
 		case "zone-summary":
 			return cmdZoneSummary(ctx, args[2:])
+		case "ca":
+			return cmdCA(ctx, args[2:])
 		}
 		return fmt.Errorf("unknown admin subcommand %q", args[1])
 	case "healthcheck":
@@ -369,12 +373,21 @@ func cmdServe(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	ca, err := pki.LoadOrCreateCA(*dataDir)
+	cas, err := pki.OpenAuthority(*dataDir, true)
 	if err != nil {
 		return err
 	}
-	// Collectors pin this at enrolment (--ca-fingerprint).
-	log.Info("internal CA ready", "ca_fingerprint_sha256", ca.FingerprintHex())
+	// Collectors pin the server CA at enrolment (--ca-fingerprint); it is the
+	// previous CA while a rotation is in progress.
+	if set := cas.Current(); set.Previous != nil {
+		log.Info("internal CA ready, rotation in progress", "ca_fingerprint_sha256", set.ServerSigner().FingerprintHex(),
+			"active_ca_sha256", set.Active.FingerprintHex())
+	} else {
+		log.Info("internal CA ready", "ca_fingerprint_sha256", set.Active.FingerprintHex())
+	}
+	// The server certificates, for the expiry warning; filled below, read
+	// once the listeners run.
+	var serverCerts []func() api.CertValidity
 	var proxies []netip.Prefix
 	for _, s := range strings.Split(*trustedProxies, ",") {
 		if s = strings.TrimSpace(s); s == "" {
@@ -387,11 +400,18 @@ func cmdServe(ctx context.Context, args []string) error {
 		proxies = append(proxies, p)
 	}
 
-	a := api.New(pool, log, ca, api.Config{
+	a := api.New(pool, log, cas, api.Config{
 		CollectorCertTTL: *certTTL, PollInterval: *pollInterval, SessionTTL: *sessionTTL, SessionIdle: *sessionIdle,
 		CORSOrigin: *corsOrigin, UIDir: *uiDir, HSTS: userTLS,
 		TrustedProxies: proxies, PushesPerMinute: *pushRate, NewDevicesPerHour: *newDevices,
 		SSO: ssoClient, LocalAdminsOnly: ssoCfg.localAdminsOnly,
+		ServerCertificates: func() []api.CertValidity {
+			out := make([]api.CertValidity, 0, len(serverCerts))
+			for _, c := range serverCerts {
+				out = append(out, c())
+			}
+			return out
+		},
 	})
 	if ssoClient != nil {
 		// Discovery is retried at sign-in while the provider is unreachable.
@@ -405,29 +425,35 @@ func cmdServe(ctx context.Context, args []string) error {
 	}
 
 	hosts := strings.Split(*tlsHosts, ",")
-	internalCert := func() (func(*tls.ClientHelloInfo) (*tls.Certificate, error), error) {
-		src, err := ca.NewServerCert(hosts)
+	// Signed by the server CA of the moment: it moves to the new CA when a
+	// rotation is finished, without a restart.
+	internalCert := func(name string) (func(*tls.ClientHelloInfo) (*tls.Certificate, error), error) {
+		src, err := pki.NewServerCert(hosts, func() *pki.CA { return cas.Current().ServerSigner() })
 		if err != nil {
 			return nil, err
 		}
+		serverCerts = append(serverCerts, func() api.CertValidity { return api.CertValidity{Name: name, NotAfter: src.NotAfter()} })
 		return src.GetCertificate, nil
 	}
-	fileCert := func(certFile, keyFile string) (func(*tls.ClientHelloInfo) (*tls.Certificate, error), error) {
+	fileCert := func(name, certFile, keyFile string) (func(*tls.ClientHelloInfo) (*tls.Certificate, error), error) {
 		pair, err := tls.LoadX509KeyPair(certFile, keyFile)
 		if err != nil {
 			return nil, fmt.Errorf("load TLS certificate: %w", err)
 		}
+		if leaf, err := x509.ParseCertificate(pair.Certificate[0]); err == nil {
+			serverCerts = append(serverCerts, func() api.CertValidity { return api.CertValidity{Name: name + " " + certFile, NotAfter: leaf.NotAfter} })
+		}
 		return func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return &pair, nil }, nil
 	}
 
-	// Collector listener: TLS 1.3 only; a client certificate is verified
-	// against the internal CA whenever one is presented, and required by the
-	// handler for everything except Enroll.
-	collectorTLS := &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: ca.Pool()}
+	// Collector listener: TLS 1.3 only; a client certificate is requested and
+	// verified by the handler against the CA set in force, and required for
+	// everything except Enroll.
+	collectorTLS := api.CollectorTLSConfig(nil)
 	if *tlsCert != "" {
-		collectorTLS.GetCertificate, err = fileCert(*tlsCert, *tlsKey)
+		collectorTLS.GetCertificate, err = fileCert("collector listener certificate", *tlsCert, *tlsKey)
 	} else {
-		collectorTLS.GetCertificate, err = internalCert()
+		collectorTLS.GetCertificate, err = internalCert("collector listener certificate")
 	}
 	if err != nil {
 		return err
@@ -453,9 +479,9 @@ func cmdServe(ctx context.Context, args []string) error {
 	if userTLS {
 		userSrv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 		if *userTLSCert != "" {
-			userSrv.TLSConfig.GetCertificate, err = fileCert(*userTLSCert, *userTLSKey)
+			userSrv.TLSConfig.GetCertificate, err = fileCert("user API certificate", *userTLSCert, *userTLSKey)
 		} else {
-			userSrv.TLSConfig.GetCertificate, err = internalCert()
+			userSrv.TLSConfig.GetCertificate, err = internalCert("user API certificate")
 		}
 		if err != nil {
 			return err
@@ -467,6 +493,7 @@ func cmdServe(ctx context.Context, args []string) error {
 	var background sync.WaitGroup
 	background.Go(func() { tasks.Run(ctx, pool, log) })
 	background.Go(func() { a.RunBackground(ctx) })
+	background.Go(func() { a.WatchCA(ctx, cas.Reload, 10*time.Second) })
 
 	errc := make(chan error, 2)
 	go func() {
@@ -611,10 +638,11 @@ func cmdCreateToken(ctx context.Context, args []string) error {
 	}
 	// The fingerprint collectors pin comes from the server's CA: without it no
 	// token is created (a token without the right fingerprint cannot enrol).
-	ca, err := pki.LoadCA(*dataDir)
+	cas, err := pki.OpenAuthority(*dataDir, false)
 	if err != nil {
 		return err
 	}
+	ca := cas.Current().ServerSigner() // the previous CA during a rotation
 	pool, err := c.open(ctx)
 	if err != nil {
 		return err

@@ -1,10 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/x509"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -34,8 +36,14 @@ import (
 type collectorIdentity struct {
 	id, site, zone string
 	modes          []string
-	fingerprint    []byte // of the certificate used for this call
+	fingerprint    []byte  // of the certificate used for this call
+	ca             *pki.CA // that issued it
+	set            *pki.Set
 }
+
+// onActiveCA reports whether the certificate of this call was issued by the
+// active CA; otherwise a CA rotation is in progress and it should renew.
+func (c *collectorIdentity) onActiveCA() bool { return c.ca == c.set.Active }
 
 type collectorKey struct{}
 
@@ -47,8 +55,8 @@ func collectorFrom(ctx context.Context) *collectorIdentity {
 }
 
 // CollectorHandler serves scanit.v1.CollectorService. It must be mounted on
-// a TLS listener that verifies client certificates when one is presented
-// (tls.VerifyClientCertIfGiven against the internal CA).
+// a TLS listener configured by CollectorTLSConfig: the client certificate is
+// requested there and verified here.
 func (a *API) CollectorHandler() http.Handler {
 	path, h := scanitv1connect.NewCollectorServiceHandler(collectorService{a},
 		connect.WithReadMaxBytes(MaxCollectorRequestBytes))
@@ -57,9 +65,16 @@ func (a *API) CollectorHandler() http.Handler {
 	return mux
 }
 
-// collectorAuth authenticates every call except Enroll by the fingerprint of
-// the verified client certificate, looked up in collectors on each request
-// so that revocation is immediate.
+// retiredCAMessage is what a collector whose certificate comes from a
+// retired CA is told (docs/operations.md#rotating-the-internal-ca).
+const retiredCAMessage = "this collector's certificate was issued by an internal CA that has been retired (CA rotation); " +
+	"it cannot be renewed: enrol the collector again with a new token from `scanit-server admin create-token` " +
+	"(scanit-collector enroll --force --token-file <file> --ca-fingerprint <fingerprint printed with the token>)"
+
+// collectorAuth authenticates every call except Enroll: the client
+// certificate is verified against the CA set in force (the active CA and,
+// during a rotation, the previous one), then its fingerprint is looked up
+// in collectors on each request so that revocation is immediate.
 func (a *API) collectorAuth(next http.Handler) http.Handler {
 	errw := connect.NewErrorWriter()
 	deny := func(w http.ResponseWriter, r *http.Request, code connect.Code, msg string) {
@@ -67,11 +82,29 @@ func (a *API) collectorAuth(next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		enrol := r.URL.Path == scanitv1connect.CollectorServiceEnrollProcedure
-		var cert *x509.Certificate
-		if r.TLS != nil && len(r.TLS.VerifiedChains) > 0 && len(r.TLS.PeerCertificates) > 0 {
-			cert = r.TLS.PeerCertificates[0]
-		}
 		ctx := context.WithValue(r.Context(), peerKey{}, remoteIP(r))
+		set := a.cas.Current()
+		var cert *x509.Certificate
+		var issuer *pki.CA
+		if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+			var err error
+			issuer, err = set.VerifyClient(r.TLS.PeerCertificates[0], time.Now())
+			switch {
+			case err == nil:
+				cert = r.TLS.PeerCertificates[0]
+			case enrol:
+				// Enroll needs a token, not a certificate: an unusable one
+				// (a collector re-enrolling after an emergency rotation) is
+				// ignored.
+			case errors.Is(err, pki.ErrRetiredCA):
+				a.log.WarnContext(ctx, "collector certificate from a retired CA refused", "remote", remoteIP(r))
+				deny(w, r, connect.CodeUnauthenticated, retiredCAMessage)
+				return
+			default:
+				deny(w, r, connect.CodeUnauthenticated, "the client certificate was not issued by this server's CA or is not valid: "+err.Error())
+				return
+			}
+		}
 		if cert == nil {
 			if !enrol {
 				deny(w, r, connect.CodeUnauthenticated, "a client certificate is required")
@@ -113,7 +146,7 @@ func (a *API) collectorAuth(next http.Handler) http.Handler {
 		if zone != nil {
 			id.zone = *zone
 		}
-		id.fingerprint = pki.Fingerprint(cert)
+		id.fingerprint, id.ca, id.set = fp, issuer, set
 		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, collectorKey{}, id)))
 	})
 }
@@ -144,7 +177,8 @@ func (s collectorService) Enroll(ctx context.Context, req *connect.Request[scani
 	if len(m.GetCsrPem()) == 0 || len(m.GetCsrPem()) > pki.MaxCSRSize {
 		return nil, invalidArg("csr_pem is missing or too large")
 	}
-	resp := &scanitv1.EnrollResponse{CaPem: a.ca.CertPEM()}
+	set := a.cas.Current()
+	resp := &scanitv1.EnrollResponse{CaPem: set.BundlePEM()}
 	// Enroll always needs a token, also when a client certificate is
 	// presented: the round-two renewal through Enroll over mTLS is gone, an
 	// enrolled collector renews with RenewCertificate.
@@ -199,13 +233,13 @@ func (s collectorService) Enroll(ctx context.Context, req *connect.Request[scani
 		}
 		// Only the public key of the CSR is used; a bad CSR rolls the
 		// token back so the operator can retry with the same token.
-		issued, err := a.ca.SignClientCSR(m.GetCsrPem(), collectorID, a.cfg.CollectorCertTTL)
+		issued, err := set.Active.SignClientCSR(m.GetCsrPem(), collectorID, a.cfg.CollectorCertTTL)
 		if err != nil {
 			return invalidArg("%v", err)
 		}
-		if _, err := tx.Exec(ctx, `insert into collectors (id, name, site_id, zone_id, modes, cert_fingerprint, version, os, arch, cert_not_after)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-			collectorID, name, site, zone, modes, issued.Fingerprint, version, os, arch, issued.NotAfter); err != nil {
+		if _, err := tx.Exec(ctx, `insert into collectors (id, name, site_id, zone_id, modes, cert_fingerprint, version, os, arch, cert_not_after, cert_ca_sha256)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+			collectorID, name, site, zone, modes, issued.Fingerprint, version, os, arch, issued.NotAfter, pki.Fingerprint(set.Active.Certificate())); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `insert into audit_log (actor, action, target, detail) values ($1, 'collector.enroll', $2, $3)`,
@@ -330,13 +364,19 @@ func (s collectorService) PollJobs(ctx context.Context, req *connect.Request[sca
 	defer cancel()
 	resp := &scanitv1.PollJobsResponse{
 		PollIntervalSeconds: uint32(a.cfg.PollInterval.Seconds()),
+		// The trust bundle on every poll: a collector adopts the new CA of a
+		// rotation before the server certificate moves to it at finish.
+		CaBundlePem:      col.set.BundlePEM(),
+		RenewCertificate: !col.onActiveCA(),
 		// Without a zone there is no policy to scan under: passive only.
 		Policy: &scanitv1.Policy{PassiveOnly: true},
 	}
 	err = store.InTx(ctx, a.pool, func(tx pgx.Tx) error {
 		resp.Jobs = nil
-		if _, err := tx.Exec(ctx, "update collectors set last_seen = now(), version = $2, components = $3 where id = $1",
-			col.id, cleanText(req.Msg.GetVersion(), 64), cleanComponents(req.Msg.GetComponents())); err != nil {
+		if _, err := tx.Exec(ctx, `update collectors set last_seen = now(), version = $2, components = $3,
+				cert_ca_sha256 = $4, trusted_ca_sha256 = $5 where id = $1`,
+			col.id, cleanText(req.Msg.GetVersion(), 64), cleanComponents(req.Msg.GetComponents()),
+			pki.Fingerprint(col.ca.Certificate()), trustedCAs(req.Msg.GetTrustedCaSha256())); err != nil {
 			return err
 		}
 		zones, err := loadZonePolicies(ctx, tx, col.site)
@@ -536,7 +576,9 @@ func (a *API) renew(ctx context.Context, cur *collectorIdentity, csr []byte, pee
 	if len(csr) == 0 || len(csr) > pki.MaxCSRSize {
 		return nil, invalidArg("csr_pem is missing or too large")
 	}
-	issued, err := a.ca.SignClientCSR(csr, cur.id, a.cfg.CollectorCertTTL)
+	// Renewals always come from the active CA: during a rotation this is
+	// how a collector moves to the new CA.
+	issued, err := cur.set.Active.SignClientCSR(csr, cur.id, a.cfg.CollectorCertTTL)
 	if err != nil {
 		return nil, invalidArg("%v", err)
 	}
@@ -588,7 +630,7 @@ func (s collectorService) RenewCertificate(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&scanitv1.RenewCertificateResponse{CertificatePem: pemBytes, CaPem: s.a.ca.CertPEM()}), nil
+	return connect.NewResponse(&scanitv1.RenewCertificateResponse{CertificatePem: pemBytes, CaPem: col.set.BundlePEM()}), nil
 }
 
 // component is the stored form of a ComponentStatus.
@@ -618,6 +660,22 @@ func cleanComponents(in []*scanitv1.ComponentStatus) []component {
 			comp.Since = &t
 		}
 		out = append(out, comp)
+	}
+	return out
+}
+
+// trustedCAs keeps the well-formed SHA-256 fingerprints a collector reports
+// trusting, at most 16, without duplicates.
+func trustedCAs(in []string) [][]byte {
+	out := [][]byte{}
+	for _, s := range in {
+		b, err := hex.DecodeString(strings.ToLower(strings.TrimSpace(s)))
+		if err != nil || len(b) != sha256.Size || slices.ContainsFunc(out, func(x []byte) bool { return bytes.Equal(x, b) }) {
+			continue
+		}
+		if out = append(out, b); len(out) == 16 {
+			break
+		}
 	}
 	return out
 }
