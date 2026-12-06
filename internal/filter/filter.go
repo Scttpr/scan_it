@@ -168,6 +168,9 @@ func Parse(input string) (*Query, error) {
 			end++
 		}
 		word := input[i:end]
+		if strings.HasPrefix(word, "(") {
+			return nil, unsupportedSyntax(term, word)
+		}
 		if k := strings.IndexByte(word, ':'); k >= 0 && !isAddress(word) {
 			key := strings.ToLower(word[:k])
 			if !isKeyName(key) {
@@ -179,6 +182,9 @@ func Parse(input string) (*Query, error) {
 			term.Key = key
 			i += k + 1
 		}
+		if err := unsupportedSyntax(term, input[i:end]); err != nil {
+			return nil, err
+		}
 		var err error
 		term.Values, i, err = parseValues(input, i, term.Key == "")
 		if err != nil {
@@ -186,6 +192,79 @@ func Parse(input string) (*Query, error) {
 		}
 		q.Terms = append(q.Terms, term)
 	}
+}
+
+// howToCombine is the language's answer to boolean syntax, quoted in errors.
+const howToCombine = "exclude with a minus (-kind:plc) and list alternatives with a comma (kind:plc,hmi)"
+
+// unsupportedSyntax refuses boolean operators and parentheses, which would
+// otherwise be searched as text and silently match nothing. rest is the
+// unquoted text of the term after its key. Quoted text is always literal.
+func unsupportedSyntax(t Term, rest string) error {
+	if rest == "" || rest[0] == '"' {
+		return nil
+	}
+	if t.Key == "" && !t.Negate {
+		switch rest {
+		case "AND", "&&":
+			return errAt(t.Pos, "%s is not needed: terms are always combined with AND; %s", rest, howToCombine)
+		case "OR", "||", "NOT":
+			return errAt(t.Pos, "%s is not supported: %s", rest, howToCombine)
+		}
+	}
+	if strings.HasPrefix(rest, "(") || (t.Key == "" && strings.HasSuffix(rest, ")")) {
+		return errAt(t.Pos, "parentheses are not supported: %s; quote text that contains them", howToCombine)
+	}
+	return nil
+}
+
+// UnknownZone is the *Error for a zone: value that names no zone and no
+// zone kind. known lists the zone names to suggest.
+func UnknownZone(v Value, known []string) *Error {
+	const show = 8
+	hint := strings.Join(known[:min(len(known), show)], ", ")
+	if len(known) > show {
+		hint += ", …"
+	}
+	if hint != "" {
+		hint = "zones: " + hint + "; "
+	}
+	return errAt(v.Pos, "unknown zone %q (%sor a kind: it, ot, dmz, guest)", v.Text, hint)
+}
+
+// CheckZones returns an *Error for the first exact zone: value that is
+// neither a zone kind nor, case-insensitively, one of the zone names.
+// Wildcard values are not checked: matching nothing is a fair answer there.
+func (q *Query) CheckZones(names []string) error {
+	known := make(map[string]bool, len(names))
+	for _, n := range names {
+		known[strings.ToLower(n)] = true
+	}
+	for _, t := range q.Terms {
+		if t.Key != "zone" {
+			continue
+		}
+		for _, v := range t.Values {
+			if v.Prefix || v.Suffix || known[strings.ToLower(v.Text)] {
+				continue
+			}
+			if _, ok := enumName("ZONE_KIND_", scanitv1.ZoneKind_value, v.Text); ok {
+				continue
+			}
+			return UnknownZone(v, names)
+		}
+	}
+	return nil
+}
+
+// HasZoneTerms reports whether the query uses the zone key.
+func (q *Query) HasZoneTerms() bool {
+	for _, t := range q.Terms {
+		if t.Key == "zone" {
+			return true
+		}
+	}
+	return false
 }
 
 func parseValues(input string, i int, freeText bool) ([]Value, int, error) {

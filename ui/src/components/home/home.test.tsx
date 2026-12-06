@@ -21,11 +21,13 @@ describe('home page', () => {
       backend: mockBackend('admin'),
     });
     expect(
-      screen.getByRole('heading', { name: 'Is anything in OT talking to the internet?' }),
+      screen.getByRole('heading', { name: 'Is anything in OT talking to the internet or third parties?' }),
     ).toBeInTheDocument();
     await loaded();
 
-    const ot = screen.getByRole('article', { name: 'Is anything in OT talking to the internet?' });
+    const ot = screen.getByRole('article', {
+      name: 'Is anything in OT talking to the internet or third parties?',
+    });
     expect(ot).toHaveAttribute('data-tone', 'danger');
     expect(within(ot).getByTestId('answer')).toHaveTextContent(/Yes ·\s*\d+\s*OT zones? reach/);
     const matrix = within(ot).getByRole('link', { name: /zone matrix|these conversations/ });
@@ -65,7 +67,7 @@ describe('home page', () => {
     expect(within(review).getByText('Hidden for your role')).toBeInTheDocument();
     await loaded();
     expect(
-      screen.getByRole('article', { name: 'Is anything in OT talking to the internet?' }),
+      screen.getByRole('article', { name: 'Is anything in OT talking to the internet or third parties?' }),
     ).toHaveAttribute('data-tone', 'danger');
     expect(within(review).queryByRole('link')).toBeNull();
   });
@@ -85,7 +87,7 @@ describe('home in the shell', () => {
     const pages = NAV_PAGES.filter((p) => !p.operatorsOnly);
     const items = questionItems('internet', pages);
     expect(items[0]).toMatchObject({
-      title: 'Is anything in OT talking to the internet?',
+      title: 'Is anything in OT talking to the internet or third parties?',
       to: '/map?lens=internet',
     });
     expect(questionItems('review queue', pages)).toEqual([]);

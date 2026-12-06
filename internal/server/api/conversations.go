@@ -94,6 +94,9 @@ func (s queryService) ListConversations(ctx context.Context, req *connect.Reques
 	if err := gateFilter(ctx, q); err != nil {
 		return nil, err
 	}
+	if err := s.a.checkFilterZones(ctx, site, q); err != nil {
+		return nil, err
+	}
 	compiled, err := filter.Compile(q, filter.ScopeGraph, filter.Options{ArgOffset: 4, Now: now, Viewer: !privileged(ctx)})
 	if err != nil {
 		return nil, filterError(err)

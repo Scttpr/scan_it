@@ -86,6 +86,9 @@ export function compileFilter(
     if (t.problem === 'Unterminated quote')
       throw new FilterError(`unterminated quote at position ${t.start + 1}`);
     const neg = <A extends unknown[]>(p: (...a: A) => boolean) => (t.negated ? (...a: A) => !p(...a) : p);
+    // Boolean syntax and parentheses: refused like the server does (internal/filter).
+    if (t.problem && /not supported|not needed/.test(t.problem))
+      throw new FilterError(`${t.problem.replace(/^Parentheses/, 'parentheses')} at position ${t.start}`);
     if (t.key === undefined) {
       const v = t.values[0]!;
       if (!v.text) continue;
@@ -137,6 +140,19 @@ export function compileFilter(
         dev((d, v) => d.id === v.text);
         break;
       case 'zone':
+        for (const v of t.values) {
+          const known =
+            v.prefix ||
+            ['it', 'ot', 'dmz', 'guest'].includes(v.text.toLowerCase()) ||
+            zones.some((z) => z.name.toLowerCase() === v.text.toLowerCase());
+          if (!known)
+            throw new FilterError(
+              `unknown zone "${v.text}" (zones: ${zones
+                .slice(0, 8)
+                .map((z) => z.name)
+                .join(', ')}; or a kind: it, ot, dmz, guest) at position ${v.start}`,
+            );
+        }
         dev((d, v) => {
           const z = zoneById.get(d.zoneId);
           return !!z && (textMatch(z.name, v, 'exact') || zoneKindSlug(z.kind) === v.text.toLowerCase());

@@ -36,6 +36,18 @@ function normaliseRole(role: unknown): User['role'] {
   return role === 'admin' || role === 'operator' ? role : 'viewer';
 }
 
+/** The `error` field of a JSON error body, or '' when there is none. */
+async function serverMessage(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { error?: unknown };
+    return typeof body.error === 'string' ? body.error.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/\.?$/, '.');
+
 export function createHttpAuth(base: string, fetchImpl: typeof fetch = (...a) => fetch(...a)): AuthApi {
   return {
     async me() {
@@ -59,8 +71,26 @@ export function createHttpAuth(base: string, fetchImpl: typeof fetch = (...a) =>
         headers: { 'Content-Type': 'application/json', [CSRF_HEADER]: '1' },
         body: JSON.stringify({ username, password }),
       });
-      if (res.status === 401 || res.status === 403) throw new Error('Invalid username or password');
-      if (!res.ok) throw new Error(`Sign-in failed (HTTP ${res.status})`);
+      if (res.ok) return;
+      if (res.status === 401) throw new Error('Invalid username or password');
+      const said = await serverMessage(res);
+      if (res.status === 429) {
+        // The server slows down repeated failures; even the right password waits it out.
+        const wait = Number(res.headers.get('Retry-After'));
+        throw new Error(
+          Number.isFinite(wait) && wait > 0
+            ? `Too many attempts. Try again in ${Math.ceil(wait)} s.`
+            : sentence(said || 'too many attempts, try again later'),
+        );
+      }
+      // 403 is a refused request (cross-origin, missing CSRF header), not a wrong password.
+      if (res.status === 403)
+        throw new Error(
+          `The server refused the sign-in request${said ? ` (${said})` : ''}. Reload the page and try again.`,
+        );
+      throw new Error(
+        said ? `Sign-in failed (HTTP ${res.status}): ${said}` : `Sign-in failed (HTTP ${res.status})`,
+      );
     },
     async logout() {
       const res = await fetchImpl(`${base}/auth/logout`, {
