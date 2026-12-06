@@ -38,15 +38,23 @@ type Model = Pick<GraphModel, 'nodeById' | 'edges' | 'deviceNode' | 'externalNod
 
 export function newHighlight(model: Model, items: NewItems): NewHighlight {
   const zoneById = new Map(items.devices.map((d) => [d.id, d.zoneId]));
+  // A zone folded into a collapsed group (graph/zoneGroups.ts) is drawn by the group's node.
+  const groupOf = new Map<string, { node: string; zone: string }>();
+  for (const n of model.nodeById.values())
+    if (n.zoneGroup && n.zoneId)
+      for (const z of n.zoneGroup.zones) groupOf.set(z.id, { node: n.id, zone: n.zoneId });
   const nodeOfDevice = (id: string): string | undefined => {
     const n = model.deviceNode.get(id) ?? (model.nodeById.has(id) ? id : undefined);
     if (n) return n;
     const z = zoneById.get(id) ?? items.zoneOf?.(id);
-    return z && model.nodeById.has(zoneNodeId(z)) ? zoneNodeId(z) : undefined;
+    if (!z) return undefined;
+    return model.nodeById.has(zoneNodeId(z)) ? zoneNodeId(z) : groupOf.get(z)?.node;
   };
   const out: NewHighlight = { nodes: new Set(), edges: new Set(), marked: new Set(), zoneCounts: new Map() };
   for (const d of items.devices) {
     if (d.zoneId) out.zoneCounts.set(d.zoneId, (out.zoneCounts.get(d.zoneId) ?? 0) + 1);
+    const g = d.zoneId ? groupOf.get(d.zoneId) : undefined;
+    if (g) out.zoneCounts.set(g.zone, (out.zoneCounts.get(g.zone) ?? 0) + 1);
     const n = nodeOfDevice(d.id);
     if (!n) continue;
     out.nodes.add(n);

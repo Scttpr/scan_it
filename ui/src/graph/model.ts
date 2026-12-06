@@ -60,6 +60,17 @@ export interface GNode {
   clusterKey?: string;
   /** Device drawn individually although its zone is collapsed (selected, or on a third-party path). */
   pinned?: boolean;
+  /**
+   * Zone node standing for a collapsed group of zones (graph/zoneGroups.ts): its key, the
+   * zones folded into it and a filter for their devices when one fits.
+   */
+  zoneGroup?: {
+    key: string;
+    dim: 'purdue' | 'kind' | 'prefix';
+    title: string;
+    zones: Zone[];
+    filter?: string;
+  };
   /** Conversations that stay inside this node (both ends folded into it). */
   innerConversations?: number;
   degree: number;
@@ -113,6 +124,8 @@ export interface GraphModel {
     downstream: number;
   };
   counts: { devices: number; externals: number; links: number; conversations: number };
+  /** Zone groups of the view (graph/zoneGroups.ts), open or collapsed. */
+  zoneGroups?: ReadonlyArray<{ key: string; label: string; title: string; zoneIds: string[]; open: boolean }>;
 }
 
 export const groupId = (key: string): string => `grp:${key}`;
