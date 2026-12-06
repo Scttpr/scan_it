@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { CircleAlert, CircleCheck, Pencil, Plus, Settings, ShieldAlert, ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { User } from '@/api/backend';
 import { collectorModeLabel, jobKindLabel, jobStatusLabel, zoneKindLabel } from '@/api/labels';
@@ -143,10 +143,21 @@ function ZonesTab() {
   const [editing, setEditing] = useState<Zone | 'new' | null>(null);
   const [siteDialog, setSiteDialog] = useState(false);
   const [siteName, setSiteName] = useState('');
+  const [saved, setSaved] = useState('');
   const reused = reusedRanges(zones.data ?? []);
+  useEffect(() => {
+    if (!saved) return;
+    const t = setTimeout(() => setSaved(''), 8000);
+    return () => clearTimeout(t);
+  }, [saved]);
 
   return (
     <div>
+      {/* Always mounted so screen readers announce the confirmation when it appears. */}
+      <p role="status" className={cn('text-sm', saved && 'mb-3 rounded-md bg-ok-soft px-2.5 py-1.5')}>
+        {saved && <CircleCheck size={14} aria-hidden className="mr-1 inline align-[-2px]" />}
+        {saved}
+      </p>
       <Heading
         title="Sites"
         action={
@@ -292,7 +303,14 @@ function ZonesTab() {
           busy={upsertZone.isPending}
           error={upsertZone.isError ? errorMessage(upsertZone.error) : undefined}
           onClose={() => setEditing(null)}
-          onSave={(z) => upsertZone.mutate(z, { onSuccess: () => setEditing(null) })}
+          onSave={(z) =>
+            upsertZone.mutate(z, {
+              onSuccess: () => {
+                setSaved(`${editing === 'new' ? 'Zone created' : 'Zone saved'}: ${z.name}.`);
+                setEditing(null);
+              },
+            })
+          }
         />
       )}
       <Dialog
@@ -376,7 +394,8 @@ function ZoneDialog({
         siteId,
         name: name.trim(),
         kind,
-        purdueLevel: kind === ZoneKind.OT ? purdue : -1,
+        // Purdue levels apply to every kind (IT and DMZ sit at L3 to L5): never reset it here.
+        purdueLevel: purdue,
         cidrs: list,
         passiveOnly: passive,
         policy: draftToPolicy(policy, passive),
@@ -447,18 +466,13 @@ function ZoneDialog({
             </Field>
             <Field
               label="Purdue level"
-              hint={
-                kind === ZoneKind.OT
-                  ? '0 = process, 1 = control, 2 = supervision, 3 = operations'
-                  : 'Only for OT zones'
-              }
+              hint="0 process, 1 control, 2 supervision, 3 operations, 4 business, 5 enterprise"
             >
               {(id, d) => (
                 <Select
                   id={id}
                   aria-describedby={d}
-                  disabled={kind !== ZoneKind.OT}
-                  value={kind === ZoneKind.OT ? purdue : -1}
+                  value={purdue}
                   onChange={(e) => setPurdue(Number(e.target.value))}
                 >
                   <option value={-1}>Not applicable</option>
