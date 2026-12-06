@@ -59,6 +59,7 @@ Usage:
   scanit-server admin revoke-sessions  end sessions (one, a user's, everyone's)
   scanit-server admin create-token  create a one-time collector enrolment token
   scanit-server admin zone-policy   set the active-scan and privacy policy of a zone
+  scanit-server admin maintenance-window  list, add or delete maintenance windows for active jobs
   scanit-server admin undo-merge    undo a recorded device merge
   scanit-server admin zone-summary  aggregated zone-to-zone flow summary (prototype, with timing)
   scanit-server seed-demo      generate a demo site through the ingest path
@@ -119,6 +120,8 @@ func run(args []string) error {
 			return cmdZonePolicy(ctx, args[2:])
 		case "undo-merge":
 			return cmdUndoMerge(ctx, args[2:])
+		case "maintenance-window":
+			return cmdMaintenanceWindow(ctx, args[2:])
 		case "zone-summary":
 			return cmdZoneSummary(ctx, args[2:])
 		}

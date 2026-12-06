@@ -256,6 +256,7 @@ func printEffective(w io.Writer, e *policy.Effective, server *scanitv1.Policy) {
 	_, _ = fmt.Fprintf(w, "  nmap timing:       T%d at most\n", e.MaxTiming)
 	_, _ = fmt.Fprintf(w, "  max addresses/job: %d\n", e.MaxTargetAddresses)
 	_, _ = fmt.Fprintf(w, "  -sV / -O:          %v / %v\n", e.AllowServiceDetection, e.AllowOSDetection)
+	_, _ = fmt.Fprintf(w, "  maint. windows:    %s\n", e.WindowsString())
 	_, _ = fmt.Fprintf(w, "  privacy switches:  user names %v, process args %v, SNMP contact %v (server half), domains %v (server half), access accounts %v (server half)\n",
 		e.CollectUsernames, e.CollectProcessArgs, e.CollectSNMPContact, e.CollectDomains, e.CollectAccessAccounts)
 }

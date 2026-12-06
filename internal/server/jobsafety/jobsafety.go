@@ -14,8 +14,10 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"time"
 
 	scanitv1 "scanit.local/scanit/gen/scanit/v1"
+	"scanit.local/scanit/internal/window"
 )
 
 // Limits on a job spec.
@@ -41,6 +43,10 @@ type Zone struct {
 	// Intrusive nmap probes, refused unless the zone allows them.
 	AllowServiceDetection bool
 	AllowOSDetection      bool
+	// Maintenance windows: when RequiresWindow is set, an active job needs
+	// one of Windows (the zone's and the site-wide ones) to be open.
+	RequiresWindow bool
+	Windows        []window.Window
 }
 
 // Error is a refusal; Safety is true when the OT safety rule (not just the
@@ -287,4 +293,26 @@ func Check(job *scanitv1.Job, own *Zone, site []Zone) error {
 		return unsafe("OS detection (-O) is not allowed in zone %q", own.Name)
 	}
 	return nil
+}
+
+// CheckWindow applies the maintenance-window rule to an active job for a
+// collector bound to zone own at time now: when the zone requires a window,
+// one must be open, shrunk by window.Margin at both ends. It is checked when
+// the job is created and again when it is handed out.
+func CheckWindow(own *Zone, now time.Time) error {
+	if own == nil || !own.RequiresWindow {
+		return nil
+	}
+	if len(own.Windows) == 0 {
+		return unsafe("zone %q requires a maintenance window for active jobs and no maintenance window is defined", own.Name)
+	}
+	occ := window.Expand(own.Windows, now, now.Add(window.Horizon))
+	if _, ok := window.OpenAt(occ, now, window.Margin); ok {
+		return nil
+	}
+	msg := fmt.Sprintf("zone %q requires a maintenance window for active jobs and no maintenance window is open now", own.Name)
+	if next, ok := window.Next(own.Windows, now); ok {
+		msg += fmt.Sprintf(" (next: %s to %s UTC)", next.Start.UTC().Format("Mon 2006-01-02 15:04"), next.End.UTC().Format("15:04"))
+	}
+	return unsafe("%s", msg)
 }

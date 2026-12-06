@@ -105,6 +105,19 @@ are marked **Upgrade**.
   authority, revocation, certificates, retention, backup and restore,
   compromise), `docs/limitations.md`, `docs/release-checklist.md` and
   `docs/release-notes-draft.md`.
+- Maintenance windows for active jobs (`docs/ot-safety.md`): weekly windows
+  in an explicit IANA time zone and one-off windows, per zone or for a
+  whole site, with a reason and their creator (migration 0012). In a zone
+  that requires one, the server refuses to create or hand out an nmap scan
+  or SNMP walk outside an open window; the collector refuses to start it
+  outside the windows it received and stops it at the window end, with a
+  two-minute margin for clock skew. The collector's local policy file can
+  list `active_windows`, which the server cannot widen. New
+  `scanit.v1.MaintenanceService` (list: viewer; writes: admin, audited),
+  `Policy.active_requires_window` and `Policy.active_windows` for
+  collectors, `scanit-server admin maintenance-window list|add|delete|require`,
+  and a Maintenance windows section in Administration; the job form says
+  whether the zone's window is open.
 
 ### Changed
 
@@ -117,6 +130,13 @@ are marked **Upgrade**.
 - `scanit-server admin create-user` on an existing account also enables
   it again and clears a pending one-time password; `admin set-password`
   clears a pending one-time password.
+- **Upgrade:** OT zones now require a maintenance window for active jobs
+  by default. An nmap scan or SNMP walk for a collector in a non-passive OT
+  zone is refused until a window is defined
+  (`admin maintenance-window add`) or the zone is exempted
+  (`admin maintenance-window require --requirement not-required`).
+  Passive collection is not affected.
+
 - **Upgrade:** the session cookie is now `__Host-scanit_session` (F-18);
   the old cookie's session is revoked at the next sign-in or sign-out, so
   everyone signs in again once.

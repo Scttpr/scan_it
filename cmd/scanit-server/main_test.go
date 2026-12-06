@@ -324,3 +324,64 @@ func TestF52ZonePolicyWaitsForIngest(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAdminMaintenanceWindow(t *testing.T) {
+	pool := database(t)
+	ctx := context.Background()
+	var site, zone string
+	if err := pool.QueryRow(ctx, "insert into sites (name) values ('plant') returning id").Scan(&site); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "insert into zones (site_id, name, kind) values ($1, 'cell', 'ot') returning id", site).Scan(&zone); err != nil {
+		t.Fatal(err)
+	}
+	mw := func(args ...string) error { return run(append([]string{"admin", "maintenance-window"}, args...)) }
+	for _, bad := range [][]string{
+		{"add", "--site", "plant", "--zone", "cell", "--days", "tue", "--start", "02:00", "--duration", "2h"},                 // no label
+		{"add", "--site", "plant", "--zone", "cell", "--label", "x", "--days", "tue", "--start", "02:00", "--duration", "2h"}, // no time zone
+		{"add", "--site", "plant", "--zone", "cell", "--label", "x", "--days", "tue", "--start", "02:00", "--duration", "2h", "--time-zone", "Local"},
+		{"add", "--site", "plant", "--zone", "cell", "--label", "x", "--from", "2026-12-24T18:00:00Z", "--until", "2026-12-24T06:00:00Z"},
+		{"add", "--site", "plant", "--zone", "nowhere", "--label", "x", "--from", "2026-12-24T06:00:00Z", "--until", "2026-12-24T18:00:00Z"},
+		{"require", "--site", "plant", "--zone", "cell", "--requirement", "maybe"},
+		{"frobnicate"},
+	} {
+		if err := mw(bad...); err == nil {
+			t.Errorf("%v: accepted", bad)
+		}
+	}
+	if count(t, pool, "maintenance_windows") != 0 {
+		t.Fatal("a refused command stored a window")
+	}
+	if err := mw("add", "--site", "plant", "--zone", "cell", "--label", "weekly", "--days", "tue,thu", "--start", "02:00", "--duration", "2h", "--time-zone", "Europe/Paris"); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw("add", "--site", "plant", "--label", "shutdown", "--from", "2026-12-24T06:00:00+01:00", "--until", "2026-12-24T18:00:00+01:00"); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, pool, "maintenance_windows where zone_id = $1 and days = 20 and start_minute = 120 and duration_minutes = 120 and time_zone = 'Europe/Paris'", zone) != 1 ||
+		count(t, pool, "maintenance_windows where zone_id is null and starts_at = '2026-12-24T05:00:00Z'") != 1 {
+		t.Fatal("stored windows")
+	}
+	if err := mw("list", "--site", "plant"); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw("require", "--site", "plant", "--zone", "cell", "--requirement", "not-required"); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, pool, "zones where id = $1 and active_requires_window = false", zone) != 1 {
+		t.Fatal("requirement not stored")
+	}
+	var id string
+	if err := pool.QueryRow(ctx, "select id from maintenance_windows where label = 'weekly'").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw("delete", "--id", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw("delete", "--id", id); err == nil {
+		t.Fatal("deleted twice")
+	}
+	if count(t, pool, "audit_log where actor = 'cli' and action in ('UpsertMaintenanceWindow', 'DeleteMaintenanceWindow', 'SetZoneWindowRequirement')") != 4 {
+		t.Fatal("every change is audited")
+	}
+}

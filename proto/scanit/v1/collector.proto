@@ -118,6 +118,20 @@ message Policy {
   // Privacy: account names from VPN and remote-access logs. Off by default;
   // needs the collector's local switch as well.
   bool collect_access_accounts = 12;
+  // Maintenance windows (docs/ot-safety.md). When set, an active job may
+  // only start, and is stopped, inside one of active_windows, shrunk by a
+  // clock-skew margin at both ends. An empty list then means no active job.
+  bool active_requires_window = 13;
+  // Occurrences of the zone's windows from now to a horizon (8 days),
+  // computed by the server. Ignored unless active_requires_window is set.
+  repeated ActiveWindow active_windows = 14;
+}
+
+// One occurrence of a maintenance window, [start, end).
+message ActiveWindow {
+  google.protobuf.Timestamp start = 1;
+  google.protobuf.Timestamp end = 2;
+  string label = 3;
 }
 
 message NmapScanSpec {

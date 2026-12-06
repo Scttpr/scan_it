@@ -35,7 +35,7 @@ collector --(HTTPS + mTLS, outbound only)--> server <--(HTTPS + session)--> UI
 | Listener | Default | Auth | Serves |
 |---|---|---|---|
 | Collector API | `:8443` | TLS; client certificate required except for `Enroll` | `scanit.v1.CollectorService` |
-| User API | `:8080` | Session cookie | `scanit.v1.QueryService`, `scanit.v1.AdminService`, `scanit.v1.ChangeService`, `scanit.v1.UserService`, `/auth/*`, optionally the UI files |
+| User API | `:8080` | Session cookie | `scanit.v1.QueryService`, `scanit.v1.AdminService`, `scanit.v1.ChangeService`, `scanit.v1.MaintenanceService`, `scanit.v1.UserService`, `/auth/*`, optionally the UI files |
 
 The collector API terminates mTLS itself and must never sit behind a proxy
 that terminates TLS, because the client certificate is the collector's
@@ -55,8 +55,8 @@ HTTP does not work beyond local development.
 | `GET /auth/oidc/start?return=<path>` | none | Single sign-on only (else `404`): sets the flow cookie `__Host-scanit_sso` (HttpOnly, Secure, SameSite=Lax, 10 minutes) and redirects to the identity provider |
 | `GET /auth/oidc/callback` | none | Clears the flow cookie, verifies the answer, sets the same session cookie as a password login and redirects (`303`) to the return path; on failure to `/?sso_error=<code>` |
 
-State-changing requests (AdminService, ChangeService, UserService,
-`/auth/login`, `/auth/logout`) must carry the header `X-Scanit-Csrf: 1`; the
+State-changing requests (AdminService, ChangeService, MaintenanceService,
+UserService, `/auth/login`, `/auth/logout`) must carry the header `X-Scanit-Csrf: 1`; the
 server rejects them otherwise. The two single sign-on endpoints are top-level
 browser navigations (GET) and are protected by the state, nonce and PKCE
 verifier bound to the flow cookie instead.
@@ -112,6 +112,11 @@ ChangeService is separate from QueryService, which stays read-only, because
 RPCs answer `Unimplemented` until phase 4 of
 [design/change-history.md](design/change-history.md).
 
+| MaintenanceService RPC (`proto/scanit/v1/maintenance.proto`) | Minimum role |
+|---|---|
+| `ListMaintenanceWindows` | viewer |
+| `UpsertMaintenanceWindow`, `DeleteMaintenanceWindow`, `SetZoneWindowRequirement` (all audited, like AdminService) | admin |
+
 Every RPC denies by default; a role is granted explicitly per method.
 
 ## Core rules
@@ -137,7 +142,9 @@ Every RPC denies by default; a role is granted explicitly per method.
    independently refuses to run it. Active scanning is opt-in per subnet,
    rate limited. The collector's local policy file can only tighten what the
    server allows, and a collector with no local policy file runs no active
-   job at all: a compromised server alone can never start a scan.
+   job at all: a compromised server alone can never start a scan. In a zone
+   that requires one (OT by default), an active job is created, handed out
+   and run only inside a maintenance window, checked by both sides.
 7. **Outbound only.** Collectors dial the server. Nothing listens inside a
    monitored zone except explicit receivers (flow export, SNMP traps).
 8. **Offline is first class.** Every adapter accepts a file as input, and a

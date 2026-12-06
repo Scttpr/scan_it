@@ -258,25 +258,38 @@ func parsePrefixes(in []string) []netip.Prefix {
 func loadZonePolicies(ctx context.Context, q querier, siteID string) ([]zonePolicy, error) {
 	rows, err := q.Query(ctx, `select id, name, passive_only, cidrs::text[], allowed_cidrs::text[], denied_cidrs::text[],
 		max_packets_per_second, collect_process_args, collect_usernames, collect_snmp_contact, max_nmap_timing,
-		allow_service_detection, allow_os_detection, collect_domains, collect_access_accounts
+		allow_service_detection, allow_os_detection, collect_domains, collect_access_accounts,
+		`+requiresWindowExpr+`
 		from zones where site_id = $1 order by name`, siteID)
 	if err != nil {
 		return nil, fmt.Errorf("load zones: %w", err)
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (zonePolicy, error) {
+	zones, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (zonePolicy, error) {
 		var z zonePolicy
 		var cidrs, allowed, denied []string
 		var pps, timing int32
 		err := r.Scan(&z.ID, &z.Name, &z.PassiveOnly, &cidrs, &allowed, &denied, &pps, &z.processArgs, &z.collectUsers,
-			&z.snmpContact, &timing, &z.AllowServiceDetection, &z.AllowOSDetection, &z.domains, &z.accounts)
+			&z.snmpContact, &timing, &z.AllowServiceDetection, &z.AllowOSDetection, &z.domains, &z.accounts, &z.RequiresWindow)
 		z.MaxTiming = uint32(max(timing, 0)) //nolint:gosec // 0..5 by the column check
 		z.CIDRs, z.Allowed, z.Denied = parsePrefixes(cidrs), parsePrefixes(allowed), parsePrefixes(denied)
 		z.maxPPS = uint32(max(pps, 0)) //nolint:gosec // non-negative by the max and the column check
 		return z, err
 	})
+	if err != nil {
+		return nil, err
+	}
+	windows, err := loadSiteWindows(ctx, q, siteID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range zones {
+		zones[i].Windows = windowsForZone(windows, zones[i].ID)
+	}
+	return zones, nil
 }
 
-// checkJob applies the safety rule for a collector bound to zoneID.
+// checkJob applies the safety rule for a collector bound to zoneID, and the
+// maintenance-window rule at the server's current time.
 func checkJob(job *scanitv1.Job, zoneID string, zones []zonePolicy) error {
 	site := make([]jobsafety.Zone, len(zones))
 	var own *jobsafety.Zone
@@ -286,7 +299,13 @@ func checkJob(job *scanitv1.Job, zoneID string, zones []zonePolicy) error {
 			own = &site[i]
 		}
 	}
-	return jobsafety.Check(job, own, site)
+	if err := jobsafety.Check(job, own, site); err != nil {
+		return err
+	}
+	if !jobsafety.Active(job.GetKind()) {
+		return nil
+	}
+	return jobsafety.CheckWindow(own, time.Now())
 }
 
 func prefixStrings(in []netip.Prefix) []string {
@@ -331,6 +350,7 @@ func (s collectorService) PollJobs(ctx context.Context, req *connect.Request[sca
 					MaxPacketsPerSecond: z.maxPPS, CollectProcessArgs: z.processArgs, CollectUsernames: z.collectUsers,
 					MaxNmapTiming: z.MaxTiming, CollectSnmpContact: z.snmpContact,
 					AllowServiceDetection: z.AllowServiceDetection, AllowOsDetection: z.AllowOSDetection, CollectDomains: z.domains, CollectAccessAccounts: z.accounts,
+					ActiveRequiresWindow: z.RequiresWindow, ActiveWindows: activeWindows(z.Windows, time.Now()),
 				}
 			}
 		}
