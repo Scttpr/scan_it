@@ -8,6 +8,7 @@ import { ChevronDown, Sparkles, X } from 'lucide-react';
 import { Menu, MenuCheckboxItem, MenuContent, MenuLabel, MenuTrigger } from '@/components/ui';
 import type { Zone } from '@/gen/scanit/v1/query_pb';
 import { cn } from '@/lib/cn';
+import { formatAtLeast } from '@/lib/format';
 
 import type { ChangeFilter, SeverityKey } from './feed';
 import { isFiltered, KIND_CHOICES, toggleKind } from './feed';
@@ -37,6 +38,7 @@ export function ChangeFilters({
   onUnseenOnly,
   onClear,
   unseenCount,
+  unseenCapped,
   zones,
   counts,
   note,
@@ -48,6 +50,8 @@ export function ChangeFilters({
   /** Drops every filter and the unseen toggle in one URL change. */
   onClear: () => void;
   unseenCount?: number;
+  /** The server stopped counting at its cap. */
+  unseenCapped?: boolean;
   zones: readonly Zone[];
   counts: FacetCounts;
   /** Where facet counts come from. */
@@ -71,7 +75,7 @@ export function ChangeFilters({
           <Sparkles size={12} className="text-accent" aria-hidden />
           Unseen only
           {unseenCount !== undefined && unseenCount > 0 && (
-            <span className="text-muted tabular-nums">{unseenCount.toLocaleString('en')}</span>
+            <span className="text-muted tabular-nums">{formatAtLeast(unseenCount, unseenCapped)}</span>
           )}
         </button>
 
