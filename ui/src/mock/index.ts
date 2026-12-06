@@ -5,24 +5,55 @@ import { createMockServer } from './server';
 
 const SESSION_KEY = 'scanit.mock.role';
 const ROLES = ['admin', 'operator', 'viewer'];
+/** The demo single sign-on signs in as this operator account. */
+const SSO_SESSION = 'sso';
+const SSO_USER: User = {
+  subject: 'oidc:dana',
+  email: 'dana@example.com',
+  role: 'operator',
+  kind: 'oidc',
+  displayName: 'Dana Ops',
+};
 
-function readRole(): string | null {
+function readSession(): string | null {
   try {
     const r = window.sessionStorage.getItem(SESSION_KEY);
-    return r && ROLES.includes(r) ? r : null;
+    return r && (ROLES.includes(r) || r === SSO_SESSION) ? r : null;
   } catch {
     return null;
   }
 }
 
-let memoryRole: string | null = null;
+let memorySession: string | null = null;
+
+function remember(session: string | null) {
+  memorySession = session;
+  try {
+    // A role name, not a credential: lets the demo survive a page reload.
+    if (session) window.sessionStorage.setItem(SESSION_KEY, session);
+    else window.sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 export function createMockBackend(): Backend {
-  const getRole = () => memoryRole ?? readRole();
-  const server = createMockServer(getRole);
+  const session = () => memorySession ?? readSession();
+  const getRole = () => (session() === SSO_SESSION ? SSO_USER.role : session());
+  const getSubject = () => (session() === SSO_SESSION ? SSO_USER.subject : session());
+  const server = createMockServer(getRole, Date.now(), getSubject);
   const user = (): User | null => {
-    const role = getRole();
-    return role ? { subject: role, email: `${role}@demo.scanit.local`, role: role as User['role'] } : null;
+    const s = session();
+    if (s === SSO_SESSION) return SSO_USER;
+    return s
+      ? {
+          subject: s,
+          email: `${s}@demo.scanit.local`,
+          role: s as User['role'],
+          kind: 'local',
+          displayName: '',
+        }
+      : null;
   };
   return {
     mock: true,
@@ -34,21 +65,18 @@ export function createMockBackend(): Backend {
       async login(username, password) {
         await new Promise((r) => setTimeout(r, 250));
         if (!ROLES.includes(username) || password !== 'demo') throw new Error('Invalid username or password');
-        memoryRole = username;
-        try {
-          // A role name, not a credential: lets the demo survive a page reload.
-          window.sessionStorage.setItem(SESSION_KEY, username);
-        } catch {
-          // ignore
-        }
+        remember(username);
       },
       async logout() {
-        memoryRole = null;
-        try {
-          window.sessionStorage.removeItem(SESSION_KEY);
-        } catch {
-          // ignore
-        }
+        remember(null);
+      },
+      async config() {
+        return { sso: true, ssoName: 'Demo SSO', localLogin: 'all' };
+      },
+      async startSso() {
+        // No identity provider in the demo: signed in at once as a single sign-on operator.
+        await new Promise((r) => setTimeout(r, 250));
+        remember(SSO_SESSION);
       },
     },
   };

@@ -105,8 +105,7 @@ workarounds there:
 
 ## Known limits of this candidate
 
-Besides [limitations.md](limitations.md): there is no Users page (use
-`scanit-server admin create-user`); the collector API address on the
+Besides [limitations.md](limitations.md): the collector API address on the
 enrolment form is an assumption to check; an open zone group draws one box
 per zone again. Windows and macOS binaries are built but untested: treat
 them as experimental.

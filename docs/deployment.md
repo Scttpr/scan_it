@@ -183,8 +183,10 @@ reachable on an internal network.
    ```
 
    Roles are `viewer`, `operator` and `admin`. Running the command again for
-   an existing user changes the password or role and ends that user's
-   sessions.
+   an existing user changes the password or role, enables the account if it
+   was disabled and ends that user's sessions. Further accounts are easier
+   to manage in the web app (Admin > Users, see
+   [operations.md](operations.md#users)).
 
 ### What the unit does
 
@@ -238,6 +240,83 @@ Notes:
   proxy.
 - To serve the web app from the same origin, build it (`make ui`) and set
   `SCANIT_UI_DIR` to the `ui/dist` directory.
+
+### Single sign-on (OpenID Connect)
+
+Off unless `--oidc-issuer` is set. Local accounts keep working beside it.
+scanit is a confidential client using the authorization code flow with
+PKCE; any provider that implements OpenID Connect discovery fits (Keycloak,
+Microsoft Entra ID, Okta, Authentik, Dex, ...). The names and URLs below are
+examples: use your own.
+
+1. At the identity provider, register a confidential web application:
+   - redirect (callback) URL: `https://scanit.example.com/auth/oidc/callback`,
+     the exact address browsers use to reach scanit;
+   - grant type: authorization code (PKCE S256 is always sent);
+   - scopes: `openid`, plus `profile` and `email` for a readable name;
+   - make the provider put the claim used for roles in the **ID token**
+     (scanit does not call the userinfo endpoint), for example a `groups`
+     claim with the user's group names;
+   - optionally, a post-logout redirect URL such as `https://scanit.example.com/`.
+2. Store the client secret as a file only root can read, and hand it to the
+   unit as a credential with a drop-in (`systemctl edit scanit-server`):
+
+   ```sh
+   sudo sh -c 'umask 077; cat > /etc/scanit/secrets/oidc-client-secret'
+   ```
+
+   ```ini
+   [Service]
+   LoadCredential=oidc-client-secret:/etc/scanit/secrets/oidc-client-secret
+   Environment=SCANIT_OIDC_CLIENT_SECRET_FILE=%d/oidc-client-secret
+   ```
+
+3. Set the rest in `/etc/scanit/server.env`:
+
+   ```sh
+   SCANIT_OIDC_ISSUER=https://idp.example.com/realms/example
+   SCANIT_OIDC_CLIENT_ID=scanit
+   SCANIT_OIDC_REDIRECT_URL=https://scanit.example.com/auth/oidc/callback
+   SCANIT_OIDC_NAME=Example SSO
+   SCANIT_OIDC_ROLE_CLAIM=groups
+   SCANIT_OIDC_ROLE_MAP=scanit-admins=admin,scanit-operators=operator,scanit-viewers=viewer
+   #SCANIT_OIDC_DEFAULT_ROLE=none
+   #SCANIT_OIDC_SCOPES=openid,profile,email
+   #SCANIT_OIDC_POST_LOGOUT_REDIRECT_URL=https://scanit.example.com/
+   #SCANIT_LOCAL_LOGIN_ADMINS_ONLY=true
+   ```
+
+   Restart the service. The log says `single sign-on ready`, or that the
+   provider is not reachable yet (discovery is retried at each sign-in).
+
+| Setting | Meaning |
+|---|---|
+| `--oidc-issuer` | The issuer exactly as the provider's discovery document states it (`https` only) |
+| `--oidc-client-id`, `--oidc-client-secret-file` | The registered client; the secret is read from a file, never a flag |
+| `--oidc-redirect-url` | `https://<scanit host>/auth/oidc/callback`, as registered |
+| `--oidc-role-claim` | The ID token claim holding group or role names (default `groups`); a dotted name reaches into objects, such as `realm_access.roles` |
+| `--oidc-role-map` | `<claim value>=<role>,...`; the highest role matched wins |
+| `--oidc-default-role` | Role when nothing matches: `none` (default, sign-in refused), `viewer` or `operator`. `admin` is refused: admins are always granted by an explicit rule |
+| `--oidc-name` | Name on the sign-in button ("Sign in with Example SSO") |
+| `--oidc-post-logout-redirect-url` | Sent with RP-initiated logout when the provider advertises an `end_session_endpoint` |
+| `--local-login-admins-only` | Password sign-in only for local admins: everyone else uses single sign-on, a local admin stays the break-glass account for when the provider is down |
+
+Notes:
+
+- The role is evaluated again at every sign-in; a change at the provider
+  takes effect at the user's next sign-in and ends their other sessions. A
+  person removed at the provider keeps an open scanit session until it
+  expires (`--session-ttl`, default 12 hours) or an admin disables the
+  account or signs it out (Admin > Users).
+- Accounts are created at their first sign-in (`oidc:<preferred_username>`,
+  else the e-mail, else the `sub`). They are matched by issuer and `sub`
+  only: a renamed account at the provider stays the same scanit account.
+- A provider whose certificate comes from an internal CA: add that CA to
+  the system store, or point `SSL_CERT_FILE` at a bundle that includes it
+  (for example in a drop-in).
+- The server's clock must be right: ID tokens are short-lived.
+- Keep at least one local admin (`admin create-user --role admin`) for when
+  the provider is unavailable or misconfigured.
 
 ### Zones, scan policy and enrolment tokens
 

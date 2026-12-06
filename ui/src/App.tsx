@@ -15,6 +15,7 @@ import { ApiProvider } from '@/api/context';
 import { createQueryClient, useMe } from '@/api/queries';
 import { AppShell } from '@/components/AppShell';
 import { ErrorState, LoadingState, TooltipProvider } from '@/components/ui';
+import { ForcedPasswordChange } from '@/components/users/ChangePassword';
 import { Toaster } from '@/components/ui/toast';
 import { LoginPage } from '@/pages/LoginPage';
 
@@ -126,6 +127,8 @@ function Root() {
     );
   // Signed out: the URL is left untouched so the user lands back on the same view after signing in.
   if (!user || !router) return <LoginPage signedOut={wasSignedIn} />;
+  // A one-time password: nothing but choosing a new one (the server refuses every other call).
+  if (user.mustChangePassword) return <ForcedPasswordChange user={user} />;
   return <RouterProvider router={router} />;
 }
 

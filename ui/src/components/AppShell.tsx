@@ -1,5 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Building2, ChevronDown, ChevronRight, Keyboard, LogOut, Search, UserRound } from 'lucide-react';
+import {
+  Building2,
+  ChevronDown,
+  ChevronRight,
+  Keyboard,
+  KeyRound,
+  LogOut,
+  Search,
+  UserRound,
+} from 'lucide-react';
 import { Suspense, useCallback, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 
@@ -18,6 +27,8 @@ import type { ShortcutCommand } from '@/components/shell/shortcuts';
 import { ShortcutsDialog } from '@/components/shell/ShortcutsDialog';
 import { focusFilterBar, useGlobalShortcuts } from '@/components/shell/useGlobalShortcuts';
 import { TimeWindowPicker } from '@/components/TimeWindowPicker';
+import { toast } from '@/components/ui/toast';
+import { ChangePasswordDialog } from '@/components/users/ChangePassword';
 import {
   Badge,
   Button,
@@ -96,6 +107,7 @@ export function AppShell({ user }: { user: User }) {
   const global = useGlobalSearch();
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
+  const [changePassword, setChangePassword] = useState(false);
   const [collapsed, setCollapsed] = useState(() =>
     loadJson<boolean>(RAIL_KEY, typeof window !== 'undefined' && window.innerWidth < 1280),
   );
@@ -230,7 +242,10 @@ export function AppShell({ user }: { user: User }) {
               <MenuContent align="end">
                 <MenuLabel>Signed in as</MenuLabel>
                 <div className="px-2 pb-1">
-                  <div className="font-medium">{user.subject}</div>
+                  {user.displayName && <div className="font-medium">{user.displayName}</div>}
+                  <div className={user.displayName ? 'text-xs text-muted' : 'font-medium'}>
+                    {user.subject}
+                  </div>
                   {user.email && <div className="text-xs text-muted">{user.email}</div>}
                   <div className="mt-1">
                     <Badge tone="accent">{user.role}</Badge>
@@ -245,12 +260,17 @@ export function AppShell({ user }: { user: User }) {
                 ))}
                 <MenuSeparator />
                 <MenuItem onSelect={showTour}>Show orientation tips</MenuItem>
+                {user.kind !== 'oidc' && (
+                  <MenuItem onSelect={() => setChangePassword(true)}>
+                    <KeyRound size={14} aria-hidden /> Change password
+                  </MenuItem>
+                )}
                 <MenuItem
                   onSelect={() => {
                     void backend.auth
                       .logout()
                       .catch(() => undefined)
-                      .then(() => {
+                      .then((result) => {
                         // A deliberate sign-out keeps no return path: the next person to sign in
                         // on this browser starts from home, not from the previous user's page.
                         void navigate('/', { replace: true });
@@ -261,6 +281,8 @@ export function AppShell({ user }: { user: User }) {
                         removeKey(`queryHistory.${user.subject}`);
                         removeKey('queryHistory');
                         removeKey('savedQueries');
+                        // Single sign-on: end the session at the identity provider too.
+                        if (result?.endSessionUrl) window.location.assign(result.endSessionUrl);
                       });
                   }}
                 >
@@ -294,6 +316,11 @@ export function AppShell({ user }: { user: User }) {
         onCommand={onCommand}
       />
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} />
+      <ChangePasswordDialog
+        open={changePassword}
+        onOpenChange={setChangePassword}
+        onChanged={() => toast('Password changed', 'Your other sessions are signed out.')}
+      />
       <RouteAnnouncer />
       {tour && location.pathname === '/map' && <Orientation onClose={() => setTour(false)} />}
     </div>
