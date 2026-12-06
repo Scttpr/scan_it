@@ -133,134 +133,6 @@ func Rollup(ctx context.Context, pool *pgxpool.Pool, hourSince, daySince time.Ti
 	return nil
 }
 
-// Retention enforces the retention table and returns how many rows (or
-// partitions) each class removed.
-func Retention(ctx context.Context, pool *pgxpool.Pool, now time.Time) (map[string]int64, error) {
-	rows, err := pool.Query(ctx, "select data_class, days from retention")
-	if err != nil {
-		return nil, fmt.Errorf("read retention: %w", err)
-	}
-	days := map[string]int{}
-	var class string
-	var n int
-	if _, err := pgx.ForEachRow(rows, []any{&class, &n}, func() error { days[class] = n; return nil }); err != nil {
-		return nil, fmt.Errorf("read retention: %w", err)
-	}
-	cutoff := func(class string) (time.Time, bool) {
-		d, ok := days[class]
-		return now.AddDate(0, 0, -d), ok && d > 0
-	}
-	removed := map[string]int64{}
-	var errs []error
-	exec := func(class, query string, args ...any) {
-		tag, err := pool.Exec(ctx, query, args...)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("retention %s: %w", class, err))
-			return
-		}
-		removed[class] += tag.RowsAffected()
-	}
-
-	if c, ok := cutoff("observations"); ok {
-		dropped, err := dropPartitions(ctx, pool, "observations", c)
-		if err != nil {
-			errs = append(errs, err)
-		}
-		removed["observations_partitions"] = dropped
-		exec("observations", "delete from observations where received_at < $1", c)
-	}
-	oldest := now
-	for _, g := range [...]struct {
-		class string
-		gran  int
-	}{{"flow_stats_60", 60}, {"flow_stats_3600", 3600}, {"flow_stats_86400", 86400}} {
-		c, ok := cutoff(g.class)
-		if !ok {
-			oldest = time.Time{} // a class without a limit keeps every partition
-			continue
-		}
-		if c.Before(oldest) {
-			oldest = c
-		}
-		exec(g.class, "delete from flow_stats where granularity = $1 and bucket < $2", g.gran, c)
-		if g.gran == 60 { // the per-source reports are minutes too
-			exec("flow_stats_src", "delete from flow_stats_src where bucket < $1", c)
-		}
-	}
-	if !oldest.IsZero() {
-		dropped, err := dropPartitions(ctx, pool, "flow_stats", oldest)
-		if err != nil {
-			errs = append(errs, err)
-		}
-		removed["flow_stats_partitions"] = dropped
-	}
-	if c, ok := cutoff("audit_log"); ok {
-		exec("audit_log", "delete from audit_log where at < $1", c)
-	}
-	// flow_stats has no foreign key (it is partitioned): remove the buckets
-	// of conversations that are about to go, explicitly.
-	if c, ok := cutoff("stale_devices"); ok {
-		exec("flow_stats_src_of_stale", `delete from flow_stats_src where conversation_id in (
-			select c.id from conversations c join devices d on d.id in (c.src_device, c.dst_device)
-			where d.last_seen < $1)`, c)
-		exec("flow_stats_of_stale", `delete from flow_stats where conversation_id in (
-			select c.id from conversations c join devices d on d.id in (c.src_device, c.dst_device)
-			where d.last_seen < $1)`, c)
-		// change_events is partitioned too: a deleted device's events go
-		// with it (its device_history and device_coverage go by foreign key).
-		exec("change_events_of_stale", `delete from change_events where device_id in (select id from devices where last_seen < $1)`, c)
-		exec("change_events_of_stale", `delete from change_events where peer_device_id in (select id from devices where last_seen < $1)`, c)
-		exec("stale_devices", "delete from devices where last_seen < $1", c)
-	}
-	if c, ok := cutoff("change_events"); ok {
-		dropped, err := dropPartitions(ctx, pool, "change_events", c)
-		if err != nil {
-			errs = append(errs, err)
-		}
-		removed["change_events_partitions"] = dropped
-		exec("change_events", "delete from change_events where recorded_at < $1", c)
-		exec("change_triage", `delete from change_triage where event_recorded_at < $1`, c)
-	}
-	if c, ok := cutoff("device_history"); ok {
-		exec("device_history", "delete from device_history where valid_to < $1", c) // the open row stays
-	}
-	if c, ok := cutoff("device_coverage"); ok {
-		exec("device_coverage", "delete from device_coverage where last_seen < $1", c)
-	}
-	// Merge and move decisions age out (privacy G7); a human split or pin
-	// stays, because it stops the two devices from being merged again.
-	if c, ok := cutoff("merge_decisions"); ok {
-		exec("merge_decisions", "delete from merge_decisions where action in ('merge', 'move') and created_at < $1", c)
-	}
-	exec("change_expectations", "delete from change_expectations where ends_at < $1", now.AddDate(0, 0, -30))
-	if c, ok := cutoff("stale_conversations"); ok {
-		exec("flow_stats_src_of_stale", "delete from flow_stats_src where conversation_id in (select id from conversations where last_seen < $1)", c)
-		exec("flow_stats_of_stale", "delete from flow_stats where conversation_id in (select id from conversations where last_seen < $1)", c)
-		exec("stale_conversations", "delete from conversations where last_seen < $1", c)
-	}
-	for _, t := range [...]struct{ class, query string }{
-		{"stale_processes", "delete from processes where last_seen < $1"},
-		{"stale_services", "delete from services where last_seen < $1"},
-		{"stale_software", "delete from software where last_seen < $1"},
-		{"stale_external_endpoints", `delete from external_endpoints e where e.last_seen < $1
-			and not exists (select 1 from conversations c where c.dst_external = e.id)`},
-	} {
-		if c, ok := cutoff(t.class); ok {
-			exec(t.class, t.query, c)
-		}
-	}
-	// Sightings waiting for review hold raw evidence (the sighting itself):
-	// they go with their last repeat, whether resolved or not.
-	if c, ok := cutoff("quarantined_sightings"); ok {
-		exec("quarantined_sightings", "delete from quarantined_sightings where last_seen < $1", c)
-	}
-	// Housekeeping without a class of its own.
-	exec("sessions", "delete from sessions where expires_at < $1 or revoked_at < $1", now.AddDate(0, 0, -1))
-	exec("enrolment_tokens", "delete from enrolment_tokens where expires_at < $1", now.AddDate(0, 0, -30))
-	exec("known_devices", "delete from known_devices where expires_at < $1", now)
-	return removed, errors.Join(errs...)
-}
-
 // dropPartitions drops the monthly partitions of table that end at or before cutoff.
 func dropPartitions(ctx context.Context, pool *pgxpool.Pool, table string, cutoff time.Time) (int64, error) {
 	rows, err := pool.Query(ctx, `select c.relname from pg_inherits i
@@ -330,9 +202,13 @@ func Run(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) {
 		timed("retention", 30*time.Minute, func(c context.Context) error {
 			removed, err := Retention(c, pool, time.Now())
 			attrs := make([]any, 0, 2*len(removed))
-			for class, n := range removed {
-				if n > 0 {
-					attrs = append(attrs, class, n)
+			for _, class := range RetentionClasses {
+				p := removed[class.Name]
+				if p.Rows > 0 {
+					attrs = append(attrs, class.Name, p.Rows)
+				}
+				if p.Partitions > 0 {
+					attrs = append(attrs, class.Name+"_partitions", p.Partitions)
 				}
 			}
 			if len(attrs) > 0 {
