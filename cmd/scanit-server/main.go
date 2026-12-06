@@ -412,16 +412,22 @@ func cmdServe(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	// Requests run under their own context, cancelled only when the drain
+	// deadline has passed: a request still running then (a long push) rolls
+	// back instead of keeping the database pool from closing.
+	requests, abortRequests := context.WithCancel(context.Background())
+	defer abortRequests()
+	base := func(net.Listener) context.Context { return requests }
 	collectorSrv := &http.Server{
 		Addr: *collectorListen, Handler: a.CollectorHandler(), TLSConfig: collectorTLS,
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 3 * time.Minute,
-		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10,
+		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10, BaseContext: base,
 		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelDebug),
 	}
 	userSrv := &http.Server{
 		Addr: *userListen, Handler: a.UserHandler(),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: time.Minute,
-		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10,
+		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10, BaseContext: base,
 		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelDebug),
 	}
 	if userTLS {
@@ -465,7 +471,13 @@ func cmdServe(ctx context.Context, args []string) error {
 	stopping := time.Now()
 	shutdown, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	collectorErr, userErr := collectorSrv.Shutdown(shutdown), userSrv.Shutdown(shutdown)
+	// Both listeners stop accepting at once, then drain in parallel.
+	var collectorErr, userErr error
+	var draining sync.WaitGroup
+	draining.Go(func() { collectorErr = collectorSrv.Shutdown(shutdown) })
+	draining.Go(func() { userErr = userSrv.Shutdown(shutdown) })
+	draining.Wait()
+	abortRequests() // past the deadline: what still runs rolls back
 	stopped := make(chan struct{})
 	go func() { background.Wait(); close(stopped) }()
 	select {
