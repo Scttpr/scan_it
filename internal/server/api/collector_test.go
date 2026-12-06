@@ -115,7 +115,7 @@ func TestCollectorLifecycleOverMTLS(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			_, c := newCSR(t)
-			if _, err := h.rpcClient(nil).Enroll(ctx, connect.NewRequest(&scanitv1.EnrollRequest{Token: raced, Name: "race", CsrPem: c})); err == nil {
+			if _, err := h.rpcClient(nil).Enroll(ctx, connect.NewRequest(&scanitv1.EnrollRequest{Token: raced, Name: "race", CsrPem: c, Modes: []scanitv1.CollectorMode{scanitv1.CollectorMode_COLLECTOR_MODE_SCAN}})); err == nil {
 				mu.Lock()
 				wins++
 				mu.Unlock()

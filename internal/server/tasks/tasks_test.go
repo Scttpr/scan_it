@@ -350,3 +350,54 @@ func TestChangeHistoryRetention(t *testing.T) {
 		t.Fatal("merge and move decisions age out; a human split stays")
 	}
 }
+
+// F-43: remote-access accounts stored where the zone does not allow them
+// (evidence and inventory) are removed at migrate time.
+func TestScrubPayloadsAccounts(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	var site, quiet, open string
+	if err := pool.QueryRow(ctx, "insert into sites (name) values ('s') returning id").Scan(&site); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "insert into zones (site_id, name) values ($1, 'quiet') returning id", site).Scan(&quiet); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "insert into zones (site_id, name, collect_access_accounts) values ($1, 'open', true) returning id", site).Scan(&open); err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"source":"SOURCE_VPN_LOG","conversation":{"remoteAccessTool":"openvpn","remoteAccessAccount":"jdoe"}}`
+	for _, zone := range []any{quiet, open, nil} {
+		if _, err := pool.Exec(ctx, `insert into observations (observed_at, collector_id, source, kind, zone_id, payload)
+			values (now(), $1, 'vpn_log', 'conversation', $2, $3::jsonb)`, site, zone, payload); err != nil {
+			t.Fatal(err)
+		}
+		var src, dst string
+		if err := pool.QueryRow(ctx, "insert into devices (site_id, zone_id) values ($1, $2) returning id", site, zone).Scan(&src); err != nil {
+			t.Fatal(err)
+		}
+		if err := pool.QueryRow(ctx, "insert into devices (site_id, zone_id) values ($1, $2) returning id", site, zone).Scan(&dst); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `insert into conversations (site_id, src_device, dst_device, flow_class, transport, dst_port, app_proto,
+			remote_access_tool, remote_access_account) values ($1, $2, $3, 'internal', 'udp', 1194, 'openvpn', 'openvpn', 'jdoe')`, site, src, dst); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := ScrubPayloads(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	count := func(q string) int {
+		var c int
+		if err := pool.QueryRow(ctx, "select count(*) from "+q).Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	if count("observations where payload::text like '%jdoe%'") != 1 || count("observations where payload::text like '%openvpn%'") != 3 {
+		t.Fatal("only the zone that opted in keeps the account in its evidence")
+	}
+	if count("conversations where remote_access_account = 'jdoe'") != 1 || count("conversations where remote_access_tool = 'openvpn'") != 3 {
+		t.Fatal("only the zone that opted in keeps the account in its conversations")
+	}
+}

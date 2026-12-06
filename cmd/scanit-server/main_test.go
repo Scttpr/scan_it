@@ -136,6 +136,24 @@ func TestAdminZonePolicy(t *testing.T) {
 	if got := policy(); got != "{10.10.1.0/24}|{10.10.1.7/32}|50|true|false" {
 		t.Fatalf("a refused change altered the policy: %s", got)
 	}
+	// F-43: the access-account switch; off removes the zone's stored accounts
+	if err := run([]string{"admin", "zone-policy", "--site", "plant", "--zone", "office", "--collect-access-accounts"}); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, pool, "zones where id = $1 and collect_access_accounts", zone) != 1 {
+		t.Fatal("--collect-access-accounts must set the switch")
+	}
+	if _, err := pool.Exec(ctx, `insert into observations (observed_at, collector_id, source, kind, zone_id, payload)
+		values (now(), $1, 'vpn_log', 'conversation', $2, '{"conversation":{"remoteAccessTool":"openvpn","remoteAccessAccount":"jdoe"}}')`, site, zone); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"admin", "zone-policy", "--site", "plant", "--zone", "office", "--collect-access-accounts=false"}); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, pool, "zones where id = $1 and collect_access_accounts", zone) != 0 ||
+		count(t, pool, "observations where payload::text like '%jdoe%'") != 0 || count(t, pool, "observations where payload::text like '%openvpn%'") != 1 {
+		t.Fatal("switching off must clear the zone's stored accounts")
+	}
 }
 
 // healthcheck probes both listeners and, through /healthz, the database.

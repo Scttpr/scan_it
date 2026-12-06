@@ -197,9 +197,12 @@ reachable on an internal network.
 
 ### TLS for the user API
 
-The session cookie is marked `Secure`, so browsers must reach the user API
-over HTTPS. The server enforces this: it refuses to serve the user API on
-plain HTTP on anything but a loopback address.
+The session cookie (`__Host-scanit_session`) is marked `Secure`, so browsers
+must reach the user API over HTTPS. The server enforces this: it refuses to
+serve the user API on plain HTTP on anything but a loopback address. The
+`__Host-` prefix means the cookie is bound to the exact host name: serve the
+web app from the host browsers use, not from a parent domain. Upgrading
+from a version that used `scanit_session` signs every user out once.
 
 | Option | Settings |
 |---|---|
@@ -221,9 +224,14 @@ Notes:
   through an exponential back-off per account and address (after 3 free
   failures, up to 5 minutes) and per address (after 20, up to 1 minute), so
   a few failures by anyone delay everyone. Nothing is blocked for good.
-- The back-off has no per-account limit across addresses yet, so guessing
-  from many addresses is slowed only by the password hashing (threat model
-  F-25). Rate-limit `/auth/login` in the proxy as well.
+- A third back-off per account whatever the address (after 10 free
+  failures, up to 1 minute) slows guessing spread over many addresses;
+  browsers that signed in to the account before (known-device cookie) are
+  exempt until 3 failed logins from them (threat model F-25, F-42).
+  Rate-limit `/auth/login` in the proxy as well.
+- When the server terminates TLS it sends `Strict-Transport-Security`;
+  behind a proxy it does not know the browser's scheme, so set HSTS in the
+  proxy.
 - To serve the web app from the same origin, build it (`make ui`) and set
   `SCANIT_UI_DIR` to the `ui/dist` directory.
 
@@ -259,15 +267,16 @@ written to the audit log. Its switches:
 | `--max-nmap-timing` | Highest nmap timing template, 0 to 5 (0: default 3). |
 | `--allow-service-detection`, `--allow-os-detection` | Allow nmap `-sV` and `-O` in this zone. The collector's local policy must allow them too. |
 | `--collect-usernames`, `--collect-process-args`, `--collect-snmp-contact` | Privacy switches, off by default. See [privacy.md](privacy.md). |
+| `--collect-domains`, `--collect-access-accounts` | Keep DNS/TLS names and remote-access account names from this zone, off by default; the collector must be told too (`--sensor-collect-domains`, `--collect-access-accounts`). Switching `--collect-access-accounts=false` also clears the accounts already stored for the zone. |
 
 A zone has no scan policy by default, so no active job is accepted for it.
 A zone marked passive-only accepts none whatever the policy says.
 
 `create-token --modes` fixes what the collector may enrol as (`netgear`,
-`flow`, `scan`, `sensor`, `agent`, `import`). Without `--modes` a token
-allows `netgear` and `scan` only, which refuses a collector enrolling with
-its default modes (`scan,netgear,import`): give `--modes` explicitly. The
-token is valid once, for `--ttl` (default 1 hour, at most 24).
+`flow`, `scan`, `sensor`, `agent`, `import`); it is required. The
+collector's `enroll --modes` is required too and must be the token's modes
+or a subset: a refusal names the modes the token allows and the `--modes`
+to give. The token is valid once, for `--ttl` (default 1 hour, at most 24).
 
 Other administration commands:
 
@@ -312,6 +321,13 @@ listener, asks `/healthz` on the user listener and exits 0 or 1. It reads the
 same listen settings as `serve` (`SCANIT_COLLECTOR_LISTEN`,
 `SCANIT_USER_LISTEN`) and speaks HTTPS when `SCANIT_USER_TLS_INTERNAL=true`
 or `SCANIT_USER_TLS_CERT` is set, or with `--user-tls`.
+
+On SIGTERM or SIGINT both listeners stop accepting connections at once and
+requests in flight get up to 20 s to finish; whatever still runs then is
+cancelled (an unfinished push rolls back and the collector sends it again),
+and the database pool is closed. Give the service manager at least 30 s
+before it kills the process: the systemd unit sets `TimeoutStopSec=30s` and
+the compose file `stop_grace_period: 30s`.
 
 ### Database hardening
 
@@ -800,8 +816,9 @@ processes.
    again or an operator confirms it. Enrichment facts carried over from
    earlier versions rank below every live source and are replaced as soon as
    any collector reports the same fact.
-4. Collectors: replace the binary and restart. A token created by a newer
-   server without `--modes` allows `netgear` and `scan` only.
+4. Collectors: replace the binary and restart. A token without modes
+   (created before they were required) allows `netgear` and `scan` only,
+   and every enrolment must state its modes.
 
 Migrations 0005 to 0009 were applied by the security team to a database
 populated by the round-two version (two demo sites): device, conversation,
