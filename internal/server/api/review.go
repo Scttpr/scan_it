@@ -114,6 +114,7 @@ var candidateReasons = map[string]string{
 	"shared_hostname":                       "Both devices use the same host name.",
 	"shared_fqdn":                           "Both devices use the same fully qualified name.",
 	"weak_identifiers_point_to_two_devices": "One sighting's address and host name point to two different devices.",
+	"merge_undone":                          "The two records were merged, then the merge was undone. Merge them again, or dismiss to keep them apart for good.",
 }
 
 func (s adminService) ListMergeCandidates(ctx context.Context, req *connect.Request[scanitv1.ListMergeCandidatesRequest]) (*connect.Response[scanitv1.ListMergeCandidatesResponse], error) {

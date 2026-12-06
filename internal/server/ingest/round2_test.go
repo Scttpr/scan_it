@@ -132,9 +132,9 @@ func TestUndoMerge(t *testing.T) {
 	if e.count("merge_decisions where action = 'split' and (detail->>'undo_of')::bigint = $1 and decided_by = 'local:op'", decision) != 1 {
 		t.Fatal("the undo must be recorded")
 	}
-	// the pair is pinned: a sighting tying them together does not merge or queue them
+	// the pair is pinned against automatic merges and waits, once, in the review queue
 	e.push("office", dev(arp, mac("aa:00:00:00:0e:01"), mac("aa:00:00:00:0e:02")))
-	if e.liveDevices() != 2 || e.count("merge_candidates where status = 'open'") != 0 {
+	if e.liveDevices() != 2 || e.count("merge_candidates where status = 'open'") != 1 {
 		t.Fatal("an undone merge must not be redone automatically")
 	}
 	// undoing twice, or a decision that is not a merge, is refused without side effects
@@ -147,8 +147,8 @@ func TestUndoMerge(t *testing.T) {
 			t.Errorf("undo of decision %d: %v", id, err)
 		}
 	}
-	// documented limit: facts folded into the survivor stay there
-	if e.str("select vendor from devices where id = $1", keep) != "HP" || e.count("attributes where device_id = $1", gone) != 0 {
-		t.Fatal("expected the folded facts to stay on the survivor (the merge does not record their origin)")
+	// each device has its own facts back
+	if e.str("select vendor from devices where id = $1", keep) != "Dell" || e.str("select vendor from devices where id = $1", gone) != "HP" {
+		t.Fatal("the facts must go back to the device they came from")
 	}
 }

@@ -46,6 +46,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui';
+import { toastUndone } from '@/components/device/mergeUndo';
 import { IdentifierKind } from '@/gen/scanit/v1/model_pb';
 import type { DeviceSummary, MergeCandidate, QuarantinedSighting, Zone } from '@/gen/scanit/v1/query_pb';
 import { cn } from '@/lib/cn';
@@ -288,6 +289,9 @@ function MergeQueue({
                     {
                       onSuccess: (res) => {
                         setDone(null);
+                        toastUndone(
+                          res.restored?.summary?.displayName || done.gone.displayName || done.gone.id,
+                        );
                         const restored = res.restored?.summary?.id;
                         if (restored) patch({ sel: `d:${restored}`, tab: null });
                       },

@@ -73,6 +73,7 @@ import {
   Mono,
   Spinner,
 } from '@/components/ui';
+import { toastUndone, undoDescription } from '@/components/device/mergeUndo';
 import type {
   Conversation,
   Device,
@@ -835,7 +836,7 @@ function MergeHistory({ device, actions }: { device: Device; actions: DevicePane
         open={!!undoing}
         onOpenChange={(o) => !o && setUndoing(null)}
         title="Undo this merge?"
-        description={`"${undoing?.mergedDeviceName ?? ''}" becomes a separate device again, taken out of "${s.displayName || s.primaryIp || s.id}" with the identifiers, characteristics, links and flows it brought. The undo is recorded in the audit log. The restored device opens afterwards.`}
+        description={undoDescription(undoing?.mergedDeviceName ?? '', s.displayName || s.primaryIp || s.id)}
         footer={
           <>
             <Button onClick={() => setUndoing(null)}>Cancel</Button>
@@ -849,6 +850,7 @@ function MergeHistory({ device, actions }: { device: Device; actions: DevicePane
                   {
                     onSuccess: (res) => {
                       setUndoing(null);
+                      toastUndone(res.restored?.summary?.displayName || undoing.mergedDeviceName);
                       const restored = res.restored?.summary?.id;
                       if (restored) actions.onOpenDevice(restored);
                     },

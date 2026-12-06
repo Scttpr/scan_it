@@ -39,7 +39,25 @@ address or host name), the pair is queued with the reason.
   never proposed again and never merged automatically.
 - **Undo** a merge from the device's merge history, or from the server host
   with `scanit-server admin undo-merge --decision <id> --reason <text>`. An
-  address move is recorded but cannot be undone this way.
+  address move is recorded but cannot be undone this way. What undo restores:
+  - The merged-away device comes back with its identifiers, characteristics
+    (attributes), interfaces, services, software, processes, stored
+    evidence (observations), physical links and the conversations that
+    moved whole. The kept device gets back the characteristic values the
+    merge replaced, and both devices' vendor, model, name and the other
+    derived facts are computed again from what each now holds.
+  - What cannot be separated stays on the kept device: a conversation both
+    devices had with the same peer (their traffic was added up), a
+    conversation between the two devices (it was removed), and anything the
+    kept device learned after the merge, including newer values of the
+    characteristics the merge brought.
+  - The undo is recorded as a split: the pair is never merged automatically
+    again. It goes back to the review queue (reason "merge undone") so a
+    person decides: merge again, or dismiss to keep them apart for good.
+  - The record of what moved is kept in the merge decision until the undo,
+    then deleted. Merges recorded by versions before this one only hold the
+    identifiers: undoing them moves the identifiers back, and the rest
+    re-attaches as new sightings arrive.
 
 ### Quarantined sightings
 
