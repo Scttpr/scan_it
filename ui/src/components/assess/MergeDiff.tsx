@@ -29,9 +29,11 @@ export function MergeDiff({
   const agree = rows.filter((r) => r.same);
   const name = (d: DeviceSummary) => d.displayName || d.primaryIp || d.id;
   const head = (d: DeviceSummary) => (
-    <div className="flex min-w-0 items-start gap-1">
+    <div className="flex min-w-0 flex-wrap items-center gap-1">
       {/* Names wrap rather than truncate: on a phone two columns leave a few letters. */}
-      <span className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">{name(d)}</span>
+      <span className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere] max-sm:basis-full">
+        {name(d)}
+      </span>
       {d.provisional && (
         <Badge tone="warn" className="shrink-0">
           weak ID
