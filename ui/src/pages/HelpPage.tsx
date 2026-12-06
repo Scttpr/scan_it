@@ -196,6 +196,13 @@ export function HelpPage() {
             Colours always come with a second cue (shape, dash, letter or label). The map legend (Legend
             button on the map) lists edge classes, node shapes and zone frames.
           </p>
+          <p className="mt-2 max-w-3xl text-sm text-muted">
+            On a site with more than 16 zones, the map folds zones that belong together into one node: by name
+            pattern (office-b001 … office-b049), else by Purdue level or zone kind. The Groups button on the
+            map picks the grouping and opens or folds each group; Enter on a selected group, or a click on its
+            header, opens it in place. Devices without a zone are under “No zone”, and <Mono>zone:none</Mono>{' '}
+            selects them in any list.
+          </p>
         </section>
       </div>
     </div>

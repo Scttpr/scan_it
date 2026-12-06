@@ -48,7 +48,7 @@ import {
   topProtocols,
   zoneNodeId,
 } from './model';
-import type { Obstacle, LabelCandidate } from './labels';
+import type { Obstacle, LabelCandidate, Rect } from './labels';
 import { placeLabels } from './labels';
 import type { EdgeClass, Palette } from './palette';
 import { FAMILY_SHAPE, kindFamily, kindGlyph, readPalette, zoneTone } from './palette';
@@ -61,6 +61,7 @@ import { nodeColor, nodeLabel, plural } from './nodeStyle';
 import type { NewHighlight } from './newness';
 import type { WriteTarget } from './writes';
 import { writeTargets, writeTargetText } from './writes';
+import { groupZoneId } from './zoneGroups';
 
 export interface GraphCanvasHandle {
   fit(): void;
@@ -99,6 +100,8 @@ export interface GraphCanvasProps {
   onZoneToggle?: (zoneId: string) => void;
   /** Zones whose devices are being fetched: their header shows a spinner. */
   loadingZones?: ReadonlySet<string>;
+  /** The "No zone" box header opens and closes the unzoned devices (`onZoneToggle('__nozone')`). */
+  canToggleUnzoned?: boolean;
   /** The Internet header was clicked: fold or unfold the organisations. */
   onOutsideToggle?: () => void;
   /** Right click (or the context-menu key) on a node, at viewport coordinates of the canvas. */
@@ -141,6 +144,8 @@ type Renderer = Sigma<
   GraphState
 >;
 
+/** Region of the devices without a zone (layout.ts). */
+const UNZONED_REGION = '__nozone';
 const LABEL_FONT = 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const MAX_ANIMATED_NODES = 3000;
 const MAX_LABELS = 260;
@@ -151,6 +156,8 @@ const MIN_FRAME_H = 540;
 
 function describe(n: GNode, model: GraphModel): string {
   const zone = model.zones.find((z) => z.id === n.zoneId)?.name ?? 'no zone';
+  if (n.type === 'zone' && n.zoneGroup)
+    return `Zone group ${n.label}, collapsed, ${plural(n.zoneGroup.zones.length, 'zone')}, ${plural(nodeCount(n), 'device')}, ${n.degree} connections. Press Enter to show its zones.`;
   if (n.type === 'zone')
     return `Zone ${n.label}, collapsed, ${plural(nodeCount(n), 'device')}, ${n.degree} connections. Press Enter to expand.`;
   if (n.type === 'cluster')
@@ -165,7 +172,7 @@ function describe(n: GNode, model: GraphModel): string {
 function labelPriority(n: GNode): number {
   switch (n.type) {
     case 'zone':
-      return 500;
+      return n.zoneGroup ? 520 : 500;
     case 'cluster':
       return 400;
     case 'group':
@@ -358,6 +365,15 @@ function buildGraph(
   return g;
 }
 
+/** Like fitText, but a name ending in a number keeps its end: "office-b012" -> "offi…b012". */
+function fitMiddle(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  const tail = text.slice(-Math.min(5, Math.floor(text.length / 3)));
+  if (tail.length < 3 || !/\d$/.test(text)) return fitText(ctx, text, maxWidth);
+  const head = fitText(ctx, text.slice(0, text.length - tail.length), maxWidth - ctx.measureText(tail).width);
+  return head.length > 1 ? `${head}${tail}` : fitText(ctx, text, maxWidth);
+}
+
 /** Truncates with an ellipsis so the text fits `maxWidth` pixels. */
 function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
   if (maxWidth <= 0) return '';
@@ -535,10 +551,21 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     });
   };
 
+  /** The "No zone" box opens and closes like a zone when the page allows it (overview). */
+  const unzonedToggle = (reg: Region) =>
+    reg.id === UNZONED_REGION && !reg.zone && !!propsRef.current.canToggleUnzoned;
+
+  /** Captions of open zone groups drawn last, viewport pixels (hit-testing, label obstacles). */
+  const pillsRef = useRef<Array<{ key: string; label: string; zones: number; rect: Rect }>>([]);
+  const pillAt = (x: number, y: number) =>
+    propsRef.current.showRegions
+      ? pillsRef.current.find((p) => x >= p.rect[0] && x <= p.rect[2] && y >= p.rect[1] && y <= p.rect[3])
+      : undefined;
+
   const regionAt = (r: Renderer, x: number, y: number): Region | undefined => {
     if (!propsRef.current.showRegions) return undefined;
     for (const reg of shownRegions.current) {
-      if (reg.type === 'third_party' || (reg.type === 'zone' && !reg.zone)) continue;
+      if (reg.type === 'third_party' || (reg.type === 'zone' && !reg.zone && !unzonedToggle(reg))) continue;
       const h = headerRect(r, reg);
       if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return reg;
     }
@@ -549,10 +576,26 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     const ctx = prepare(canvas);
     if (!ctx) return;
     if (!propsRef.current.showRegions) {
+      pillsRef.current = [];
       drawWriteCasings(r, ctx);
       return;
     }
     const p = paletteRef.current;
+    const frames = animatingRef.current ? [] : propsRef.current.layout.groupFrames;
+    // Open zone groups: a dashed frame around their zones (one per row), under everything.
+    for (const f of frames) {
+      const a = r.graphToViewport({ x: f.x, y: -f.y });
+      const b = r.graphToViewport({ x: f.x + f.w, y: -(f.y + f.h) });
+      ctx.beginPath();
+      ctx.roundRect(a.x, a.y, b.x - a.x, b.y - a.y, Math.max(0, Math.min(14, (b.x - a.x) / 10)));
+      ctx.fillStyle = withAlpha(p.muted, 0.04);
+      ctx.fill();
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = withAlpha(p.muted, 0.7);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     // Two passes: box frames, then the write outlines, the trunks and their stubs, then the
     // headers on top (a stub entering through the top of a box must not run over its title).
     for (const pass of [0, 1] as const) {
@@ -571,9 +614,23 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         const fill = reg.type !== 'zone' ? 0.05 : reg.collapsed ? 0.1 : 0.06;
         if (pass === 0) {
           const radius = Math.max(0, Math.min(10, w / 8, h / 8));
+          if (reg.groupZones) {
+            // A collapsed zone group reads as a stack of boxes: shape, not colour alone.
+            const off = Math.max(3, Math.min(7, w / 36));
+            for (const k of [2, 1]) {
+              ctx.beginPath();
+              ctx.roundRect(a.x + off * k, a.y - off * k, w, h, radius);
+              ctx.fillStyle = mix(p.bg, color, fill * (3 - k) * 0.5);
+              ctx.fill();
+              ctx.lineWidth = 1;
+              ctx.strokeStyle = withAlpha(color, 0.7);
+              ctx.stroke();
+            }
+          }
           ctx.beginPath();
           ctx.roundRect(a.x, a.y, w, h, radius);
-          ctx.fillStyle = withAlpha(color, fill);
+          // Opaque over the stack behind a group; translucent otherwise (frames show through).
+          ctx.fillStyle = reg.groupZones ? mix(p.bg, color, fill) : withAlpha(color, fill);
           ctx.fill();
           ctx.lineWidth = 1.25;
           ctx.strokeStyle = withAlpha(color, 0.6);
@@ -615,7 +672,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         const scale = w / reg.w;
         const size = Math.max(10.5, Math.min(15, 13 * scale * 1.5));
         const pad = Math.max(5, Math.min(10, 8 * scale * 1.5));
-        const toggle = (reg.type === 'zone' && reg.zone) || reg.type === 'internet' ? size + 4 : 0;
+        const toggle =
+          (reg.type === 'zone' && reg.zone) || reg.type === 'internet' || unzonedToggle(reg) ? size + 4 : 0;
         const loading = !!reg.zone && !!propsRef.current.loadingZones?.has(reg.zone.id);
         let x = a.x + pad;
         const y = a.y + pad;
@@ -639,7 +697,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         }
         ctx.font = `600 ${size}px ${LABEL_FONT}`;
         ctx.fillStyle = mix(color, p.fg, 0.5);
-        const title = fitText(ctx, clip(reg.title, 60), room);
+        // Numbered zone names differ at the end (office-b012, office-b013): keep the end.
+        const title = fitMiddle(ctx, clip(reg.title, 60), room);
         ctx.lineWidth = 5;
         ctx.strokeStyle = halo;
         ctx.strokeText(title, x, y + 1);
@@ -652,9 +711,12 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
           // Drop trailing parts rather than cut words: "11 devices · Purdue L3 · 10.100.0.0/24"
           // becomes "11 devices · Purdue L3", then "11 devices" (the full text is in the tooltip).
           const parts = (
-            reg.type === 'zone'
-              ? [loading ? 'loading devices…' : plural(reg.count, 'device'), ...reg.subtitle.split(' · ')]
-              : reg.subtitle.split(' · ')
+            reg.groupZones
+              ? // A group: its zone count is in the tag; then its devices.
+                [plural(reg.count, 'device'), `${reg.groupZones} zones`]
+              : reg.type === 'zone'
+                ? [loading ? 'loading devices…' : plural(reg.count, 'device'), ...reg.subtitle.split(' · ')]
+                : reg.subtitle.split(' · ')
           ).filter(Boolean);
           for (let k = parts.length; k > 0; k--) {
             const sub = clip(parts.slice(0, k).join(' · '), 90);
@@ -696,6 +758,49 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         }
       }
     }
+    // Captions of open groups, on the frame's top line like a fieldset legend: name, zone
+    // count and a fold mark. A click folds the group back into one node.
+    const pills: typeof pillsRef.current = [];
+    ctx.font = `600 11px ${LABEL_FONT}`;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    for (const f of frames) {
+      if (!f.first) continue;
+      const a = r.graphToViewport({ x: f.x, y: -f.y });
+      const b = r.graphToViewport({ x: f.x + f.w, y: -f.y });
+      if (b.x < 0 || a.x > canvas.clientWidth || a.y < -12 || a.y > canvas.clientHeight + 12) continue;
+      const text = fitText(ctx, `${clip(f.label, 40)} · ${f.zones} zones`, Math.max(40, b.x - a.x - 44));
+      if (!text) continue;
+      const tw = ctx.measureText(text).width;
+      const hgt = 20;
+      const x0 = a.x + 10;
+      const w = tw + 34;
+      ctx.beginPath();
+      ctx.roundRect(x0, a.y - hgt / 2, w, hgt, hgt / 2);
+      ctx.fillStyle = p.surface;
+      ctx.fill();
+      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = withAlpha(p.muted, 0.9);
+      ctx.stroke();
+      ctx.fillStyle = p.fg;
+      ctx.fillText(text, x0 + 10, a.y + 0.5);
+      // Fold mark: a minus in a small box.
+      const mx = x0 + w - 18;
+      ctx.beginPath();
+      ctx.roundRect(mx, a.y - 6, 12, 12, 2.5);
+      ctx.moveTo(mx + 3, a.y);
+      ctx.lineTo(mx + 9, a.y);
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = p.fg;
+      ctx.stroke();
+      pills.push({
+        key: f.key,
+        label: f.label,
+        zones: f.zones,
+        rect: [x0, a.y - hgt / 2, x0 + w, a.y + hgt / 2],
+      });
+    }
+    pillsRef.current = pills;
   };
 
   // ---- write flows: outlined ("cased") edges ----------------------------------------------
@@ -914,6 +1019,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     const routing = routingRef.current;
     const out: Obstacle[] = [];
     if (!routing || animatingRef.current) return out;
+    // Group captions are click targets: a badge never covers one.
+    const pills: Obstacle[] = pillsRef.current.map((pl) => ({ rect: pl.rect }));
     const p = paletteRef.current;
     const lit = litRef.current.edges.length ? new Set(litRef.current.edges) : null;
     const k = zoomK(r);
@@ -933,7 +1040,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       const x0 = c.x - w / 2;
       const rect: [number, number, number, number] = [x0 - 2, c.y - 10, x0 + w + 2, c.y + 10];
       if (
-        out.some(
+        [...out, ...pills].some(
           (o) => rect[0] < o.rect[2] && rect[2] > o.rect[0] && rect[1] < o.rect[3] && rect[3] > o.rect[1],
         )
       )
@@ -1117,7 +1224,10 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       const forced = isSel || n.id === propsRef.current.focusNode || n.id === hover || (lit !== null && !dim);
       if (!dim)
         obstacles.push({ rect: [v.x - rad - 1, v.y - rad - 1, v.x + rad + 1, v.y + rad + 1], owner: n.id });
-      if (!dim && (forced || aggregate || rad >= 5.5)) {
+      // A collapsed zone's breakdown ("200 WS · 4 SW") only once its box is big enough to
+      // hold it: a wall of small zones keeps just its headers (the tooltip and panel say more).
+      const roomy = n.type !== 'zone' || rad >= 13;
+      if (!dim && (forced || (aggregate && roomy) || (!aggregate && rad >= 5.5))) {
         const text = nodeLabel(n);
         const bold = forced || n.type === 'cluster';
         if (text) {
@@ -1154,8 +1264,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         ctx.stroke();
         ctx.setLineDash([]);
       }
-      if (n.type === 'group' || n.type === 'cluster') {
-        // Double ring: an aggregate of several things.
+      if (n.type === 'group' || n.type === 'cluster' || n.zoneGroup) {
+        // Double ring: an aggregate of several things (a zone group: of several zones).
         ctx.beginPath();
         ctx.arc(v.x, v.y, rad + 2.5, 0, Math.PI * 2);
         ctx.lineWidth = 1.2;
@@ -1217,7 +1327,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     }
     obstacles.push(...drawTrunkBadges(r, ctx));
     obstacles.push(...drawNewTags(r, ctx));
-    // Zone headers keep their text clear of node labels.
+    // Zone headers and group captions keep their text clear of node labels.
+    if (propsRef.current.showRegions) for (const pl of pillsRef.current) obstacles.push({ rect: pl.rect });
     if (propsRef.current.showRegions)
       for (const reg of shownRegions.current) {
         const h = headerRect(r, reg);
@@ -1451,7 +1562,11 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     renderer.on('clickStage', ({ event }) => {
       if (boxJustEnded) return;
       const reg = regionAt(renderer, event.x, event.y);
-      if (reg?.zone && propsRef.current.onZoneToggle) propsRef.current.onZoneToggle(reg.zone.id);
+      const pill = pillAt(event.x, event.y);
+      if (pill && propsRef.current.onZoneToggle) propsRef.current.onZoneToggle(groupZoneId(pill.key));
+      else if (reg && unzonedToggle(reg) && propsRef.current.onZoneToggle)
+        propsRef.current.onZoneToggle(UNZONED_REGION);
+      else if (reg?.zone && propsRef.current.onZoneToggle) propsRef.current.onZoneToggle(reg.zone.id);
       else if (reg?.type === 'internet' && propsRef.current.onOutsideToggle)
         propsRef.current.onOutsideToggle();
       else {
@@ -1468,7 +1583,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     });
     renderer.on('doubleClickStage', (payload) => {
       // A double click on a header must not also zoom the camera.
-      if (regionAt(renderer, payload.event.x, payload.event.y)) payload.preventSigmaDefault();
+      if (regionAt(renderer, payload.event.x, payload.event.y) || pillAt(payload.event.x, payload.event.y))
+        payload.preventSigmaDefault();
     });
     renderer.on('nodeDragEnd', ({ node }) => {
       const g = renderer.getGraph();
@@ -1491,13 +1607,22 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     let overHeader = '';
     captor.on('mousemovebody', (e) => {
       if (!boxStart || !boxEl) {
-        const reg = hoverRef.current ? undefined : regionAt(renderer, e.x, e.y);
-        const trunk = reg || hoverRef.current ? undefined : trunkAt(renderer, e.x, e.y);
+        const pill = hoverRef.current ? undefined : pillAt(e.x, e.y);
+        const reg = hoverRef.current || pill ? undefined : regionAt(renderer, e.x, e.y);
+        const trunk = reg || pill || hoverRef.current ? undefined : trunkAt(renderer, e.x, e.y);
         if ((trunk?.id ?? null) !== hoverTrunkRef.current) {
           hoverTrunkRef.current = trunk?.id ?? null;
           applySpotlight();
         }
-        if (trunk) {
+        if (pill) {
+          container.style.cursor = 'pointer';
+          overHeader = `pill:${pill.key}`;
+          showTip(
+            [pill.label, plural(pill.zones, 'zone'), 'Click to fold these zones into one node'],
+            e.x,
+            e.y,
+          );
+        } else if (trunk) {
           container.style.cursor = 'pointer';
           overHeader = `trunk:${trunk.id}`;
           showTip(trunkSummary(trunk, propsRef.current.model), e.x, e.y);
@@ -1517,7 +1642,11 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
                   reg.zone && propsRef.current.highlight?.zoneCounts.get(reg.zone.id)
                     ? `${plural(propsRef.current.highlight.zoneCounts.get(reg.zone.id)!, 'new device')}`
                     : '',
-                  reg.collapsed ? 'Click to show the devices' : 'Click to collapse',
+                  reg.groupZones
+                    ? `Click to show its ${reg.groupZones} zones`
+                    : reg.collapsed
+                      ? 'Click to show the devices'
+                      : 'Click to collapse',
                 ].filter(Boolean),
             e.x,
             e.y,
@@ -1930,7 +2059,9 @@ function regionTag(reg: Region): string {
   const z = reg.zone;
   if (!z) return '';
   const kind = ['', 'IT', 'OT', 'DMZ', 'GUEST'][z.kind] ?? '';
-  return z.kind === 2 && z.purdueLevel >= 0 ? `${kind} L${z.purdueLevel}` : kind;
+  const tag = z.kind === 2 && z.purdueLevel >= 0 ? `${kind} L${z.purdueLevel}` : kind;
+  // A collapsed group says how many zones it folds even when its header has no room left.
+  return reg.groupZones ? `${tag || 'ZONES'} ×${reg.groupZones}` : tag;
 }
 
 export default GraphCanvas;

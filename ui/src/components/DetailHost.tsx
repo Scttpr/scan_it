@@ -184,7 +184,13 @@ export function DetailHost({
   } else if (kind === 'z' || kind === 'k') {
     label = kind === 'z' ? 'Zone summary' : 'Cluster summary';
     const node = model?.nodeById.get(kind === 'z' ? zoneNodeId(id) : clusterNodeId(id));
-    body = node ? (
+    body = node?.zoneGroup ? (
+      <ZoneGroupPanel
+        node={node}
+        onToggle={map?.toggleZone && (() => map.toggleZone!(id, { sel: null, tab: null }))}
+        onOpenZone={map?.toggleZone && ((zid) => map.toggleZone!(zid, { sel: null, tab: null }))}
+      />
+    ) : node ? (
       <AggregatePanel
         node={node}
         zone={model?.zones.find((z) => z.id === node.zoneId)}
@@ -192,7 +198,9 @@ export function DetailHost({
         onExpand={
           kind === 'z'
             ? map?.toggleZone && (() => map.toggleZone!(id, { sel: null, tab: null }))
-            : id !== UNZONED_KEY && map?.toggleCluster && (() => map.toggleCluster!(id))
+            : id === UNZONED_KEY
+              ? map?.toggleZone && (() => map.toggleZone!(UNZONED_KEY, { sel: null, tab: null }))
+              : map?.toggleCluster && (() => map.toggleCluster!(id))
         }
       />
     ) : (
@@ -641,6 +649,94 @@ function EdgePanel({
   );
 }
 
+/**
+ * A collapsed zone group (graph/zoneGroups.ts): its zones with their device counts, a way to
+ * open the group or one of its zones, and the group's devices as a table.
+ */
+function ZoneGroupPanel({
+  node,
+  onToggle,
+  onOpenZone,
+}: {
+  node: GNode;
+  onToggle?: () => void;
+  onOpenZone?: (zoneId: string) => void;
+}) {
+  const g = node.zoneGroup!;
+  const global = useGlobalSearch();
+  const zones = [...g.zones].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+  const counts = new Map<number, number>(node.kindCounts ?? []);
+  const kinds = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <PanelHeader
+        eyebrow="Zone group (collapsed)"
+        title={node.label}
+        badges={
+          <>
+            <ZoneBadge zone={node.zone} />
+            <span className="text-xs text-muted">
+              {zones.length} zones · {nodeCount(node).toLocaleString()} devices · {node.degree} edges to other
+              regions · {formatBytes(node.bytes)}
+            </span>
+          </>
+        }
+        actions={
+          onToggle ? (
+            <Button size="sm" variant="primary" onClick={onToggle}>
+              <ChevronsUpDown size={14} aria-hidden /> Show the zones
+            </Button>
+          ) : undefined
+        }
+      />
+      <div className="min-h-0 flex-1 overflow-auto p-4">
+        <p className="text-sm text-muted">{g.title}. Edges to these zones are summed on the map.</p>
+        {kinds.length > 0 && (
+          <>
+            <SectionTitle count={kinds.length}>Device kinds</SectionTitle>
+            <ul className="flex flex-wrap gap-1">
+              {kinds.map(([k, c]) => (
+                <li key={k}>
+                  <Badge>
+                    {deviceKindLabel(k)} <b className="tabular-nums">{c}</b>
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <SectionTitle count={zones.length}>Zones</SectionTitle>
+        <SimpleTable label={`Zones in ${node.label}`} head={['Zone', 'Devices', '']}>
+          {zones.map((z) => (
+            <tr key={z.id}>
+              <td className="font-medium">{z.name}</td>
+              <td className="tabular-nums">{z.deviceCount.toLocaleString()}</td>
+              <td className="text-right">
+                {onOpenZone && (
+                  <Button size="sm" variant="ghost" onClick={() => onOpenZone(z.id)}>
+                    Show devices<span className="sr-only"> of {z.name}</span>
+                  </Button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </SimpleTable>
+        {g.filter && (
+          <Link
+            to={{
+              pathname: '/devices',
+              search: `${global ? `${global}&` : '?'}q=${encodeURIComponent(g.filter)}`,
+            }}
+            className="mt-3 inline-flex h-7 items-center gap-1.5 rounded-md border border-border px-2 text-sm font-medium hover:bg-surface-3"
+          >
+            <Table2 size={14} aria-hidden /> Devices of these zones
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** A collapsed zone or a cluster: what is folded into it, and a way to unfold it. */
 function AggregatePanel({
   node,
@@ -734,15 +830,15 @@ function AggregatePanel({
                 : ''}
               . Show the devices to draw them, or list them in the Devices table.
             </p>
-            {zone && (
+            {(zone || node.clusterKey === UNZONED_KEY) && (
               <Link
                 to={{
                   pathname: '/devices',
-                  search: `${global ? `${global}&` : '?'}q=${encodeURIComponent(formatTerm('zone', [zone.name]))}`,
+                  search: `${global ? `${global}&` : '?'}q=${encodeURIComponent(zone ? formatTerm('zone', [zone.name]) : 'zone:none')}`,
                 }}
                 className="mt-2 inline-flex h-7 items-center gap-1.5 rounded-md border border-border px-2 text-sm font-medium hover:bg-surface-3"
               >
-                <Table2 size={14} aria-hidden /> Devices of {zone.name}
+                <Table2 size={14} aria-hidden /> {zone ? `Devices of ${zone.name}` : 'Devices without a zone'}
               </Link>
             )}
           </>

@@ -74,3 +74,54 @@ describe('map lenses and focus', () => {
     expect(currentLocation()).toContain('since=24h');
   });
 });
+
+describe('zone groups on the map', () => {
+  it('groups a large site automatically, opens a group from the list and keeps it in the URL', async () => {
+    const user = userEvent.setup();
+    renderApp(<MapPage />, { route: '/map?site=site-big' });
+    const trigger = await screen.findByRole(
+      'button',
+      { name: 'Zone groups, 0 of 1 open' },
+      { timeout: 8000 },
+    );
+    await user.click(trigger);
+    const select = await screen.findByLabelText('Group zones by');
+    expect(select).toHaveValue('auto');
+    expect(screen.getByRole('option', { name: 'Automatic (name pattern)' })).toBeInTheDocument();
+    const item = screen.getByRole('button', { name: /office-b001–049.*49 zones/ });
+    expect(item).toHaveAttribute('aria-expanded', 'false');
+    await user.click(item);
+    expect(decodeURIComponent(decodeURIComponent(currentLocation()))).toContain('gx=prefix:1:office-b');
+    await waitFor(() => expect(item).toHaveAttribute('aria-expanded', 'true'));
+    // Announced politely, with the number of zones.
+    expect(screen.getByText('Group office-b001–049 opened: 49 zones shown.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Collapse all' }));
+    await waitFor(() => expect(currentLocation()).not.toContain('gx='));
+    expect(screen.getByText('All 1 groups folded.')).toBeInTheDocument();
+    // Another dimension, kept in the URL; "No grouping" turns it off.
+    await user.selectOptions(screen.getByLabelText('Group zones by'), 'kind');
+    expect(currentLocation()).toContain('grp=kind');
+    await user.selectOptions(screen.getByLabelText('Group zones by'), 'none');
+    expect(currentLocation()).toContain('grp=none');
+    expect(screen.queryByRole('button', { name: 'Expand all' })).not.toBeInTheDocument();
+  }, 20_000);
+
+  it('does not group a small site, and opens the devices without a zone', async () => {
+    const user = userEvent.setup();
+    renderApp(<MapPage />, { route: '/map?site=site-lyon' });
+    await user.click(await screen.findByRole('button', { name: 'Zone groups' }, { timeout: 8000 }));
+    expect(screen.getByText(/not grouped/)).toBeInTheDocument();
+    const nozone = screen.getByRole('button', { name: 'Show devices' });
+    await user.click(nozone);
+    expect(currentLocation()).toContain('z=__nozone');
+    expect(screen.getByText('Devices without a zone expanded.')).toBeInTheDocument();
+  }, 20_000);
+
+  it('turns device clustering off from the same control', async () => {
+    const user = userEvent.setup();
+    renderApp(<MapPage />, { route: '/map?site=site-lyon' });
+    await user.click(await screen.findByRole('button', { name: 'Zone groups' }, { timeout: 8000 }));
+    await user.click(screen.getByRole('switch', { name: 'Group devices by kind in large zones' }));
+    expect(currentLocation()).toContain('c=*');
+  }, 20_000);
+});

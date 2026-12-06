@@ -20,6 +20,7 @@ import { FirstRun } from '@/components/FirstRun';
 import { Legend } from '@/components/Legend';
 import { TIPS_SLOT_ID } from '@/components/shell/Orientation';
 import { ContextBar } from '@/components/map/ContextBar';
+import { GroupControl } from '@/components/map/GroupControl';
 import { LensBar } from '@/components/map/LensBar';
 import type { NodeMenuState } from '@/components/map/NodeMenu';
 import { NodeMenu } from '@/components/map/NodeMenu';
@@ -56,7 +57,17 @@ import { applyLens, LENSES, parseLens } from '@/graph/lens';
 import type { FocusDir } from '@/graph/neighbourhood';
 import { parseDir, parseHops } from '@/graph/neighbourhood';
 import type { DetailPart } from '@/graph/summary';
-import { mergeDetail, summaryFilter, summaryGroupKey, summaryModel } from '@/graph/summary';
+import { mergeDetail, summaryFilter, summaryGroupKey, summaryModel, UNZONED_KEY } from '@/graph/summary';
+import {
+  foldGroups,
+  groupKeyOf,
+  groupOfZone,
+  groupZoneId,
+  openGroupKeys,
+  parseGroupBy,
+  resolveGrouping,
+} from '@/graph/zoneGroups';
+import type { GroupBy } from '@/graph/zoneGroups';
 import type { GNode } from '@/graph/model';
 import { clusterNodeId, groupId, zoneNodeId } from '@/graph/model';
 import { shortestPath } from '@/graph/path';
@@ -101,6 +112,8 @@ const selForNode = (n: GNode) =>
 const SMALL_RESULT = 150;
 /** Expanding every zone past this many devices asks first and recommends the clustered view. */
 const LARGE_EXPAND = 2_000;
+/** Detail part of the devices without a zone (the "No zone" node opened). */
+const UNZONED_PART = 'u:none';
 
 export function MapPage() {
   const { siteId, sites } = useSite();
@@ -132,12 +145,19 @@ export function MapPage() {
   const clustersRaw = params.get('c') ?? '';
   const pathRaw = params.get('path') ?? '';
   const writesOn = params.get('w') === '1';
+  // Zone groups: `grp=` the dimension (absent = automatic), `gx=` the open groups (`*` = all).
+  const groupBy = parseGroupBy(params.get('grp'));
+  const groupOpenRaw = params.get('gx') ?? '';
 
   const [multi, setMulti] = useState<ReadonlySet<string>>(new Set());
   const [pathFrom, setPathFrom] = useState<string | null>(null);
   const [tableOpen, setTableOpen] = useState(false);
   const [expandWarn, setExpandWarn] = useState(false);
   const [nodeMenu, setNodeMenu] = useState<NodeMenuState | null>(null);
+  /** Polite announcements of group and zone actions (the canvas announces the selection). */
+  const [announce, setAnnounce] = useState('');
+  /** After a group opens: frame its zones once they are drawn. */
+  const [pendingFrame, setPendingFrame] = useState<readonly string[] | null>(null);
   const [pins, setPins] = useState<Record<string, Point>>({});
   // Arriving with a selected device ("show on map" from a table): centre on it once drawn.
   const [pendingZoom, setPendingZoom] = useState<readonly string[] | null>(null);
@@ -204,6 +224,23 @@ export function MapPage() {
     [clustersRaw],
   );
   const pinnedDevice = sel.startsWith('d:') ? sel.slice(2) : '';
+
+  // ---- zone groups: from the site's zones, so a filter does not reshuffle them ------------
+  const groupSource = zones.data ?? summary.data?.zones ?? graph.data?.zones;
+  const grouping = useMemo(() => resolveGrouping(groupBy, groupSource ?? []), [groupBy, groupSource]);
+  const groupOpenSet = useMemo<ReadonlySet<string> | 'all'>(
+    () => (groupOpenRaw === '*' ? 'all' : new Set(parseList(groupOpenRaw).map(decodeURIComponent))),
+    [groupOpenRaw],
+  );
+  const openGroups = useMemo(
+    () => openGroupKeys(grouping.groups, groupOpenSet, expandedZones),
+    [grouping, groupOpenSet, expandedZones],
+  );
+  const unzonedCount = summary.data
+    ? (summary.data.zoneKinds.find((z) => z.zoneId === '')?.kinds.reduce((a, k) => a + k.count, 0) ?? 0)
+    : 0;
+  const unzonedOpen =
+    summaryMode && unzonedCount > 0 && (expandedZones === 'all' || expandedZones.has(UNZONED_KEY));
   // The internet is one node until asked otherwise (`o=1`), or as soon as detail is wanted.
   const outsideOpen = params.get('o') === '1' || expanded.size > 0 || expandedZones === 'all';
 
@@ -218,6 +255,8 @@ export function MapPage() {
         : summaryZones.filter((z) => expandedZones.has(z.id));
     for (const z of want)
       specs.push({ id: `z:${z.id}`, zoneId: z.id, filter: appendTerm(q, formatTerm('zone', [z.name])) });
+    // The "No zone" node opened: the devices without a zone (zone:none).
+    if (unzonedOpen) specs.push({ id: UNZONED_PART, filter: appendTerm(q, 'zone:none') });
     for (const id of new Set([pinnedDevice, focusId ?? ''].filter(Boolean)))
       specs.push({ id: `d:${id}`, filter: appendTerm(q, formatTerm('device', [id])) });
     if (outsideOpen) {
@@ -239,6 +278,7 @@ export function MapPage() {
     focusId,
     outsideOpen,
     expanded,
+    unzonedOpen,
   ]);
   const partQueries = useGraphParts({ siteId, layers, window: window_, parts: partSpecs });
   const partsKey = partQueries.map((p) => p.dataUpdatedAt).join(',');
@@ -249,10 +289,12 @@ export function MapPage() {
     let error: unknown;
     partSpecs.forEach((spec, i) => {
       const r = partQueries[i];
+      const unzoned = spec.id === UNZONED_PART;
+      const zid = spec.zoneId ?? (unzoned ? UNZONED_KEY : undefined);
       if (r?.data) {
-        out.push({ res: r.data, zoneId: spec.zoneId });
-        if (spec.zoneId) loaded.add(spec.zoneId);
-      } else if (spec.zoneId && r?.isFetching) loading.add(spec.zoneId);
+        out.push({ res: r.data, zoneId: spec.zoneId, unzoned });
+        if (zid) loaded.add(zid);
+      } else if (zid && r?.isFetching) loading.add(zid);
       if (r?.isError) error ??= r.error;
     });
     return { parts: out, loadedZones: loaded, loadingZones: loading, partError: error };
@@ -286,8 +328,11 @@ export function MapPage() {
       : graph.data
         ? aggregateGraph(graph.data, opts)
         : null;
-    return base ? applyLens(base, lens) : null;
+    // Collapsed zone groups fold into one node each, before the lens picks what to keep.
+    return base ? applyLens(foldGroups(base, grouping.groups, openGroups), lens) : null;
   }, [
+    grouping,
+    openGroups,
     lens,
     dir,
     summaryMode,
@@ -420,6 +465,18 @@ export function MapPage() {
     return () => window.clearTimeout(t);
   }, [pendingZoom, model]);
 
+  // A group just opened: frame its zones once they are drawn as zones.
+  useEffect(() => {
+    if (!pendingFrame?.length || !layout) return;
+    const ids = pendingFrame;
+    if (!ids.some((id) => layout.regions.some((r) => r.zone?.id === id))) return;
+    const t = window.setTimeout(() => {
+      canvas.current?.zoomToZones(ids);
+      setPendingFrame(null);
+    }, 480);
+    return () => window.clearTimeout(t);
+  }, [pendingFrame, layout]);
+
   // Arriving on the OT lens (link, palette): frame the OT zones once drawn.
   useEffect(() => {
     if (lens.expandOt && otZoneIds.length && !pathRaw) setPendingZoom(otZoneIds);
@@ -529,19 +586,106 @@ export function MapPage() {
       }),
     [patch, q],
   );
+  /** Every real zone id of the view, and the unzoned devices (what `z=all` stands for). */
+  const allZoneIds = useCallback(
+    () => [
+      ...(summary.data?.zones ?? graph.data?.zones ?? []).filter((z) => z.deviceCount > 0).map((z) => z.id),
+      ...(unzonedCount > 0 ? [UNZONED_KEY] : []),
+    ],
+    [summary.data, graph.data, unzonedCount],
+  );
+  const zoneName = (id: string) =>
+    id === UNZONED_KEY
+      ? 'No zone'
+      : ((summary.data?.zones ?? graph.data?.zones ?? []).find((z) => z.id === id)?.name ?? id);
+  const gxValue = (keys: Iterable<string>) => [...keys].map(encodeURIComponent).join(',') || null;
+
+  /** Opens or folds a zone group; folding it also folds its zones and moves a selection inside onto it. */
+  const toggleZoneGroup = useCallback(
+    (key: string, extra: Record<string, string | null> = {}) => {
+      const g = grouping.groups.find((x) => x.key === key);
+      if (!g) return;
+      if (!openGroups.has(key)) {
+        const next = new Set(groupOpenSet === 'all' ? [] : groupOpenSet);
+        next.add(key);
+        patch({ gx: groupOpenSet === 'all' ? '*' : gxValue(next), ...extra });
+        setPendingFrame(g.zoneIds);
+        setAnnounce(`Group ${g.label} opened: ${g.zoneIds.length} zones shown.`);
+        return;
+      }
+      const members = new Set(g.zoneIds);
+      const keys =
+        groupOpenSet === 'all'
+          ? grouping.groups.map((x) => x.key).filter((k) => k !== key)
+          : [...groupOpenSet].filter((k) => k !== key);
+      const zonesNow = expandedZones === 'all' ? allZoneIds() : [...expandedZones];
+      const zonesNext = zonesNow.filter((id) => !members.has(id));
+      const selInside = sel.startsWith('z:') && members.has(sel.slice(2));
+      patch({
+        gx: gxValue(keys),
+        ...(zonesNext.length !== zonesNow.length || expandedZones === 'all'
+          ? { z: zonesNext.map(encodeURIComponent).join(',') || (q ? 'none' : null) }
+          : {}),
+        ...(selInside ? { sel: `z:${groupZoneId(key)}`, tab: null } : {}),
+        ...extra,
+      });
+      setAnnounce(`Group ${g.label} folded into one node: ${g.zoneIds.length} zones.`);
+    },
+    [grouping, openGroups, groupOpenSet, expandedZones, allZoneIds, sel, patch, q],
+  );
   const toggleZone = useCallback(
     (zoneId: string, extra: Record<string, string | null> = {}) => {
+      const gk = groupKeyOf(zoneId);
+      if (gk) return toggleZoneGroup(gk, extra);
+      if (zoneId === UNZONED_KEY && !summaryMode) return;
       // Collapsing one zone out of "all" means listing the others explicitly.
-      const next = new Set(expandedZones === 'all' ? (model?.zones.map((z) => z.id) ?? []) : expandedZones);
-      if (next.has(zoneId)) next.delete(zoneId);
+      const next = new Set(expandedZones === 'all' ? allZoneIds() : expandedZones);
+      const opening = !next.has(zoneId);
+      if (!opening) next.delete(zoneId);
       else {
         next.add(zoneId);
-        setPendingZoom([zoneId]);
+        if (zoneId !== UNZONED_KEY) setPendingZoom([zoneId]);
       }
-      setZones(next, extra);
+      // Opening a zone opens its group; it stays open when the zone closes again.
+      const g = opening ? groupOfZone(grouping.groups, zoneId) : undefined;
+      const gx: Record<string, string | null> =
+        g && groupOpenSet !== 'all' && !groupOpenSet.has(g.key)
+          ? { gx: gxValue([...groupOpenSet, g.key]) }
+          : {};
+      setZones(next, { ...gx, ...extra });
+      setAnnounce(
+        `${zoneId === UNZONED_KEY ? 'Devices without a zone' : `Zone ${zoneName(zoneId)}`} ${opening ? 'expanded' : 'collapsed'}.`,
+      );
     },
-    [expandedZones, model, setZones],
+    // gxValue and zoneName read current data only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [expandedZones, allZoneIds, setZones, toggleZoneGroup, grouping, groupOpenSet, summaryMode],
   );
+  const setGroupBy = (by: GroupBy) => {
+    const next = resolveGrouping(by, groupSource ?? []);
+    patch({ grp: by === 'auto' ? null : by, gx: null });
+    setAnnounce(
+      next.groups.length
+        ? `Zones grouped: ${next.groups.length} groups, folded.`
+        : 'Zones not grouped: every zone on its own.',
+    );
+  };
+  const expandAllGroups = () => {
+    patch({ gx: '*' });
+    setAnnounce(`All ${grouping.groups.length} groups opened.`);
+  };
+  const collapseAllGroups = () => {
+    const members = new Set(grouping.groups.flatMap((g) => g.zoneIds));
+    const zonesNow = expandedZones === 'all' ? allZoneIds() : [...expandedZones];
+    const zonesNext = zonesNow.filter((id) => !members.has(id));
+    patch({
+      gx: null,
+      ...(zonesNext.length !== zonesNow.length || expandedZones === 'all'
+        ? { z: zonesNext.map(encodeURIComponent).join(',') || (q ? 'none' : null) }
+        : {}),
+    });
+    setAnnounce(`All ${grouping.groups.length} groups folded.`);
+  };
   const toggleOutside = useCallback(
     () => patch({ o: outsideOpen ? null : '1', x: null }),
     [patch, outsideOpen],
@@ -563,10 +707,12 @@ export function MapPage() {
       else if (n?.type === 'zone' && n.zoneId) {
         // One URL update: two in a row would build the second from stale parameters.
         toggleZone(n.zoneId, { sel: null });
+      } else if (n?.type === 'cluster' && n.clusterKey === UNZONED_KEY) {
+        if (summaryMode) toggleZone(UNZONED_KEY, { sel: null });
       } else if (n?.type === 'cluster' && n.clusterKey) toggleCluster(n.clusterKey);
       else patch({ focus: id, hops: null, dir: null, sel: null });
     },
-    [model, patch, toggleZone, toggleCluster],
+    [model, patch, toggleZone, toggleCluster, summaryMode],
   );
   const onBoxSelect = useCallback(
     (ids: string[]) => {
@@ -644,6 +790,22 @@ export function MapPage() {
   const openCount =
     expandedZones === 'all' ? zoneCount : (model?.zones.filter((z) => expandedZones.has(z.id)).length ?? 0);
   const allOpen = zoneCount > 0 && openCount === zoneCount;
+  // The list in the Groups popover: every group of the view, with its totals.
+  const presentGroups = new Map((model?.zoneGroups ?? []).map((g) => [g.key, g]));
+  const zoneDevices = new Map((groupSource ?? []).map((z) => [z.id, z.deviceCount]));
+  const groupRows = grouping.groups
+    .filter((g) => presentGroups.has(g.key))
+    .map((g) => ({
+      key: g.key,
+      label: g.label,
+      title: g.title,
+      zones: presentGroups.get(g.key)!.zoneIds.length,
+      devices: presentGroups.get(g.key)!.zoneIds.reduce((a, id) => a + (zoneDevices.get(id) ?? 0), 0),
+      open: openGroups.has(g.key),
+    }));
+  const groupZoneCount = (summary.data?.zones ?? graph.data?.zones ?? []).filter(
+    (z) => z.deviceCount > 0,
+  ).length;
   const directional = layers.includes('i') || layers.includes('e');
 
   // Escape steps back one level: trace in progress, path, focus, then the selection.
@@ -743,6 +905,9 @@ export function MapPage() {
           </span>
         )}
         <div className="flex-1" />
+        <div aria-live="polite" className="sr-only">
+          {announce}
+        </div>
         {primary.isFetching && !primary.isLoading && (
           <span className="flex items-center gap-1 text-xs text-muted" role="status">
             <Spinner /> Refreshing
@@ -754,7 +919,9 @@ export function MapPage() {
               <Spinner />
               Loading{' '}
               {loadingZones.size === 1
-                ? `zone ${summary.data?.zones.find((z) => loadingZones.has(z.id))?.name ?? ''}`
+                ? loadingZones.has(UNZONED_KEY)
+                  ? 'devices without a zone'
+                  : `zone ${summary.data?.zones.find((z) => loadingZones.has(z.id))?.name ?? ''}`
                 : `${loadingZones.size} zones`}
               …
             </>
@@ -762,6 +929,25 @@ export function MapPage() {
         </span>
         {/* The first-visit tips dock here (shell/Orientation), clear of the graph. */}
         <div id={TIPS_SLOT_ID} className="contents" />
+        {model && (grouping.groups.length > 0 || zoneCount > 1) && (
+          <GroupControl
+            groupBy={groupBy}
+            dim={grouping.dim}
+            zoneCount={groupZoneCount}
+            groups={groupRows}
+            onGroupBy={setGroupBy}
+            onToggle={(k) => toggleZoneGroup(k)}
+            onExpandAll={expandAllGroups}
+            onCollapseAll={collapseAllGroups}
+            clustering={clustersRaw !== '*'}
+            onClustering={(on) => patch({ c: on ? null : '*' })}
+            unzoned={
+              summaryMode && unzonedCount > 0
+                ? { count: unzonedCount, open: unzonedOpen, onToggle: () => toggleZone(UNZONED_KEY) }
+                : undefined
+            }
+          />
+        )}
         <Menu>
           <MenuTrigger asChild>
             <Button size="sm" variant="ghost" title="Layout, level of detail, layers and export">
@@ -832,8 +1018,10 @@ export function MapPage() {
         </Menu>
         <Popover>
           <PopoverTrigger asChild>
-            <Button size="sm" variant="ghost">
-              <CircleHelp size={14} aria-hidden /> Legend
+            {/* Text from 2xl: the toolbar keeps one row at laptop widths. */}
+            <Button size="sm" variant="ghost" aria-label="Legend" title="Legend">
+              <CircleHelp size={14} aria-hidden />
+              <span className="hidden 2xl:inline">Legend</span>
             </Button>
           </PopoverTrigger>
           <PopoverContent align="end" className="w-[40rem] max-w-[92vw]">
@@ -1008,6 +1196,7 @@ export function MapPage() {
                   onBoxSelect={onBoxSelect}
                   onNodeMoved={onNodeMoved}
                   onZoneToggle={toggleZone}
+                  canToggleUnzoned={summaryMode}
                   onOutsideToggle={toggleOutside}
                   loadingZones={loadingZones}
                   onNodeContextMenu={onNodeContextMenu}
