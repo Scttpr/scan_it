@@ -60,6 +60,18 @@ describe('mock filter', () => {
     );
     expect(() => compileFilter('seen:yesterday', zones, NOW)).toThrow(FilterError);
     expect(() => compileFilter('port:http', zones, NOW)).toThrow(/invalid port/);
+    // Boolean syntax and unknown zones are refused, as the server does, not matched as nothing.
+    expect(() => compileFilter('NOT kind:plc', zones, NOW)).toThrow(
+      'NOT is not supported: exclude with a minus (-kind:plc), list alternatives with a comma (kind:plc,hmi) at position 0',
+    );
+    expect(() => compileFilter('kind:plc OR kind:hmi', zones, NOW)).toThrow(/OR is not supported/);
+    expect(() => compileFilter('(((', zones, NOW)).toThrow(/parentheses are not supported/);
+    expect(() => compileFilter('zone:nope', zones, NOW)).toThrow(/unknown zone "nope" \(zones: .*office/);
+    expect(() => compileFilter('zone:off* zone:OT -kind:plc kind:plc,hmi', zones, NOW)).not.toThrow();
+  });
+
+  it('negates with a minus too', () => {
+    expect(count('zone:ot-cell-1,ot-cell-2 -kind:plc')).toBe(count('zone:ot-cell-1,ot-cell-2 !kind:plc'));
   });
 
   it('matches CIDRs', () => {

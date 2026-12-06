@@ -33,6 +33,21 @@ function isSpace(c: string | undefined): boolean {
   return c === ' ' || c === '\t' || c === '\n';
 }
 
+const HOW_TO_COMBINE = 'exclude with a minus (-kind:plc), list alternatives with a comma (kind:plc,hmi)';
+const PARENS = `Parentheses are not supported: ${HOW_TO_COMBINE}`;
+
+const sawQuoteIn = (input: string, from: number, to: number) => input.slice(from, to).includes('"');
+
+/** Boolean syntax the language does not have (the server refuses it with the same advice). */
+function unsupportedSyntax(word: string, negated: boolean): string | undefined {
+  if (!negated && (word === 'AND' || word === '&&'))
+    return `${word} is not needed: terms are always combined with AND`;
+  if (!negated && (word === 'OR' || word === '||' || word === 'NOT'))
+    return `${word} is not supported: ${HOW_TO_COMBINE}`;
+  if (word.startsWith('(') || word.endsWith(')')) return PARENS;
+  return undefined;
+}
+
 export function tokenize(input: string): FilterToken[] {
   const tokens: FilterToken[] = [];
   let i = 0;
@@ -42,7 +57,8 @@ export function tokenize(input: string): FilterToken[] {
     if (i >= n) break;
     const start = i;
     let negated = false;
-    if (input[i] === '!') {
+    // `!` or `-` negates, as on the server (internal/filter), when a term follows.
+    if ((input[i] === '!' || input[i] === '-') && i + 1 < n && !isSpace(input[i + 1])) {
       negated = true;
       i++;
     }
@@ -117,7 +133,11 @@ export function tokenize(input: string): FilterToken[] {
       else if (values.some((v) => v.text === '' && !v.prefix)) problem ??= 'Missing value';
     } else if (negated && values[0]?.text === '' && !values[0]?.prefix) {
       problem ??= 'Nothing to negate';
+    } else if (!sawQuoteIn(input, start, i)) {
+      problem ??= unsupportedSyntax(input.slice(start, i), negated);
     }
+    if (key !== undefined && !sawQuoteIn(input, valueStart!, i) && input[valueStart!] === '(')
+      problem ??= PARENS;
     tokens.push({ start, end: i, raw: input.slice(start, i), negated, key, valueStart, values, problem });
   }
   return tokens;

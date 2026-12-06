@@ -76,6 +76,18 @@ describe('term helpers', () => {
     expect(removeToken('zone:ot kind:plc proto:modbus', 1)).toBe('zone:ot proto:modbus');
   });
 
+  it('negates with a minus, and flags boolean syntax the language does not have', () => {
+    expect(tokenize('-kind:plc')[0]).toMatchObject({ negated: true, key: 'kind', problem: undefined });
+    expect(tokenize('a - b').map((t) => t.negated)).toEqual([false, false, false]);
+    expect(tokenize('NOT kind:plc')[0]!.problem).toMatch(
+      /^NOT is not supported: exclude with a minus \(-kind:plc\)/,
+    );
+    expect(tokenize('kind:plc OR kind:hmi')[1]!.problem).toMatch(/kind:plc,hmi/);
+    expect(tokenize('(((')[0]!.problem).toMatch(/^Parentheses are not supported/);
+    expect(tokenize('kind:(plc')[0]!.problem).toMatch(/^Parentheses/);
+    expect(tokenize('"OR" or "(x)"').map((t) => t.problem)).toEqual([undefined, undefined, undefined]);
+  });
+
   it('detects flow terms', () => {
     expect(hasFlowTerms('zone:ot')).toBe(false);
     expect(hasFlowTerms('zone:ot !proto:dns')).toBe(true);

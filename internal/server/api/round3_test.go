@@ -104,9 +104,19 @@ func TestGetGraphSummary(t *testing.T) {
 	if s := summary(viewer, "zone:ot"); len(s.GetThirdParty()) != 0 || len(s.GetLinks()) != 0 {
 		t.Error("zone terms apply to third-party paths and links too")
 	}
-	for _, bad := range []string{"kind:plc", "plc-01", "speaks:modbus", "port:x"} {
+	for _, bad := range []string{"kind:plc", "plc-01", "speaks:modbus", "port:x", "zone:nope", "zone:office OR zone:ot"} {
 		if _, err := viewer.Query.GetGraphSummary(ctx, connect.NewRequest(&scanitv1.GetGraphSummaryRequest{SiteId: d.site.id, Filter: bad})); code(err) != connect.CodeInvalidArgument {
 			t.Errorf("filter %q: %v", bad, err)
+		}
+	}
+	// A zone name is resolved against the site: a typo is an error, not an empty answer.
+	_, err = viewer.Query.ListDevices(ctx, connect.NewRequest(&scanitv1.ListDevicesRequest{SiteId: d.site.id, Filter: "zone:offfice"}))
+	if code(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), `unknown zone "offfice" (zones: `) {
+		t.Errorf("unknown zone in a device list: %v", err)
+	}
+	for _, ok := range []string{"zone:OFFICE", "zone:ot", "zone:off*"} {
+		if _, err := viewer.Query.ListDevices(ctx, connect.NewRequest(&scanitv1.ListDevicesRequest{SiteId: d.site.id, Filter: ok})); err != nil {
+			t.Errorf("filter %q: %v", ok, err)
 		}
 	}
 	if _, err := viewer.Query.GetGraphSummary(ctx, connect.NewRequest(&scanitv1.GetGraphSummaryRequest{SiteId: d.site.id, Filter: "domain:github.com"})); code(err) != connect.CodePermissionDenied {
