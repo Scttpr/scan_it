@@ -95,7 +95,8 @@ func TestMigration0011Baseline(t *testing.T) {
 	if count("retention where data_class in ('change_events', 'device_history', 'device_coverage', 'merge_decisions')") != 4 {
 		t.Fatal("retention classes")
 	}
-	if _, err := provider.Down(ctx); err != nil {
+	// Down to 0010: later migrations are rolled back first.
+	if _, err := provider.DownTo(ctx, 10); err != nil {
 		t.Fatalf("down: %v", err)
 	}
 	if count("information_schema.tables where table_name in ('change_events', 'device_history')") != 0 {

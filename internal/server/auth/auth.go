@@ -66,8 +66,8 @@ var hashSlots = make(chan struct{}, 4)
 
 // HashPassword returns a PHC-format argon2id hash.
 func HashPassword(password string) (string, error) {
-	if len(password) < MinPasswordLength || len(password) > maxPasswordLength {
-		return "", fmt.Errorf("password must be %d to %d characters", MinPasswordLength, maxPasswordLength)
+	if err := CheckPassword(password); err != nil {
+		return "", err
 	}
 	salt := make([]byte, argonSaltLen)
 	if _, err := rand.Read(salt); err != nil {
@@ -116,12 +116,23 @@ func VerifyPassword(encoded, password string) bool {
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 
+// Account kinds.
+const (
+	KindLocal = "local"
+	KindOIDC  = "oidc"
+)
+
 // User is an authenticated account.
 type User struct {
-	ID      string
-	Subject string
-	Email   string
-	Role    string
+	ID          string
+	Subject     string
+	Email       string
+	Role        string
+	Kind        string // KindLocal or KindOIDC
+	DisplayName string
+	// MustChangePassword: a local account signed in with a one-time
+	// password; it may do nothing but choose a new one.
+	MustChangePassword bool
 }
 
 // Subject returns the subject of a local account name.
@@ -142,7 +153,9 @@ func ValidUsername(name string) bool {
 }
 
 // CreateUser creates or updates a local account. There is no default
-// account: the first admin is created with the CLI.
+// account: the first admin is created with the CLI. An existing account is
+// also enabled again and loses any pending one-time password (break-glass
+// recovery from the server host).
 func CreateUser(ctx context.Context, pool *pgxpool.Pool, username, email, role, password string) error {
 	if !ValidUsername(username) {
 		return errors.New("user name must be 1 to 64 characters of letters, digits, '.', '_', '-' or '@'")
@@ -161,7 +174,8 @@ func CreateUser(ctx context.Context, pool *pgxpool.Pool, username, email, role, 
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	var id string
 	if err := tx.QueryRow(ctx, `insert into users (subject, email, role, password_hash) values ($1, $2, $3, $4)
-		on conflict (subject) do update set email = excluded.email, role = excluded.role, password_hash = excluded.password_hash
+		on conflict (subject) do update set email = excluded.email, role = excluded.role, password_hash = excluded.password_hash,
+			disabled_at = null, must_change_password = false
 		returning id`, Subject(username), email, role, hash).Scan(&id); err != nil {
 		return fmt.Errorf("store user: %w", err)
 	}
@@ -191,6 +205,10 @@ var ErrBadCredentials = errors.New("invalid user name or password")
 type Sessions struct {
 	// TTL is the absolute lifetime, Idle the maximum time between requests.
 	TTL, Idle time.Duration
+	// LocalAdminsOnly refuses password sign-in to local accounts that are
+	// not admins (single sign-on is the normal way in; a local admin is the
+	// break-glass account).
+	LocalAdminsOnly bool
 }
 
 func hashToken(token string) []byte {
@@ -201,13 +219,17 @@ func hashToken(token string) []byte {
 // Login verifies the credentials and, in one transaction, creates a session,
 // revokes the session presented with the request (rotation), stamps
 // last_login and writes the audit row. It returns the new session token.
+// A disabled account, a single sign-on account and, with LocalAdminsOnly, a
+// local account that is not an admin are refused like an unknown user.
 func (s Sessions) Login(ctx context.Context, pool *pgxpool.Pool, username, password, oldToken, remote string) (string, time.Time, error) {
-	var u User
+	var id, subject, role string
 	var hash *string
-	err := pool.QueryRow(ctx, "select id, subject, role, password_hash from users where subject = $1",
-		Subject(username)).Scan(&u.ID, &u.Subject, &u.Role, &hash)
+	var disabled bool
+	err := pool.QueryRow(ctx, "select id, subject, role, password_hash, disabled_at is not null from users where subject = $1",
+		Subject(username)).Scan(&id, &subject, &role, &hash, &disabled)
 	switch {
-	case errors.Is(err, pgx.ErrNoRows) || (err == nil && (hash == nil || *hash == "")):
+	case errors.Is(err, pgx.ErrNoRows) ||
+		(err == nil && (hash == nil || *hash == "" || disabled || (s.LocalAdminsOnly && role != RoleAdmin))):
 		VerifyPassword(dummyHash(), password)
 		return "", time.Time{}, ErrBadCredentials
 	case err != nil:
@@ -216,33 +238,14 @@ func (s Sessions) Login(ctx context.Context, pool *pgxpool.Pool, username, passw
 	if !VerifyPassword(*hash, password) {
 		return "", time.Time{}, ErrBadCredentials
 	}
-	raw := make([]byte, 32) // 256 bits
-	if _, err := rand.Read(raw); err != nil {
-		return "", time.Time{}, fmt.Errorf("session id: %w", err)
-	}
-	token := base64.RawURLEncoding.EncodeToString(raw)
-	expires := time.Now().Add(s.TTL)
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	if oldToken != "" {
-		if _, err := tx.Exec(ctx, "update sessions set revoked_at = now() where id_hash = $1 and revoked_at is null",
-			hashToken(oldToken)); err != nil {
-			return "", time.Time{}, fmt.Errorf("rotate session: %w", err)
-		}
-	}
-	if _, err := tx.Exec(ctx, "insert into sessions (id_hash, user_id, expires_at) values ($1, $2, $3)",
-		hashToken(token), u.ID, expires); err != nil {
-		return "", time.Time{}, fmt.Errorf("create session: %w", err)
-	}
-	if _, err := tx.Exec(ctx, "update users set last_login = now() where id = $1", u.ID); err != nil {
-		return "", time.Time{}, fmt.Errorf("stamp login: %w", err)
-	}
-	if _, err := tx.Exec(ctx, "insert into audit_log (actor, action, target, detail) values ($1, 'login', $1, $2)",
-		u.Subject, map[string]any{"ok": true, "remote": remote}); err != nil {
-		return "", time.Time{}, fmt.Errorf("audit: %w", err)
+	token, expires, err := s.issue(ctx, tx, id, subject, oldToken, map[string]any{"ok": true, "remote": remote})
+	if err != nil {
+		return "", time.Time{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", time.Time{}, fmt.Errorf("commit: %w", err)
@@ -250,7 +253,38 @@ func (s Sessions) Login(ctx context.Context, pool *pgxpool.Pool, username, passw
 	return token, expires, nil
 }
 
-// ErrNoSession means the token is unknown, expired, idle for too long or revoked.
+// issue creates a session for a user whose credentials were verified,
+// revokes the session presented with the request (rotation), stamps
+// last_login and writes the login audit row, inside tx.
+func (s Sessions) issue(ctx context.Context, tx pgx.Tx, userID, subject, oldToken string, detail map[string]any) (string, time.Time, error) {
+	raw := make([]byte, 32) // 256 bits
+	if _, err := rand.Read(raw); err != nil {
+		return "", time.Time{}, fmt.Errorf("session id: %w", err)
+	}
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	expires := time.Now().Add(s.TTL)
+	if oldToken != "" {
+		if _, err := tx.Exec(ctx, "update sessions set revoked_at = now() where id_hash = $1 and revoked_at is null",
+			hashToken(oldToken)); err != nil {
+			return "", time.Time{}, fmt.Errorf("rotate session: %w", err)
+		}
+	}
+	if _, err := tx.Exec(ctx, "insert into sessions (id_hash, user_id, expires_at) values ($1, $2, $3)",
+		hashToken(token), userID, expires); err != nil {
+		return "", time.Time{}, fmt.Errorf("create session: %w", err)
+	}
+	if _, err := tx.Exec(ctx, "update users set last_login = now() where id = $1", userID); err != nil {
+		return "", time.Time{}, fmt.Errorf("stamp login: %w", err)
+	}
+	if _, err := tx.Exec(ctx, "insert into audit_log (actor, action, target, detail) values ($1, 'login', $1, $2)",
+		subject, detail); err != nil {
+		return "", time.Time{}, fmt.Errorf("audit: %w", err)
+	}
+	return token, expires, nil
+}
+
+// ErrNoSession means the token is unknown, expired, idle for too long or
+// revoked, or its account is disabled.
 var ErrNoSession = errors.New("no valid session")
 
 // Lookup returns the user of a session token.
@@ -260,10 +294,12 @@ func (s Sessions) Lookup(ctx context.Context, pool *pgxpool.Pool, token string) 
 	}
 	u := &User{}
 	var lastUsed time.Time
-	err := pool.QueryRow(ctx, `select u.id, u.subject, u.email, u.role, s.last_used
+	err := pool.QueryRow(ctx, `select u.id, u.subject, u.email, u.role, u.display_name, u.must_change_password,
+			case when u.issuer is null then 'local' else 'oidc' end, s.last_used
 		from sessions s join users u on u.id = s.user_id
-		where s.id_hash = $1 and s.revoked_at is null and s.expires_at > now() and s.last_used > now() - $2::interval`,
-		hashToken(token), s.Idle).Scan(&u.ID, &u.Subject, &u.Email, &u.Role, &lastUsed)
+		where s.id_hash = $1 and s.revoked_at is null and s.expires_at > now() and s.last_used > now() - $2::interval
+			and u.disabled_at is null`,
+		hashToken(token), s.Idle).Scan(&u.ID, &u.Subject, &u.Email, &u.Role, &u.DisplayName, &u.MustChangePassword, &u.Kind, &lastUsed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNoSession
 	}
@@ -449,6 +485,21 @@ func RevokeUser(ctx context.Context, tx pgx.Tx, userID string) error {
 	return nil
 }
 
+// RevokeOtherSessions ends every session of a user but the one of keepToken
+// and forgets the browsers known to the account (after the user changed
+// their own password). It returns the number of sessions ended.
+func RevokeOtherSessions(ctx context.Context, tx pgx.Tx, userID, keepToken string) (int64, error) {
+	tag, err := tx.Exec(ctx, "update sessions set revoked_at = now() where user_id = $1 and revoked_at is null and id_hash <> $2",
+		userID, hashToken(keepToken))
+	if err != nil {
+		return 0, fmt.Errorf("revoke sessions: %w", err)
+	}
+	if _, err := tx.Exec(ctx, "delete from known_devices where user_id = $1", userID); err != nil {
+		return 0, fmt.Errorf("forget known devices: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
 // ErrNoSuchUser is returned by SetPassword for an unknown local account.
 var ErrNoSuchUser = errors.New("no such local account")
 
@@ -465,7 +516,8 @@ func SetPassword(ctx context.Context, pool *pgxpool.Pool, username, password, ac
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	var id string
-	err = tx.QueryRow(ctx, "update users set password_hash = $2 where subject = $1 and password_hash is not null returning id",
+	err = tx.QueryRow(ctx, `update users set password_hash = $2, must_change_password = false
+		where subject = $1 and password_hash is not null returning id`,
 		Subject(username), hash).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNoSuchUser
