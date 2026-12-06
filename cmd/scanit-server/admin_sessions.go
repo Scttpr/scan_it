@@ -37,8 +37,16 @@ var descriptions = map[string]string{
 	"admin maintenance-window add":     "Add a weekly or one-off maintenance window for active jobs (audited).",
 	"admin maintenance-window delete":  "Delete a maintenance window (audited).",
 	"admin maintenance-window require": "Set whether active jobs in a zone require an open maintenance window (audited).",
-	"admin undo-merge":                 "Undo a recorded device merge.",
-	"admin zone-summary":               "Print the aggregated zone-to-zone flow summary of a site, with timing (diagnostics).",
+	"admin ca status": "List the internal CAs (active, previous during a rotation, retired) with their expiry, and\n" +
+		"where each collector stands: certificate from which CA, whether it trusts the active CA.",
+	"admin ca rotate": "Create a new internal CA. Planned: the current CA stays trusted and signs the server\n" +
+		"certificate until `admin ca finish`; collectors get the new CA and renew onto it by themselves.\n" +
+		"With --revoke-old (suspected key compromise): every earlier CA is retired at once and every\n" +
+		"collector must enrol again.",
+	"admin ca finish": "End a planned rotation: retire the previous CA (key deleted, or archived with\n" +
+		"--archive-old-key). Refused while collectors still depend on it, unless --force.",
+	"admin undo-merge":   "Undo a recorded device merge.",
+	"admin zone-summary": "Print the aggregated zone-to-zone flow summary of a site, with timing (diagnostics).",
 }
 
 // helpRequested reports whether err is the flag package's -h/-help result.

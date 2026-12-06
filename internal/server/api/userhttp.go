@@ -528,7 +528,8 @@ func isFile(root http.Dir, name string) bool {
 }
 
 // handleHealth reports whether the server can reach its database. It is
-// unauthenticated and says nothing else (used by `scanit-server healthcheck`).
+// unauthenticated and says nothing else (used by `scanit-server healthcheck`)
+// beyond the ranking warm-up and whether a certificate nears its end.
 func (a *API) handleHealth(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
@@ -543,7 +544,13 @@ func (a *API) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if a.warm.Load() {
 		state = "ready"
 	}
-	_, _ = w.Write([]byte(`{"status":"ok","ranking":"` + state + `"}` + "\n"))
+	// certificates: "expiring" when an internal CA or a server certificate
+	// ends within 30 days (the log names it), "ok" otherwise
+	certs := "ok"
+	if len(a.expiring(time.Now())) > 0 {
+		certs = "expiring"
+	}
+	_, _ = w.Write([]byte(`{"status":"ok","ranking":"` + state + `","certificates":"` + certs + `"}` + "\n"))
 }
 
 // throttleKey groups client addresses for login throttling: an IPv6 client

@@ -64,10 +64,8 @@ func newHarness(t *testing.T, cfg Config) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.collector.TLS = &tls.Config{
-		MinVersion: tls.VersionTLS13, ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: ca.Pool(),
-		Certificates: []tls.Certificate{*leaf}, // httptest would otherwise add its own
-	}
+	h.collector.TLS = CollectorTLSConfig(nil)
+	h.collector.TLS.Certificates = []tls.Certificate{*leaf} // httptest would otherwise add its own
 	h.collector.Config.ErrorLog = log.New(io.Discard, "", 0)
 	h.collector.StartTLS()
 	t.Cleanup(h.collector.Close)
