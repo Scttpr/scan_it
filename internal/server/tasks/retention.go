@@ -337,8 +337,8 @@ var retentionRuns = map[string]retentionRun{
 	"quarantined_sightings": expire("quarantined_sightings", "last_seen < $1"),
 	"jobs":                  expire("jobs", "finished_at < $1 and status in ('succeeded', 'failed', 'rejected')"),
 	"ingest_batches":        expire("ingest_batches", "received_at < $1"),
-	"stale_attributes":      perSite(pruneAttributes),
-	"stale_identifiers":     perSite(pruneIdentifiers),
+	"stale_attributes":      perSite("attributes", "t.observed_at < $2", pruneAttributes),
+	"stale_identifiers":     perSite("identifiers", "t.last_seen < $2 and t.kind in ('ip', 'hostname', 'fqdn')", pruneIdentifiers),
 	"stale_interfaces":      expire("interfaces", "last_seen < $1"),
 	"stale_links":           expire("physical_links", "last_seen < $1"),
 	"sessions":              expire("sessions", "expires_at < $1 or revoked_at < $1"),
@@ -348,11 +348,15 @@ var retentionRuns = map[string]retentionRun{
 	"maintenance_windows":   expire("maintenance_windows", "days = 0 and ends_at < $1"), // weekly windows never end
 }
 
-// perSite runs prune for each site under the site lock (ingest.LockSite),
-// one short transaction per batch, so the facts it compares cannot change
-// underneath it. prune returns how many rows it removed; fewer than
-// batchRows means the site is done.
-func perSite(prune func(ctx context.Context, tx pgx.Tx, site string, cutoff time.Time) (int64, error)) retentionRun {
+// siteBatch is how many devices one batch of perSite looks at.
+const siteBatch = 500
+
+// perSite walks, site by site and in device id order, the devices that have
+// a row matching stale in table (a per-device table aliased t; $2 is the
+// cutoff), siteBatch devices per transaction, under the site lock
+// (ingest.LockSite) so the facts compared cannot change underneath. prune
+// removes what it must from those devices and returns the count.
+func perSite(table, stale string, prune func(ctx context.Context, tx pgx.Tx, devices []string, cutoff time.Time) (int64, error)) retentionRun {
 	return func(ctx context.Context, pool *pgxpool.Pool, c time.Time) (Pruned, error) {
 		rows, err := pool.Query(ctx, "select id::text from sites order by id")
 		if err != nil {
@@ -362,24 +366,31 @@ func perSite(prune func(ctx context.Context, tx pgx.Tx, site string, cutoff time
 		if err != nil {
 			return Pruned{}, err
 		}
+		next := `select distinct t.device_id::text from ` + table + ` t join devices d on d.id = t.device_id
+			where d.site_id = $1 and ` + stale + ` and t.device_id > $3::uuid order by 1 limit $4`
 		var total int64
 		for _, site := range sites {
-			for {
-				var n int64
+			after := "00000000-0000-0000-0000-000000000000"
+			for after != "" {
 				err := store.InTx(ctx, pool, func(tx pgx.Tx) error {
 					if err := ingest.LockSite(ctx, tx, site); err != nil {
 						return err
 					}
-					var err error
-					n, err = prune(ctx, tx, site, c)
+					devices, err := ids(ctx, tx, next, site, c, after, siteBatch)
+					if err != nil || len(devices) == 0 {
+						after = ""
+						return err
+					}
+					after = ""
+					if len(devices) == siteBatch {
+						after = devices[len(devices)-1]
+					}
+					n, err := prune(ctx, tx, devices, c)
+					total += n
 					return err
 				})
 				if err != nil {
 					return Pruned{Rows: total}, err
-				}
-				total += n
-				if n < batchRows {
-					break
 				}
 			}
 		}
@@ -387,60 +398,65 @@ func perSite(prune func(ctx context.Context, tx pgx.Tx, site string, cutoff time
 	}
 }
 
-// pruneAttributes removes attribute values not reported since cutoff that
-// are not the current value of their key (the first by ingest.FactRankSQL,
-// which the device row shows): a superseded or outvoted value. The current
-// value stays with the device, however old, so the inventory is unchanged
-// and the device needs no refresh.
-func pruneAttributes(ctx context.Context, tx pgx.Tx, site string, cutoff time.Time) (int64, error) {
+func ids(ctx context.Context, tx pgx.Tx, q string, args ...any) ([]string, error) {
+	rows, err := tx.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// pruneAttributes removes the attribute values of devices not reported
+// since cutoff that are not the current value of their key (the first by
+// ingest.FactRankSQL, which the device row shows): a superseded or outvoted
+// value. The current value stays with the device, however old, so the
+// inventory is unchanged and the device needs no refresh.
+func pruneAttributes(ctx context.Context, tx pgx.Tx, devices []string, cutoff time.Time) (int64, error) {
 	tag, err := tx.Exec(ctx, `delete from attributes t using (
 		select device_id, key, source, collector_id from (
 			select a.device_id, a.key, a.source, a.collector_id, a.observed_at,
 				row_number() over (partition by a.device_id, a.key order by `+ingest.FactRankSQL+`) as rn
 			from attributes a join devices d on d.id = a.device_id left join collectors c on c.id = a.collector_id
-			where d.site_id = $1 and (a.device_id, a.key) in (
-				select s.device_id, s.key from attributes s where s.observed_at < $2)
-		) r where rn > 1 and observed_at < $2 limit $3
+			where a.device_id = any($1::uuid[])
+		) r where rn > 1 and observed_at < $2
 	) x where (t.device_id, t.key, t.source, t.collector_id) = (x.device_id, x.key, x.source, x.collector_id)
-		and t.observed_at < $2`, site, cutoff, batchRows)
+		and t.observed_at < $2`, devices, cutoff)
 	if err != nil {
 		return 0, fmt.Errorf("prune attributes: %w", err)
 	}
 	return tag.RowsAffected(), nil
 }
 
-// pruneIdentifiers removes the addresses, host names and FQDNs of a device
+// pruneIdentifiers removes the addresses, host names and FQDNs of devices
 // not seen since cutoff, except the latest of each kind (the one the device
 // row shows). Strong identifiers (agent id, serial, MAC) stay with the
 // device. The devices are refreshed: their search text drops the old values.
-func pruneIdentifiers(ctx context.Context, tx pgx.Tx, site string, cutoff time.Time) (int64, error) {
+func pruneIdentifiers(ctx context.Context, tx pgx.Tx, devices []string, cutoff time.Time) (int64, error) {
 	rows, err := tx.Query(ctx, `delete from identifiers where id in (
 		select id from (
 			select id, last_seen, row_number() over (partition by device_id, kind order by last_seen desc, id desc) as rn
-			from identifiers
-			where site_id = $1 and kind in ('ip', 'hostname', 'fqdn') and device_id in (
-				select device_id from identifiers where site_id = $1 and kind in ('ip', 'hostname', 'fqdn') and last_seen < $2)
-		) r where rn > 1 and last_seen < $2 limit $3)
-		returning device_id::text`, site, cutoff, batchRows)
+			from identifiers where device_id = any($1::uuid[]) and kind in ('ip', 'hostname', 'fqdn')
+		) r where rn > 1 and last_seen < $2)
+		returning device_id::text`, devices, cutoff)
 	if err != nil {
 		return 0, fmt.Errorf("prune identifiers: %w", err)
 	}
-	devices, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	gone, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		return 0, fmt.Errorf("prune identifiers: %w", err)
 	}
-	seen := map[string]struct{}{}
-	ids := make([]string, 0, len(devices))
-	for _, d := range devices {
-		if _, ok := seen[d]; !ok {
-			seen[d] = struct{}{}
-			ids = append(ids, d)
+	changed := map[string]struct{}{}
+	refresh := make([]string, 0, len(gone))
+	for _, d := range gone {
+		if _, ok := changed[d]; !ok {
+			changed[d] = struct{}{}
+			refresh = append(refresh, d)
 		}
 	}
-	if err := ingest.RefreshDevices(ctx, tx, ids); err != nil {
+	if err := ingest.RefreshDevices(ctx, tx, refresh); err != nil {
 		return 0, err
 	}
-	return int64(len(devices)), nil
+	return int64(len(gone)), nil
 }
 
 // Retention enforces the retention table and returns what each class

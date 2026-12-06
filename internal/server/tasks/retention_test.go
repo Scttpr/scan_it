@@ -263,3 +263,28 @@ func TestRetentionBatches(t *testing.T) {
 		t.Fatalf("deleted %d, %v", n, err)
 	}
 }
+
+// The per-site walk goes past one batch of devices.
+func TestRetentionWalksEveryDevice(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	old := time.Now().AddDate(-1, 0, 0)
+	var site string
+	if err := pool.QueryRow(ctx, "insert into sites (name) values ('s') returning id").Scan(&site); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `with d as (insert into devices (site_id) select $1 from generate_series(1, $2) returning id)
+		insert into attributes (device_id, key, source, value, observed_at, trust)
+		select id, 'vendor', 'agent', 'A', $3::timestamptz, 1 from d union all select id, 'vendor', 'nmap', 'B', $3::timestamptz, 4 from d`,
+		site, siteBatch*2+3, old); err != nil {
+		t.Fatal(err)
+	}
+	n, err := retentionRuns["stale_attributes"](ctx, pool, time.Now().AddDate(0, 0, -180))
+	if err != nil || n.Rows != siteBatch*2+3 {
+		t.Fatalf("pruned %d, %v", n.Rows, err)
+	}
+	var left int
+	if err := pool.QueryRow(ctx, "select count(*) from attributes where source = 'agent'").Scan(&left); err != nil || left != siteBatch*2+3 {
+		t.Fatalf("current values left: %d %v", left, err)
+	}
+}
