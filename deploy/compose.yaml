@@ -58,6 +58,9 @@ services:
       db:
         condition: service_healthy
     command: ["serve"]
+    # The server drains requests for up to 20 s on SIGTERM; the default 10 s
+    # would cut that short.
+    stop_grace_period: 30s
     environment:
       SCANIT_DATABASE_URL_FILE: /run/secrets/database_url
       SCANIT_DATA_DIR: /var/lib/scanit

@@ -226,7 +226,7 @@ func (a *API) UserHandler() http.Handler {
 }
 
 func isAPIPath(p string) bool {
-	return strings.HasPrefix(p, "/auth/") || strings.HasPrefix(p, "/scanit.v1.")
+	return strings.HasPrefix(p, "/auth/") || strings.HasPrefix(p, "/scanit.v1.") || p == "/healthz"
 }
 
 func (a *API) securityHeaders(next http.Handler) http.Handler {

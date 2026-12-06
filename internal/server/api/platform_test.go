@@ -119,6 +119,20 @@ func TestF44EnrolErrorNamesTheModes(t *testing.T) {
 	}
 }
 
+// The health endpoint is an API response: never cached, no document CSP.
+func TestHealthzHeaders(t *testing.T) {
+	h := newHarness(t, Config{})
+	resp, err := h.user.Client().Get(h.user.URL + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" ||
+		resp.Header.Get("Content-Security-Policy") != cspAPI || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("healthz: %d %v", resp.StatusCode, resp.Header)
+	}
+}
+
 // F-18: the session cookie carries the __Host- prefix (Secure, path /, no
 // Domain), and the cookie of an earlier version is cleared on sign-out.
 func TestSessionCookieHostPrefix(t *testing.T) {
