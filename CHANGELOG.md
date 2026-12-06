@@ -119,5 +119,22 @@ from its first release. No version has been released yet.
   review of the passive sensor, the review queue, the ranking cache and
   migrations 0005 and 0006. New findings F-32 to F-40 (three medium) are in
   the threat model; privacy and OT safety pages updated.
+- F-43: switching a zone's `collect_access_accounts` off (`UpsertZone`,
+  `admin zone-policy --collect-access-accounts=false`) clears the
+  remote-access accounts already stored for the zone, and `migrate` clears
+  those of every zone that does not allow them. **Upgrading clears stored
+  accounts of zones where the switch is off (the default)**: switch it on
+  first where accounts are wanted.
+- F-44: an enrolment must state its modes (it used to get {netgear, scan}
+  whatever the token allowed); refusals name the token's modes and the
+  `--modes` to give.
+- F-18: the session cookie is now `__Host-scanit_session`; the old cookie's
+  session is revoked at the next sign-in or sign-out (everyone signs in
+  again once after the upgrade).
+- Server shutdown: both listeners stop accepting at once and drain in
+  parallel; requests still running after the 20 s drain are cancelled so the
+  database pool closes; the compose file allows 30 s before killing the
+  server. `/healthz` is served with the API headers (`no-store`).
+- Threat model updated: F-42, F-43 and F-44 marked fixed with their tests.
 - No release exists. Nothing in this repository has had an independent
   security review.

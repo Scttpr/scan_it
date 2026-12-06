@@ -75,8 +75,8 @@ full suite in the fifth review.
       [threat-model.md](threat-model.md#code-review-status). At the last
       review (the fifth) one high finding was open (F-41: a host agent can
       attach its identity to another device of its zone) and two medium
-      ones (F-43: no server switch for access accounts; F-49: devices first
-      learned as MAC-only link endpoints are misplaced).
+      ones (F-43: no server switch for access accounts, since fixed; F-49:
+      devices first learned as MAC-only link endpoints are misplaced).
 - [ ] Each medium finding is fixed or listed in the release notes with its
       workaround.
 - [ ] The OT safety "Known gaps" table in [ot-safety.md](ot-safety.md) is
