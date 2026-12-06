@@ -104,8 +104,7 @@ workarounds there:
 ## Known limits of this candidate
 
 Besides [limitations.md](limitations.md): the map gets crowded at 50 or
-more zones (no grouping); there is no Users page (use `scanit-server admin
-create-user`); the collector API address on the enrolment form is an
+more zones (no grouping); the collector API address on the enrolment form is an
 assumption to check; the "No zone" map node cannot be expanded. Windows and
 macOS binaries are built but untested: treat them as experimental.
 
