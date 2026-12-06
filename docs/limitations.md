@@ -5,8 +5,9 @@ planning a deployment. Security findings that are still open are in the
 [threat model](threat-model.md#code-review-status); the OT-specific gaps and
 their workarounds are in [ot-safety.md](ot-safety.md#known-gaps).
 
-Status as of the fifth review (2026-12-05). There is no release and no
-independent security review.
+Status as of the first release candidate, `v0.1.0-rc.1` (2026-12-06),
+after the fifth internal review. Nothing is released yet, and there has
+been no independent external security review.
 
 ## Never tested against real equipment
 
@@ -64,6 +65,25 @@ independent security review.
   binding reaches only an empty device, but the real agent is then refused
   until an admin revokes the rogue collector.
 
+## Web app limits
+
+Known at the release candidate and deferred:
+
+- **The map gets crowded at 50 or more zones.** Zones are not grouped
+  (by Purdue level, by kind or by name); with many zones the overview is
+  hard to read. Filter the map (`zone:`, `kind:`) or use the device list.
+- **No Users page.** Accounts are created and changed on the server:
+  `scanit-server admin create-user` (also to change a password or a role),
+  `admin set-password`, `admin revoke-sessions`
+  (see [deployment.md](deployment.md)).
+- **The collector API address on the enrolment form is an assumption.** The
+  server does not publish it: the form derives it from the page's address
+  and the default collector port 8443. Check it is the address collectors
+  reach (`--collector-listen`) before copying the command.
+- **The "No zone" map node cannot be expanded.** Devices without a zone are
+  counted under one node, but no filter selects zoneless devices, so the
+  node does not open into them.
+
 ## Platforms
 
 | Component | Linux | Windows | macOS |
@@ -95,5 +115,8 @@ long-running installation has been measured.
   materialised events is kept in memory, so it restarts with the server.
 - Commands to change retention periods or to delete one collector's facts
   (SQL only).
-- A published release, signed artefacts or container images.
-- An independent security review.
+- A published release, signed artefacts or container images. The release
+  workflow exists but has never run.
+- An independent external security review. The five internal reviews do
+  not count as one, and the fixes made after the fifth (F-41 to F-52) have
+  not been verified by the security team yet.

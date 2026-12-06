@@ -32,6 +32,7 @@ scanit is pre-alpha. Each document says what exists and what is planned.
 | [limitations.md](limitations.md) | Everything unproven or not done | Security team |
 | [collection.md](collection.md) | Each collection path: what it sees, what it cannot see, its risk, the commands | Security team |
 | [release-checklist.md](release-checklist.md) | What a maintainer must do before the first public release | Security team |
+| [release-notes-draft.md](release-notes-draft.md) | Draft release notes for `v0.1.0-rc.1` | Maintainers |
 | [licensing.md](licensing.md) | Licence of scanit and of the engines it drives | Security team |
 
 ## Reference material in the repository

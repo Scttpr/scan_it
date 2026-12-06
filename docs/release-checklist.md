@@ -24,6 +24,7 @@ git grep -n 'TODO(maintainers)'
 | `.github/ISSUE_TEMPLATE/config.yml` | Private vulnerability reporting URL |
 | `docs/deployment.md` | `OWNER/REPO` in the release verification commands |
 | `docs/threat-model.md` | Branch protection (SUP-8) |
+| `docs/release-notes-draft.md` | Private reporting link, once `SECURITY.md` has it |
 
 Also:
 
@@ -79,6 +80,12 @@ of `ci.yml` runs the database tests against a `postgres:18` service and
 sets `SCANIT_REQUIRE_DB=1`, so they fail instead of skipping if the
 database variable goes missing.
 
+Again on 2026-12-06 after the release-candidate polish: `go build`,
+`go vet`, `golangci-lint`, `buf lint`, the whole Go test suite with a
+PostgreSQL 18 database, `make lint-config`, and in `ui/`
+`pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm test` and
+`pnpm build` were green locally.
+
 - [ ] Every job passes on the hosted runners, not only locally.
 
 ## 4. Security findings
@@ -87,14 +94,22 @@ database variable goes missing.
       [threat-model.md](threat-model.md#code-review-status). At the last
       review (the fifth) one high finding was open (F-41: a host agent can
       attach its identity to another device of its zone) and two medium
-      ones (F-43: no server switch for access accounts, since fixed; F-49:
-      devices first learned as MAC-only link endpoints are misplaced).
-- [ ] Each medium finding is fixed or listed in the release notes with its
-      workaround.
-- [ ] The OT safety "Known gaps" table in [ot-safety.md](ot-safety.md) is
-      current and repeated in the release notes.
-- [ ] An independent review is either done or the release notes say plainly
-      that there has been none.
+      ones (F-43, F-49). On 2026-12-06 all three, and F-42, F-44, F-45,
+      F-50, F-51 and F-52, are fixed by the teams with regression tests,
+      but the security team has not verified the fixes yet: not ticked
+      until it has.
+- [x] Each medium finding is fixed or listed in the release notes with its
+      workaround. Done on 2026-12-06: the medium findings (F-43, F-49,
+      F-50) are fixed; the release notes draft
+      ([release-notes-draft.md](release-notes-draft.md)) lists what is
+      still accepted (F-46, F-48, F-54) and that the fixes await
+      verification.
+- [x] The OT safety "Known gaps" table in [ot-safety.md](ot-safety.md) is
+      current and repeated in the release notes. Done on 2026-12-06 in the
+      draft; check again on the release commit.
+- [x] An independent review is either done or the release notes say plainly
+      that there has been none. The draft says there has been none (the
+      internal reviews do not count as one).
 
 - [ ] The README quick start is followed literally on a clean machine
       before tagging (the fifth review found and fixed two breaks). On
@@ -103,7 +118,10 @@ database variable goes missing.
       separate compose project, with other ports): web app and `/healthz`
       answered over HTTPS, the collector container enrolled and imported.
       Not yet on a clean machine, nor with Docker.
-- [ ] `docs/limitations.md` is current and linked from the release notes.
+- [x] `docs/limitations.md` is current and linked from the release notes.
+      Updated on 2026-12-06 with the limits deferred at the release
+      candidate (map grouping, Users page, enrolment address, "No zone"
+      node); linked from the draft.
 
 ## 5. Licences
 
@@ -113,9 +131,9 @@ See [licensing.md](licensing.md) for the facts behind each item.
       that executing nmap and parsing its XML output creates no obligation
       for scanit, and that no artefact (archive, image, installer, sample)
       contains nmap, its data files, NSE scripts or Npcap.
-- [ ] Zeek and ICSNPP: nothing to check until the passive sensor is
-      implemented. Before that release, record the licence of each ICSNPP
-      parser that is supported, and confirm that none is bundled.
+- [ ] Zeek and ICSNPP: the passive sensor is delivered (it runs a Zeek the
+      operator installs). Record the licence of each ICSNPP parser that is
+      supported, and confirm that no artefact bundles Zeek or ICSNPP.
 - [x] Go modules: generate a licence report for every module compiled into
       the binaries (for example with `go-licenses report ./cmd/...`) and
       check it against the allow-list in `dependency-review.yml`. Done on
@@ -174,5 +192,7 @@ creates a **draft** release. It has never run.
       the release.
 - [ ] The `What was tested` section of `deployment.md` reflects the release
       candidate, not an older commit.
-- [ ] The release notes link to the OT safety page and the privacy page and
-      say "pre-alpha" (or the new maturity) in the first paragraph.
+- [x] The release notes link to the OT safety page and the privacy page and
+      say "pre-alpha" (or the new maturity) in the first paragraph. Done in
+      [release-notes-draft.md](release-notes-draft.md) for `v0.1.0-rc.1`;
+      it becomes the release text once the items above are done.

@@ -75,18 +75,24 @@ proven in a plant.
 | Phase | Delivers | Status |
 |---|---|---|
 | 0 | Contract, schema, toolchain, enrolment | Implemented |
-| 1 | `scan`, `netgear` (SNMP, LLDP, MAC tables) and `import` collection; identity merge; device list and graph | Implemented; open security findings |
-| 2 | Flow receiver; internal and internet edges; external enrichment; time slider | In progress: flow receiver (NetFlow v5 and v9, IPFIX, sFlow v5) and flow CSV import, conversations and internet edges are implemented; open security findings |
-| 3 | Passive OT sensor (Zeek + ICSNPP); Purdue zones | Delivered with limits: Zeek-based sensor (live, following a Zeek, or offline from a capture or logs); Modbus and DNP3 decoded by stock Zeek; S7comm, EtherNet/IP, BACnet and PROFINET only with ICSNPP packages, not shipped and not tested; no LLDP/CDP from the sensor; open security findings |
+| 1 | `scan`, `netgear` (SNMP, LLDP, MAC tables) and `import` collection; identity merge; device list and graph | Implemented; latest security fixes await verification |
+| 2 | Flow receiver; internal and internet edges; external enrichment; time slider | In progress: flow receiver (NetFlow v5 and v9, IPFIX, sFlow v5) and flow CSV import, conversations and internet edges are implemented; latest security fixes await verification |
+| 3 | Passive OT sensor (Zeek + ICSNPP); Purdue zones | Delivered with limits: Zeek-based sensor (live, following a Zeek, or offline from a capture or logs); Modbus and DNP3 decoded by stock Zeek; S7comm, EtherNet/IP, BACnet and PROFINET only with ICSNPP packages, not shipped and not tested; no LLDP/CDP from the sensor; latest security fixes await verification |
 | 4 | Host agent: processes, software, process-level edges | Delivered with limits: Linux host agent run and measured (inventory, packages, listening and connected sockets with their processes, sampled every 15 s, no volumes); Windows and macOS builds compile but are untested; one-shot host bundles |
 | 5 | Third-party access: VPN and firewall logs, remote-tool detection | Delivered with limits: OpenVPN, WireGuard, strongSwan, pfSense/OPNsense filterlog, CEF and two documented CSV/JSON formats; accounts off by default; remote-access tools recognised as hints (ports, relay domains, process names); not tested against real VPN concentrators or firewalls |
-| 6 | Query language polish, saved views, change diff, review queue | Started: review queues for merge candidates and quarantined sightings (including conflicting authority), merge history and undo |
+| 6 | Query language polish, saved views, change diff, review queue | Started: review queues for merge candidates and quarantined sightings (including conflicting authority), merge history and undo; saved views; change feed phase 1 (appearances and identity changes, per-user "new to me", triage); boolean syntax and unknown zones refused by every filter |
 | 7 | Scale: queue between ingest and merge, multi-site | Planned |
 | Later | Vulnerability matching | Planned |
 
-There is no release yet. Nothing here has had an independent security review.
-The project's own review of the current code is summarised in
-[docs/threat-model.md](docs/threat-model.md#code-review-status).
+The project is **pre-alpha**. The first release candidate, `v0.1.0-rc.1`, is
+being prepared ([draft release notes](docs/release-notes-draft.md),
+[release checklist](docs/release-checklist.md)); nothing is released yet.
+Nothing here has had an independent external security review. The
+project's own five internal reviews are summarised in
+[docs/threat-model.md](docs/threat-model.md#code-review-status): no
+critical or high finding is known to be open, but the latest fixes (F-41
+to F-52) still await the security team's verification. What is unproven or
+not done is in [docs/limitations.md](docs/limitations.md).
 
 ## Try it in containers
 
@@ -220,6 +226,7 @@ document lists what was tested and what was not.
 | [docs/operations.md](docs/operations.md) | Day-two operation: review queues, revocation, certificates, retention, backup and restore, incident response |
 | [docs/limitations.md](docs/limitations.md) | Everything unproven or not done, stated plainly |
 | [docs/release-checklist.md](docs/release-checklist.md) | What a maintainer must do before the first release |
+| [docs/release-notes-draft.md](docs/release-notes-draft.md) | Draft release notes for `v0.1.0-rc.1`: maturity, what is delivered, upgrade notes |
 | [docs/licensing.md](docs/licensing.md) | Licences of scanit and of the engines it drives |
 | [docs/README.md](docs/README.md) | Index of all documents |
 
