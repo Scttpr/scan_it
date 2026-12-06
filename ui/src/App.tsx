@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { lazy, useEffect, useMemo, useRef } from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { lazy, useMemo } from 'react';
 import { createBrowserRouter, Navigate, RouterProvider, useLocation } from 'react-router';
 
 import type { Backend } from '@/api/backend';
@@ -45,20 +45,6 @@ function ToHome() {
 function Root() {
   const me = useMe();
   const user = me.data;
-  // Nothing fetched under one identity or role may be shown under another: when the signed-in
-  // user changes (sign-out, expired session, another account), drop every cached response.
-  const qc = useQueryClient();
-  const identity = user ? `${user.subject}|${user.role}` : '';
-  const last = useRef(identity);
-  useEffect(() => {
-    const previous = last.current;
-    if (previous === identity) return;
-    last.current = identity;
-    // The first sign-in of the tab has nothing to forget (and must not cancel the first fetches).
-    if (!previous) return;
-    // Reset, not remove: active queries refetch under the new identity instead of hanging.
-    void qc.resetQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
-  }, [identity, qc]);
   const router = useMemo(
     () =>
       user
@@ -85,7 +71,8 @@ function Root() {
             },
           ])
         : null,
-    // Rebuild only when the identity or role changes.
+    // Rebuild only when the identity or role changes; useMe has emptied the cache by then (F-45),
+    // so every page of the new router mounts on fresh queries.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [user?.subject, user?.role],
   );

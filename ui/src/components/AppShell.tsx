@@ -6,7 +6,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router';
 import type { User } from '@/api/backend';
 import { useChangeCounts } from '@/api/changes';
 import { useApi } from '@/api/context';
-import { useMergeCandidates, useQuarantine } from '@/api/queries';
+import { forgetSession, useMergeCandidates, useQuarantine } from '@/api/queries';
 import { badgeCounts } from '@/components/changes/feed';
 import { CommandPalette } from '@/components/CommandPalette';
 import { groupLabel, pageFor } from '@/components/shell/nav';
@@ -240,7 +240,7 @@ export function AppShell({ user }: { user: User }) {
                       .then(() => {
                         // Show the login page at once and drop everything fetched under the old session.
                         qc.setQueryData(['me'], null);
-                        qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
+                        forgetSession(qc);
                         // Query history is per session: forget it (saved queries stay, per user).
                         removeKey(`queryHistory.${user.subject}`);
                         removeKey('queryHistory');

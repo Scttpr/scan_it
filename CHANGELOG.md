@@ -119,5 +119,9 @@ from its first release. No version has been released yet.
   review of the passive sensor, the review queue, the ranking cache and
   migrations 0005 and 0006. New findings F-32 to F-40 (three medium) are in
   the threat model; privacy and OT safety pages updated.
+- F-45 fixed in the web app: when `/auth/me` answers with another subject or
+  role, or with no session, every cached response is removed before the new
+  identity is shown, so a viewer signing in on a shared browser never sees an
+  operator's cached accounts or domains.
 - No release exists. Nothing in this repository has had an independent
   security review.
