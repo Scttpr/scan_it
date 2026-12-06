@@ -144,6 +144,23 @@ from its first release. No version has been released yet.
   that holds only MAC addresses and no facts, without review and without
   deleting anything; the move is recorded as a merge decision (`move`,
   kind `zone`) and an `identity.moved` event (field `zone`).
+- F-50 (regression from the F-49 fix) fixed: a takeover now needs a device
+  with no placement and an address inside the target zone's CIDRs. A
+  device learned in an OT or `passive_only` zone is never moved to another
+  zone automatically: the claim goes to conflicting-authority review. A
+  site-wide switch's bare LLDP/CDP neighbour sighting is a placeholder, no
+  longer a placement. A zone move out of an OT zone is rated warning and
+  shows in the feed of the zone it left (`zone:` filter).
+- F-51 fixed: an address outside every zone CIDR no longer lets a
+  zone-bound collector place a device another zone's switch learned. It
+  still creates new devices, and places one that only its own switch
+  learned, so zones without CIDRs keep discovering.
+- F-52 fixed: `UpsertZone` and `admin zone-policy` take the site lock
+  before changing the policy, so switching `collect_access_accounts` off
+  waits for an ingest batch in flight and scrubs what it stored.
+- Release workflow: the `images` and `release` jobs run in the `release`
+  environment. Create it with required reviewers before the first release
+  (`docs/release-checklist.md`).
 - Internal security review of the first milestone; open findings are tracked
   in `docs/threat-model.md` under "Code review status".
 - Third internal review: verification of the fixes for findings F-01 to F-18

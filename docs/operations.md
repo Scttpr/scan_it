@@ -79,6 +79,21 @@ Until you decide, the map shows the first placement and the facts of the
 first collector; the other collector's facts wait in the queue. Review this
 kind of entry first.
 
+The same review opens when a collector of another zone claims a device that
+was learned in an OT or `passive_only` zone: the device is in that zone, or
+the switch whose tables named it is (threat model F-50). Such a device never
+leaves the zone automatically. Apply the claim only if the device really
+moved.
+
+A device known only by its MAC address from another zone's switch tables
+moves without review to the zone that reports it with an address inside
+that zone's CIDRs (F-49). An address outside every zone CIDR is enough to
+create a device. It places an existing device only when the device was
+learned in the reporting collector's own zone alone (F-51); otherwise the
+sighting is quarantined. A zone without CIDRs therefore still discovers its
+devices. A device its own switch did not learn waits in the queue until you
+decide, or until the zone gets CIDRs.
+
 After an upgrade from a version before the fourth review, device
 placements made by earlier versions are marked unreviewed and are not
 treated as authoritative until a collector of the zone sees the device again
