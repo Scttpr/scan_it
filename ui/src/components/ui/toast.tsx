@@ -60,7 +60,8 @@ export function Toaster() {
   );
   return (
     <div
-      role="status"
+      role="region"
+      aria-label="Notifications"
       aria-live="polite"
       className="pointer-events-none fixed right-4 bottom-4 z-50 w-80 max-w-[calc(100vw-2rem)]"
     >

@@ -11,7 +11,7 @@ describe('Toaster', () => {
     const user = userEvent.setup();
     render(<Toaster />);
     act(() => toastUndone('nas-01'));
-    const region = screen.getByRole('status');
+    const region = screen.getByRole('region', { name: 'Notifications' });
     expect(region).toHaveTextContent('Merge undone');
     expect(region).toHaveTextContent('"nas-01" is a separate device again');
     await user.click(screen.getByRole('button', { name: 'Dismiss' }));
