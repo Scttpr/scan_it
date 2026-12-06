@@ -28,7 +28,7 @@ func TestMigrateAndTypes(t *testing.T) {
 		t.Fatalf("null uuid: %v %v", zone, err)
 	}
 	var n int
-	if err := pool.QueryRow(ctx, "select count(*) from retention").Scan(&n); err != nil || n != 16 {
+	if err := pool.QueryRow(ctx, "select count(*) from retention").Scan(&n); err != nil || n != 27 {
 		t.Fatalf("retention rows: %d %v", n, err)
 	}
 	if _, err := pool.Exec(ctx, "insert into sites (name) values ($1)", "s"); !store.IsCode(err, "23505") {
