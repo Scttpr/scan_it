@@ -218,6 +218,21 @@ func unsupportedSyntax(t Term, rest string) error {
 	return nil
 }
 
+// CheckSyntax refuses, with the same advice as Parse, the boolean operators
+// and parentheses in one whitespace-separated word at byte position pos of a
+// filter that has its own keys (the change feed). It returns nil otherwise.
+func CheckSyntax(word string, pos int) error {
+	t := Term{Pos: pos}
+	if len(word) > 1 && (word[0] == '!' || word[0] == '-') {
+		t.Negate = true
+		word = word[1:]
+	}
+	if k := strings.IndexByte(word, ':'); k >= 0 && !strings.HasPrefix(word, "(") && !strings.HasPrefix(word, `"`) {
+		t.Key, word = strings.ToLower(word[:k]), word[k+1:]
+	}
+	return unsupportedSyntax(t, word)
+}
+
 // UnknownZone is the *Error for a zone: value that names no zone and no
 // zone kind. known lists the zone names to suggest.
 func UnknownZone(v Value, known []string) *Error {
