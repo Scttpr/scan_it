@@ -1,0 +1,129 @@
+syntax = "proto3";
+
+package scanit.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "scanit.local/scanit/gen/scanit/v1;scanitv1";
+
+// User administration (the web app's Users page) and the caller's own
+// password. Minimum roles per RPC are listed in docs/ARCHITECTURE.md: admin
+// for everything but ChangeMyPassword (any role, local accounts only).
+// Every call is audited. An admin can never demote, disable or delete
+// themselves or the last active admin. A role change, a disable or a
+// password reset ends the account's sessions and forgets its known
+// browsers.
+service UserService {
+  // Every account, local and single sign-on. admin.
+  rpc ListUsers(ListUsersRequest) returns (ListUsersResponse);
+  // Creates a local account with a one-time password. admin.
+  rpc CreateUser(CreateUserRequest) returns (CreateUserResponse);
+  // Changes the role, display name, e-mail or disabled state. Only the
+  // disabled state of a single sign-on account can change: the rest comes
+  // from the identity provider at each sign-in. admin.
+  rpc UpdateUser(UpdateUserRequest) returns (UpdateUserResponse);
+  // Replaces the password of a local account with a one-time password the
+  // user must change at their next sign-in. admin.
+  rpc ResetPassword(ResetPasswordRequest) returns (ResetPasswordResponse);
+  // Ends every session of an account and forgets its known browsers. admin.
+  rpc RevokeUserSessions(RevokeUserSessionsRequest) returns (RevokeUserSessionsResponse);
+  // Deletes an account (its sessions, known browsers and change cursors go
+  // with it; the audit log keeps its name). A single sign-on account is
+  // created again at its next sign-in: disable it to keep it out. admin.
+  rpc DeleteUser(DeleteUserRequest) returns (DeleteUserResponse);
+  // Changes the caller's own password (local accounts). Ends the caller's
+  // other sessions. Any role; the only call allowed while a one-time
+  // password must be changed.
+  rpc ChangeMyPassword(ChangeMyPasswordRequest) returns (ChangeMyPasswordResponse);
+}
+
+enum UserKind {
+  USER_KIND_UNSPECIFIED = 0;
+  // Name and password kept by scanit.
+  USER_KIND_LOCAL = 1;
+  // Signed in through the identity provider (OpenID Connect).
+  USER_KIND_OIDC = 2;
+}
+
+message UserAccount {
+  string id = 1;
+  // local:<name> or oidc:<name>; the actor name in the audit log.
+  string subject = 2;
+  UserKind kind = 3;
+  string display_name = 4;
+  string email = 5;
+  // viewer, operator or admin.
+  string role = 6;
+  bool disabled = 7;
+  // A one-time password is pending: the user must choose a new one.
+  bool must_change_password = 8;
+  google.protobuf.Timestamp created_at = 9;
+  // Unset when the account never signed in.
+  google.protobuf.Timestamp last_login = 10;
+  // Sessions neither expired, idle too long nor revoked.
+  int32 active_sessions = 11;
+  // The identity provider of a single sign-on account.
+  string issuer = 12;
+}
+
+message ListUsersRequest {}
+
+message ListUsersResponse {
+  repeated UserAccount users = 1;
+}
+
+message CreateUserRequest {
+  // Local account name: 1 to 64 letters, digits, '.', '_', '-' or '@'.
+  string username = 1;
+  string display_name = 2;
+  string email = 3;
+  string role = 4;
+}
+
+message CreateUserResponse {
+  UserAccount user = 1;
+  // Shown once, never stored in clear and never logged.
+  string one_time_password = 2;
+}
+
+message UpdateUserRequest {
+  string id = 1;
+  optional string role = 2;
+  optional string display_name = 3;
+  optional string email = 4;
+  optional bool disabled = 5;
+}
+
+message UpdateUserResponse {
+  UserAccount user = 1;
+}
+
+message ResetPasswordRequest {
+  string id = 1;
+}
+
+message ResetPasswordResponse {
+  // Shown once, never stored in clear and never logged.
+  string one_time_password = 1;
+}
+
+message RevokeUserSessionsRequest {
+  string id = 1;
+}
+
+message RevokeUserSessionsResponse {
+  int32 sessions_ended = 1;
+}
+
+message DeleteUserRequest {
+  string id = 1;
+}
+
+message DeleteUserResponse {}
+
+message ChangeMyPasswordRequest {
+  string current_password = 1;
+  string new_password = 2;
+}
+
+message ChangeMyPasswordResponse {}
