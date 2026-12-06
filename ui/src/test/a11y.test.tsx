@@ -5,6 +5,7 @@
  * names, roles, landmarks, headings, labels, list and table semantics, ARIA validity.
  */
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 
@@ -77,4 +78,16 @@ describe('axe: no WCAG 2.2 A/AA violations', () => {
     },
     20000,
   );
+
+  it('on the map of a large site, with the zone groups open', async () => {
+    // jsdom has no WebGL: Sigma reads WebGL2 constants when its module loads.
+    const g = globalThis as { WebGL2RenderingContext?: unknown };
+    g.WebGL2RenderingContext ??= new Proxy({}, { get: () => 0 });
+    window.history.pushState({}, '', '/map?site=site-big');
+    render(<App backend={mockBackend('admin')} />);
+    await settle();
+    await userEvent.click(await screen.findByRole('button', { name: /^Zone groups/ }, { timeout: 8000 }));
+    await screen.findByLabelText('Group zones by');
+    expect(await violations()).toEqual([]);
+  }, 20000);
 });

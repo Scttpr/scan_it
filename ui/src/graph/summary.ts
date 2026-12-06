@@ -60,10 +60,14 @@ export function summaryFilter(q: string): boolean {
   return tokenize(q).every((t) => t.key !== undefined && SUMMARY_KEYS.has(t.key));
 }
 
-/** One GetGraph response merged into the view. `zoneId` restricts it to that zone's edges. */
+/**
+ * One GetGraph response merged into the view. `zoneId` restricts it to that zone's edges,
+ * `unzoned` to those of the devices without a zone (the "No zone" node opened, `zone:none`).
+ */
 export interface DetailPart {
   res: GetGraphResponse;
   zoneId?: string;
+  unzoned?: boolean;
 }
 
 export interface SummaryLayers {
@@ -87,10 +91,12 @@ export function mergeDetail(
   const links = new Map<string, PhysicalLink>();
   const conversations = new Map<string, Conversation>();
   let truncated = false;
-  for (const { res, zoneId } of parts) {
+  for (const { res, zoneId, unzoned } of parts) {
     truncated ||= res.truncated;
     const devById = new Map(res.devices.map((d) => [d.id, d]));
-    const inZone = (id: string) => !zoneId || devById.get(id)?.zoneId === zoneId;
+    const all = !zoneId && !unzoned;
+    const ofPart = (d: DeviceSummary | undefined) => !!d && (unzoned ? !d.zoneId : d.zoneId === zoneId);
+    const inZone = (id: string) => all || ofPart(devById.get(id));
     const used = new Set<string>();
     for (const c of res.conversations) {
       if (!inZone(c.srcDeviceId) && !(c.dstDeviceId && inZone(c.dstDeviceId))) continue;
@@ -104,7 +110,7 @@ export function mergeDetail(
       used.add(l.aDeviceId);
       used.add(l.bDeviceId);
     }
-    for (const d of res.devices) if (!zoneId || d.zoneId === zoneId || used.has(d.id)) devices.set(d.id, d);
+    for (const d of res.devices) if (all || ofPart(d) || used.has(d.id)) devices.set(d.id, d);
     for (const e of res.externals) externals.set(e.id, e);
   }
   for (const c of extra?.thirdParty ?? []) conversations.set(c.id, c);
@@ -196,7 +202,12 @@ export function summaryModel(input: SummaryModelInput, opts: AggregateOptions = 
   // those no detail drew, so the overview shows every device (laid out under "No zone").
   const unzonedKinds = kindsByZone.get('');
   const unzoned = unzonedKinds ? [...unzonedKinds.values()].reduce((a, c) => a + c, 0) : 0;
-  const unzonedDrawn = [...nodeById.values()].filter((n) => n.type === 'device' && !n.zoneId).length;
+  // Unzoned devices some detail drew, one by one or in a same-kind cluster.
+  const unzonedDrawn = [...nodeById.values()].reduce(
+    (a, n) =>
+      a + (n.zoneId ? 0 : n.type === 'device' ? 1 : n.type === 'cluster' ? (n.members?.length ?? 0) : 0),
+    0,
+  );
   if (unzoned > unzonedDrawn) {
     const id = clusterNodeId(UNZONED_KEY);
     const kinds = [...unzonedKinds!.keys()];

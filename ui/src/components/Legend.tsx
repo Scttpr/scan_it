@@ -227,6 +227,33 @@ export function Legend() {
           <Swatch label="Outside (dashed)">
             <Box color="var(--edge-internet)" dash="5 3" />
           </Swatch>
+          <Swatch label="Zone group, folded (stacked boxes, tag ×count): click the header to show its zones">
+            <svg width="22" height="14" viewBox="0 0 22 14">
+              <rect
+                x="5"
+                y="0.6"
+                width="16"
+                height="9"
+                rx="2"
+                fill="none"
+                stroke="var(--zone-it)"
+                strokeWidth="1"
+              />
+              <rect
+                x="1"
+                y="4"
+                width="16"
+                height="9.4"
+                rx="2.5"
+                fill="var(--surface)"
+                stroke="var(--zone-it)"
+                strokeWidth="1.3"
+              />
+            </svg>
+          </Swatch>
+          <Swatch label="Zone group, open (grey dashed frame): its caption folds it again">
+            <Box color="var(--muted)" dash="4 3" />
+          </Swatch>
           <li className="text-muted">
             An open zone stacks its devices by role: network, servers and stations, controllers, then field
             devices and endpoints
