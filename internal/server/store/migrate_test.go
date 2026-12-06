@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"io/fs"
 	"net/url"
-	"os"
 	"testing"
 	"time"
 
@@ -16,16 +15,14 @@ import (
 
 	"scanit.local/scanit/db"
 	"scanit.local/scanit/internal/server/store"
+	"scanit.local/scanit/internal/server/testdb"
 )
 
 // Migration 0005 folds conversations that differ only by app_proto (a
 // port-based guess and a decoded name of the same edge) into one, keeping
 // the decoded name, every source and every byte.
 func TestMigration0005FoldsGuessedAndDecodedEdges(t *testing.T) {
-	base := os.Getenv("DATABASE_URL")
-	if base == "" {
-		t.Skip("DATABASE_URL is not set; skipping database test")
-	}
+	base := testdb.URL(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	admin, err := pgx.Connect(ctx, base)

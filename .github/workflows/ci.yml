@@ -45,6 +45,8 @@ jobs:
           --health-retries 12
     env:
       DATABASE_URL: postgres://scanit:scanit-ci@127.0.0.1:5432/scanit?sslmode=disable
+      # Database tests skip when DATABASE_URL is unset; here they must run.
+      SCANIT_REQUIRE_DB: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
