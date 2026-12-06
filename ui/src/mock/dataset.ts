@@ -308,6 +308,7 @@ export function buildDataset(now: number): Dataset {
     create(SiteSchema, { id: 'site-lyon', name: 'Plant Lyon' }),
     create(SiteSchema, { id: 'site-stress', name: 'Stress test (2,000 nodes)' }),
     create(SiteSchema, { id: 'site-20k', name: 'Stress test (20,000 nodes)' }),
+    create(SiteSchema, { id: 'site-big', name: 'Big Plant (55 zones)' }),
   ];
   const zones: Zone[] = [];
   const devices: DeviceSummary[] = [];
@@ -1234,7 +1235,9 @@ export function buildDataset(now: number): Dataset {
   });
 
   // ---- Synthetic sites for performance work ------------------------------------------
-  const synth = (site: string, prefix: string, zoneCount: number, perZone: number) => {
+  type ZoneSpec = { name: string; kind: ZoneKind; purdue: number };
+  /** Synthetic site: `zoneCount` generated zones, or the named ones of `specs`. */
+  const synth = (site: string, prefix: string, zoneCount: number, perZone: number, specs?: ZoneSpec[]) => {
     const KINDS = [
       ZoneKind.IT,
       ZoneKind.IT,
@@ -1248,15 +1251,16 @@ export function buildDataset(now: number): Dataset {
       ZoneKind.GUEST,
     ];
     const zs: Zone[] = [];
-    for (let i = 0; i < zoneCount; i++) {
-      const kind = KINDS[i % KINDS.length]!;
+    for (let i = 0; i < (specs?.length ?? zoneCount); i++) {
+      const spec = specs?.[i];
+      const kind = spec?.kind ?? KINDS[i % KINDS.length]!;
       zs.push(
         zone(
           `zone-${prefix}${i}`,
           site,
-          `${['it', 'ot', 'dmz', 'guest'][kind - 1]}-${String(i + 1).padStart(2, '0')}`,
+          spec?.name ?? `${['it', 'ot', 'dmz', 'guest'][kind - 1]}-${String(i + 1).padStart(2, '0')}`,
           kind,
-          kind === ZoneKind.OT ? (i % 3) + 1 : -1,
+          spec?.purdue ?? (kind === ZoneKind.OT ? (i % 3) + 1 : -1),
           [`10.${50 + (i % 200)}.0.0/16`],
           kind === ZoneKind.OT,
         ),
@@ -1318,6 +1322,7 @@ export function buildDataset(now: number): Dataset {
         if (zs[zi]!.kind !== ZoneKind.OT && rnd() < 0.5) conv(list[i]!, pick(inet), 443, 'https');
       }
     });
+    return all;
   };
   synth('site-stress', 's', 20, 100);
   // Hostile names, as a scanned device could report them: they must only ever render as text
@@ -1334,7 +1339,47 @@ export function buildDataset(now: number): Dataset {
     const first = conversations.find((c) => c.srcDeviceId === list[0]?.id);
     if (first) first.appProto = '<b>proto</b>';
   }
-  const lazySites = new Map<string, () => void>([['site-20k', () => synth('site-20k', 'h', 40, 500)]]);
+  /**
+   * Big Plant: 49 office buildings named office-b001 … office-b049 next to the plant's own
+   * zones, about 10,000 devices, and devices without a zone: the case zone grouping is for.
+   */
+  const bigPlant = () => {
+    const specs: ZoneSpec[] = [
+      { name: 'office', kind: ZoneKind.IT, purdue: 4 },
+      { name: 'servers', kind: ZoneKind.IT, purdue: 4 },
+      { name: 'dmz', kind: ZoneKind.DMZ, purdue: 3 },
+      { name: 'remote-access', kind: ZoneKind.DMZ, purdue: 3 },
+      { name: 'scada', kind: ZoneKind.OT, purdue: 2 },
+      { name: 'cell-a', kind: ZoneKind.OT, purdue: 1 },
+      { name: 'cell-b', kind: ZoneKind.OT, purdue: 1 },
+      ...Array.from({ length: 49 }, (_, i) => ({
+        name: `office-b${String(i + 1).padStart(3, '0')}`,
+        kind: ZoneKind.IT,
+        purdue: 4,
+      })),
+    ];
+    const all = synth('site-big', 'b', 0, 180, specs);
+    for (let i = 0; i < 12; i++) {
+      const d = create(DeviceSummarySchema, {
+        id: `dev-big-unzoned-${i + 1}`,
+        siteId: 'site-big',
+        zoneId: '',
+        displayName: `10.200.0.${10 + i}`,
+        kind: i % 3 ? DeviceKind.UNSPECIFIED : DeviceKind.WORKSTATION,
+        primaryIp: `10.200.0.${10 + i}`,
+        provisional: true,
+        firstSeen: ts(now - 3 * H),
+        lastSeen: ts(now - 15 * 60_000),
+        sources: [Source.ZEEK],
+      });
+      devices.push(d);
+      conv(d, all[1]![1 + i]!, 445, 'smb');
+    }
+  };
+  const lazySites = new Map<string, () => void>([
+    ['site-20k', () => synth('site-20k', 'h', 40, 500)],
+    ['site-big', bigPlant],
+  ]);
   const ensureSite = (siteId: string) => {
     const build = lazySites.get(siteId);
     if (build) {
