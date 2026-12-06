@@ -169,9 +169,14 @@ func (b *batch) resolve(ctx context.Context, ids []ident.ID, obsZone *zoneInfo, 
 	}
 	// A collector bound to a zone has no say over other zones (F-01, F-19).
 	auth := b.authoritative(scoped)
-	conflict := false
+	conflict, takeover := false, false
+	if mode == identitySighting && auth && len(matches) > 0 {
+		if takeover, err = b.endpointTakeover(ctx, scoped, matches, effective); err != nil {
+			return "", err
+		}
+	}
 	if b.col.ZoneID != "" {
-		verdict, device, err := b.zoneCheck(ctx, scoped, matches, auth)
+		verdict, device, err := b.zoneCheck(ctx, scoped, matches, auth, takeover)
 		if err != nil {
 			return "", err
 		}
@@ -193,7 +198,7 @@ func (b *batch) resolve(ctx context.Context, ids []ident.ID, obsZone *zoneInfo, 
 		if target == "" || err != nil || mode != identitySighting || (!auth && !conflict) {
 			return
 		}
-		err = b.claim(ctx, b.survivor(target), effective, conflict)
+		err = b.claim(ctx, b.survivor(target), effective, conflict, takeover, at)
 	}()
 	// Fast path: everything is known and points to one device.
 	if len(matches) == len(scoped) {
@@ -716,8 +721,9 @@ const (
 // (each by an address of its own zone), the conflict goes to review with
 // both claims and the device stays where it is. device names the existing
 // device the sighting would have changed (matched by the strongest
-// identifier).
-func (b *batch) zoneCheck(ctx context.Context, scoped []scopedID, matches []identRow, auth bool) (zoneVerdict, string, error) {
+// identifier). A link-endpoint placeholder the sighting may take over
+// (takeover, F-49) is the collector's own.
+func (b *batch) zoneCheck(ctx context.Context, scoped []scopedID, matches []identRow, auth, takeover bool) (zoneVerdict, string, error) {
 	own := b.site.byID[b.col.ZoneID]
 	best := ""
 	if len(matches) > 0 {
@@ -741,7 +747,7 @@ func (b *batch) zoneCheck(ctx context.Context, scoped []scopedID, matches []iden
 			return zoneForeign, best, nil
 		}
 	}
-	if len(matches) == 0 {
+	if len(matches) == 0 || takeover {
 		return zoneOwn, "", nil
 	}
 	devices := make([]string, 0, len(matches))
@@ -812,33 +818,90 @@ func (b *batch) createUnplaced(ctx context.Context, at time.Time) (string, error
 //     human applies one of the claims (b.reviewed);
 //   - a second claim with authority from another zone (conflict) puts the
 //     device under review;
-//   - otherwise the device is placed: a placeholder or an unplaced device
-//     takes the zone of the sighting, and the collector becomes its claimant.
-func (b *batch) claim(ctx context.Context, device, zone string, conflict bool) error {
-	var pending bool
-	var placedIn *string
-	if err := b.tx.QueryRow(ctx, `select conflict_pending, case when zone_authoritative and claimed_by is distinct from $2 then coalesce(zone_id::text, '') end
-		from devices where id = $1`, device, b.col.ID).Scan(&pending, &placedIn); err != nil {
+//   - otherwise the device is placed: a placeholder, an unplaced device or a
+//     link-endpoint placeholder the sighting takes over (takeover, F-49)
+//     takes the zone of the sighting, and the collector becomes its
+//     claimant. A move out of another zone is recorded (recordZoneMove).
+func (b *batch) claim(ctx context.Context, device, zone string, conflict, takeover bool, at time.Time) error {
+	var pending, placeholder bool
+	var placedIn, from *string
+	if err := b.tx.QueryRow(ctx, `select conflict_pending, case when zone_authoritative and claimed_by is distinct from $2 then coalesce(zone_id::text, '') end,
+		zone_id::text, unplaced or placeholder
+		from devices where id = $1`, device, b.col.ID).Scan(&pending, &placedIn, &from, &placeholder); err != nil {
 		return fmt.Errorf("read device placement: %w", err)
 	}
 	// A site-wide claim that places the device by an address of another zone
 	// than the one another collector placed it in is a conflicting claim too.
-	if b.col.ZoneID == "" && placedIn != nil && zone != "" && *placedIn != zone {
+	if b.col.ZoneID == "" && placedIn != nil && zone != "" && *placedIn != zone && !takeover {
 		conflict = true
 	}
 	if (pending || conflict) && !b.reviewed {
 		return b.markConflict(ctx, device, !pending)
 	}
 	if _, err := b.tx.Exec(ctx, `update devices set zone_authoritative = true, claimed_by = $2, placement_migrated = false,
-		zone_id = case when unplaced or placeholder or conflict_pending then nullif($3, '')::uuid else zone_id end,
+		zone_id = case when $4 or unplaced or placeholder or conflict_pending then nullif($3, '')::uuid else zone_id end,
 		unplaced = false, placeholder = false, conflict_pending = false,
 		provisional = case when conflict_pending then false else provisional end
-		where id = $1 and (not zone_authoritative or claimed_by is distinct from $2 or placement_migrated or unplaced or placeholder or conflict_pending)`,
-		device, b.col.ID, zone); err != nil {
+		where id = $1 and ($4 or not zone_authoritative or claimed_by is distinct from $2 or placement_migrated or unplaced or placeholder or conflict_pending)`,
+		device, b.col.ID, zone, takeover); err != nil {
 		return fmt.Errorf("establish device zone: %w", err)
 	}
 	b.dirty[device] = struct{}{}
+	if (takeover || placeholder) && !pending && from != nil && zone != "" && *from != zone {
+		return b.recordZoneMove(ctx, device, *from, zone, at)
+	}
 	return nil
+}
+
+// endpointTakeover reports whether an authoritative sighting may take over
+// the devices it matched in another zone (F-49): each holds nothing but MAC
+// addresses (what a link end names: an LLDP neighbour, a MAC-table entry)
+// and no fact, is not under review, and the sighting carries an address of
+// the zone it would place the device in. Such a device was placed by a
+// switch's tables, not described; nothing is deleted, the move is recorded.
+func (b *batch) endpointTakeover(ctx context.Context, scoped []scopedID, matches []identRow, zone string) (bool, error) {
+	if zone == "" {
+		return false, nil
+	}
+	addressed := false
+	for _, id := range scoped {
+		addressed = addressed || (id.Kind == ident.IP && id.zone == zone)
+	}
+	if !addressed {
+		return false, nil
+	}
+	devices := make([]string, 0, len(matches))
+	for _, m := range matches {
+		devices = append(devices, m.device)
+	}
+	var ok *bool
+	if err := b.tx.QueryRow(ctx, `select bool_and(d.zone_id is distinct from $2::uuid and not d.conflict_pending
+			and not exists (select 1 from identifiers i where i.device_id = d.id and i.kind <> 'mac')
+			and not exists (select 1 from attributes a where a.device_id = d.id))
+		from devices d where d.id = any($1::uuid[])`, devices, zone).Scan(&ok); err != nil {
+		return false, fmt.Errorf("check link-endpoint placeholders: %w", err)
+	}
+	return ok != nil && *ok, nil
+}
+
+// recordZoneMove records that an authoritative sighting moved a device
+// first placed by a switch's tables into its own zone (F-49): a merge
+// decision (action move, detail kind "zone") and its identity.moved event.
+func (b *batch) recordZoneMove(ctx context.Context, device, from, to string, at time.Time) error {
+	name := ""
+	if z := b.site.byID[to]; z != nil {
+		name = z.name
+	}
+	var decision int64
+	if err := b.tx.QueryRow(ctx, `insert into merge_decisions (action, device_a, detail, reason, decided_by)
+		values ('move', $1, $2, 'placed in its own zone: it was known only as the end of a link from another zone', 'auto') returning id`, device,
+		map[string]any{"kind": "zone", "value": name, "from_zone_id": from, "zone_id": to, "collector_id": b.col.ID}).Scan(&decision); err != nil {
+		return fmt.Errorf("record zone move: %w", err)
+	}
+	return changes.Identity(ctx, b.tx, changes.IdentityEvent{
+		Kind: "identity.moved", DecisionID: decision, DeviceID: device, DecidedBy: "auto",
+		Field: "zone", Value: name, CollectorID: b.col.ID, At: at,
+	})
 }
 
 // markConflict puts a device under conflicting-authority review (F-19,

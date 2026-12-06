@@ -129,6 +129,16 @@ var rules = []rule{
 	},
 	{
 		[]string{"identity.moved"},
+		func(s Subject) bool { return s.Field == "zone" && s.ZoneKind == "ot" },
+		Notice, "A device known only from another zone's switch tables was placed in this OT zone.",
+	},
+	{
+		[]string{"identity.moved"},
+		func(s Subject) bool { return s.Field == "zone" },
+		Info, "A device known only from another zone's switch tables was placed in its own zone.",
+	},
+	{
+		[]string{"identity.moved"},
 		func(s Subject) bool { return s.ZoneKind == "ot" },
 		Notice, "An address moved between devices in an OT zone.",
 	},

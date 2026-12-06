@@ -164,7 +164,7 @@ func identity(ctx context.Context, db DB, ev IdentityEvent, actor string, backfi
 		return fmt.Errorf("record identity change: %w", err)
 	}
 	manual := ev.DecidedBy != "" && ev.DecidedBy != "auto"
-	sev, why := Rate(ev.Kind, Subject{ZoneKind: zoneKind, DeviceKind: kind, Manual: manual})
+	sev, why := Rate(ev.Kind, Subject{ZoneKind: zoneKind, DeviceKind: kind, Manual: manual, Field: ev.Field})
 	at := ev.At
 	if at.IsZero() {
 		at = time.Now()
