@@ -220,9 +220,9 @@ func (s changeService) ListChanges(ctx context.Context, req *connect.Request[sca
 		return nil, err
 	}
 	where := strings.Join(conds, " and ")
-	var total int
+	var total int64
 	if err := a.pool.QueryRow(ctx, "select count(*) from (select 1 from change_events e where "+where+" limit "+
-		strconv.Itoa(changesTotalCap)+") x", args...).Scan(&total); err != nil {
+		strconv.Itoa(changesTotalCap+1)+") x", args...).Scan(&total); err != nil {
 		return nil, a.internal(ctx, "list changes", err)
 	}
 	pageWhere := where
@@ -249,7 +249,7 @@ func (s changeService) ListChanges(ctx context.Context, req *connect.Request[sca
 	if err != nil {
 		return nil, a.internal(ctx, "list changes", err)
 	}
-	resp := &scanitv1.ListChangesResponse{Total: uint32(total), SeenThrough: strconv.FormatInt(cur, 10)} //nolint:gosec // capped
+	resp := &scanitv1.ListChangesResponse{Total: capped(total), TotalCapped: total > changesTotalCap, SeenThrough: strconv.FormatInt(cur, 10)}
 	if len(list) > size {
 		list = list[:size]
 		resp.NextPageToken = encodeChangesToken(list[len(list)-1].id, hash)
@@ -421,16 +421,20 @@ func (s changeService) CountChanges(ctx context.Context, req *connect.Request[sc
 		resp.SeenAt = ts(at)
 	}
 	var total, crit, warn, notice, open, latest int64
-	if err := a.pool.QueryRow(ctx, `select count(*), count(*) filter (where severity = 3), count(*) filter (where severity = 2),
-			count(*) filter (where severity = 1)
-		from (select e.severity from change_events e where e.site_id = `+siteArg+` and `+unseen+`
+	// Each count is bounded on its own, one past the cap to tell "10000"
+	// from "more", so a capped total does not starve the severities.
+	unseenRows := func(severity string) string {
+		return `(select count(*) from (select 1 from change_events e where e.site_id = ` + siteArg + ` and ` + unseen + severity + `
 			and not exists (select 1 from change_triage t where t.event_id = e.id and t.state = 'expected')
-			limit `+strconv.Itoa(changesTotalCap)+`) x`, args...).Scan(&total, &crit, &warn, &notice); err != nil {
+			limit ` + strconv.Itoa(changesTotalCap+1) + `) x)`
+	}
+	if err := a.pool.QueryRow(ctx, `select `+unseenRows("")+`, `+unseenRows(" and e.severity = 3")+`, `+
+		unseenRows(" and e.severity = 2")+`, `+unseenRows(" and e.severity = 1"), args...).Scan(&total, &crit, &warn, &notice); err != nil {
 		return nil, a.internal(ctx, "count changes", err)
 	}
 	if err := a.pool.QueryRow(ctx, `select count(*) from (select 1 from change_events e where e.site_id = $1 and e.severity >= 2
 			and e.recorded_at > now() - interval '30 days'
-			and not exists (select 1 from change_triage t where t.event_id = e.id) limit `+strconv.Itoa(changesTotalCap)+`) x`, site).Scan(&open); err != nil {
+			and not exists (select 1 from change_triage t where t.event_id = e.id) limit `+strconv.Itoa(changesTotalCap+1)+`) x`, site).Scan(&open); err != nil {
 		return nil, a.internal(ctx, "count changes", err)
 	}
 	if err := a.pool.QueryRow(ctx, "select coalesce(max(id), 0) from change_events where site_id = $1", site).Scan(&latest); err != nil {
@@ -438,6 +442,8 @@ func (s changeService) CountChanges(ctx context.Context, req *connect.Request[sc
 	}
 	resp.Unseen, resp.UnseenCritical, resp.UnseenWarning, resp.UnseenNotice, resp.OpenTriage =
 		capped(total), capped(crit), capped(warn), capped(notice), capped(open)
+	resp.UnseenCapped, resp.UnseenCriticalCapped, resp.UnseenWarningCapped, resp.UnseenNoticeCapped, resp.OpenTriageCapped =
+		total > changesTotalCap, crit > changesTotalCap, warn > changesTotalCap, notice > changesTotalCap, open > changesTotalCap
 	resp.LatestId = strconv.FormatInt(latest, 10)
 	return connect.NewResponse(resp), nil
 }

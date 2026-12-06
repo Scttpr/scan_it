@@ -25,6 +25,11 @@ export function formatCount(v: bigint | number | undefined): string {
   return `${(n / 1e9).toFixed(1)}G`;
 }
 
+/** An exact count, or a lower bound when the server stopped counting ("10,000+"). */
+export function formatAtLeast(n: number, capped?: boolean): string {
+  return `${n.toLocaleString('en')}${capped ? '+' : ''}`;
+}
+
 export function tsToMs(ts: Timestamp | undefined): number | undefined {
   if (!ts) return undefined;
   return Number(ts.seconds) * 1000 + Math.floor(ts.nanos / 1e6);

@@ -96,6 +96,7 @@ message ListChangesResponse {
   string next_page_token = 2;
   uint32 total = 3; // capped at 10000
   string seen_through = 4; // the caller's cursor ("0" when none)
+  bool total_capped = 5; // more than 10000 match: total is a lower bound
 }
 
 message CountChangesRequest {
@@ -111,6 +112,12 @@ message CountChangesResponse {
   string seen_through = 6;
   string latest_id = 7; // newest event id in the site ("0" when empty)
   google.protobuf.Timestamp seen_at = 8; // when the cursor last moved
+  // Each count stops at 10000; these say it stopped (show "10000+").
+  bool unseen_capped = 9;
+  bool unseen_critical_capped = 10;
+  bool unseen_warning_capped = 11;
+  bool unseen_notice_capped = 12;
+  bool open_triage_capped = 13;
 }
 
 message MarkChangesSeenRequest {

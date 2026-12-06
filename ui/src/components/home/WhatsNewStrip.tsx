@@ -30,7 +30,7 @@ import { cellTerms, encodeCell } from '@/components/flows/matrix';
 import { Badge, errorMessage } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import type { Change } from '@/gen/scanit/v1/changes_pb';
-import { formatDateTime, formatRelative } from '@/lib/format';
+import { formatAtLeast, formatDateTime, formatRelative } from '@/lib/format';
 import { formatTerm } from '@/lib/filter/tokenize';
 import type { SinceSpec, UseSince } from '@/lib/since';
 import { SINCE_CHOICES, sinceLink } from '@/lib/since';
@@ -40,7 +40,7 @@ import type { VerdictTone } from './answers';
 import { useZones } from '@/api/queries';
 
 import { useWithGlobal } from './QuestionCard';
-import type { WhatsNewState } from './useWhatsNew';
+import type { TileCount, TileKey, WhatsNewState } from './useWhatsNew';
 import type { WhatsNew } from './whatsNew';
 
 /** Heading of the strip for a cut-off. */
@@ -54,7 +54,7 @@ export function sinceHeading(s: Pick<UseSince, 'spec' | 'fallback' | 'lastVisit'
       ? {
           title: 'New in the last 7 days',
           empty: 'Nothing new in the last 7 days',
-          detail: 'no earlier visit recorded',
+          detail: 'no earlier visit recorded, so the last 7 days are counted',
         }
       : {
           title: 'Since your last visit',
@@ -110,23 +110,32 @@ interface TileProps {
   /** Flag next to the count, e.g. "2 in OT". */
   flag?: { text: string; tone: 'danger' | 'warn' | 'ot' };
   children?: ReactNode;
-  capped?: boolean;
+  /** `count` is a lower bound: shown "N+", and a 0 is "not counted", never "nothing new". */
+  atLeast?: boolean;
 }
 
-function Tile({ id, icon, count, one, many, tone, to, flag, children, capped }: TileProps) {
+const tileCount = (t: TileCount) => ({ count: t.count, atLeast: t.atLeast });
+
+function Tile({ id, icon, count, one, many, tone, to, flag, children, atLeast }: TileProps) {
   const withGlobal = useWithGlobal();
-  const zero = count === 0;
-  const noun = count === 1 ? one : many;
+  const uncounted = count === 0 && !!atLeast;
+  const zero = count === 0 && !atLeast;
+  const noun = count === 1 && !atLeast ? one : many;
   return (
     <li
       data-testid={`new-${id}`}
       data-count={count}
+      data-at-least={atLeast || undefined}
       className={cn('flex min-w-0 flex-col gap-1.5 px-4 py-3', zero && 'opacity-80')}
     >
       <Link
         to={withGlobal(to)}
         className="group flex min-w-0 items-baseline gap-2 rounded-sm"
-        aria-label={`${count}${capped ? '+' : ''} ${noun}: show them`}
+        aria-label={
+          uncounted
+            ? `${many}: not counted here, show them`
+            : `${formatAtLeast(count, atLeast)} ${noun}: show them`
+        }
       >
         <span className="self-center text-muted [&_svg]:size-4" aria-hidden>
           {zero ? <Check className="text-ok" /> : icon}
@@ -134,11 +143,10 @@ function Tile({ id, icon, count, one, many, tone, to, flag, children, capped }: 
         <span
           className={cn(
             'text-2xl leading-8 font-semibold tracking-tight tabular-nums',
-            zero ? 'text-muted' : TONE_NUM[tone],
+            zero || uncounted ? 'text-muted' : TONE_NUM[tone],
           )}
         >
-          {count.toLocaleString('en')}
-          {capped && '+'}
+          {uncounted ? '?' : formatAtLeast(count, atLeast)}
         </span>
         <span className="min-w-0 truncate text-sm font-medium text-fg group-hover:underline">{noun}</span>
         {flag && !zero && (
@@ -154,7 +162,11 @@ function Tile({ id, icon, count, one, many, tone, to, flag, children, capped }: 
           />
         )}
       </Link>
-      {!zero && children && <div className="min-w-0 text-xs text-muted">{children}</div>}
+      {uncounted ? (
+        <p className="min-w-0 text-xs text-muted">Too many changes in this window to count them here.</p>
+      ) : (
+        !zero && children && <div className="min-w-0 text-xs text-muted">{children}</div>
+      )}
     </li>
   );
 }
@@ -187,8 +199,18 @@ function ChipLink({
 
 const More = ({ n }: { n: number }) => (n > 0 ? <span className="text-xs text-muted">+{n} more</span> : null);
 
-function Tiles({ data, spec, capped }: { data: WhatsNew; spec: SinceSpec; capped: boolean }) {
+function Tiles({
+  data,
+  spec,
+  tiles,
+}: {
+  data: WhatsNew;
+  spec: SinceSpec;
+  tiles: Record<TileKey, TileCount>;
+}) {
   const { devices, crossings, externals, paths } = data;
+  // The flags are counted on the rows read: a lower bound when the tile counts more.
+  const plus = (k: TileKey) => (tiles[k].atLeast || tiles[k].count > data[k].total ? '+' : '');
   const link = (to: string) => sinceLink(to, spec);
   const kinds = devices.byKind.slice(0, 3);
   const pairs = crossings.pairs.slice(0, 2);
@@ -203,13 +225,12 @@ function Tiles({ data, spec, capped }: { data: WhatsNew; spec: SinceSpec; capped
       <Tile
         id="devices"
         icon={<Sparkles />}
-        count={devices.total}
+        {...tileCount(tiles.devices)}
         one="new device"
         many="new devices"
         tone={devices.ot ? 'warn' : 'neutral'}
         to={link('/devices')}
-        flag={devices.ot ? { text: `${devices.ot} OT`, tone: 'ot' } : undefined}
-        capped={capped}
+        flag={devices.ot ? { text: `${devices.ot}${plus('devices')} OT`, tone: 'ot' } : undefined}
       >
         <span className="flex flex-wrap items-center gap-1">
           {kinds.map((k) => (
@@ -239,19 +260,18 @@ function Tiles({ data, spec, capped }: { data: WhatsNew; spec: SinceSpec; capped
       <Tile
         id="crossings"
         icon={<Waypoints />}
-        count={crossings.total}
+        {...tileCount(tiles.crossings)}
         one="new zone crossing"
         many="new zone crossings"
         tone={crossings.violations ? 'danger' : crossings.reviews ? 'warn' : 'neutral'}
         to={mapLink}
         flag={
           crossings.violations
-            ? { text: `${crossings.violations} against policy`, tone: 'danger' }
+            ? { text: `${crossings.violations}${plus('crossings')} against policy`, tone: 'danger' }
             : crossings.reviews
-              ? { text: `${crossings.reviews} to review`, tone: 'warn' }
+              ? { text: `${crossings.reviews}${plus('crossings')} to review`, tone: 'warn' }
               : undefined
         }
-        capped={capped}
       >
         <ul className="flex flex-col gap-1" aria-label="New zone crossings">
           {pairs.map((p) => {
@@ -289,13 +309,16 @@ function Tiles({ data, spec, capped }: { data: WhatsNew; spec: SinceSpec; capped
       <Tile
         id="externals"
         icon={<Globe />}
-        count={externals.total}
+        {...tileCount(tiles.externals)}
         one="new external peer"
         many="new external peers"
         tone={externals.fromOt ? 'danger' : 'neutral'}
         to={link('/external')}
-        flag={externals.fromOt ? { text: `${externals.fromOt} from OT`, tone: 'danger' } : undefined}
-        capped={capped}
+        flag={
+          externals.fromOt
+            ? { text: `${externals.fromOt}${plus('externals')} from OT`, tone: 'danger' }
+            : undefined
+        }
       >
         <span className="flex flex-col gap-0.5">
           {exts.map((x) => (
@@ -321,13 +344,12 @@ function Tiles({ data, spec, capped }: { data: WhatsNew; spec: SinceSpec; capped
       <Tile
         id="paths"
         icon={<KeyRound />}
-        count={paths.total}
+        {...tileCount(tiles.paths)}
         one="new vendor path"
         many="new vendor paths"
         tone={paths.ot ? 'danger' : paths.total ? 'warn' : 'neutral'}
         to={link(`/flows?view=table&q=${encodeURIComponent('class:third_party')}`)}
-        flag={paths.ot ? { text: `${paths.ot} into OT`, tone: 'danger' } : undefined}
-        capped={capped}
+        flag={paths.ot ? { text: `${paths.ot}${plus('paths')} into OT`, tone: 'danger' } : undefined}
       >
         <span className="flex flex-col gap-0.5">
           {vend.map((p) => (
@@ -393,7 +415,8 @@ export function WhatsNewStrip({ since, state }: { since: UseSince; state: WhatsN
   const ready = state.status === 'ready' ? state : undefined;
   const sev = ready?.severities;
   const worth = sev ? sev.critical + sev.warning + sev.notice : 0;
-  const empty = !!ready && ready.data.empty && worth === 0;
+  const empty =
+    !!ready && ready.data.empty && worth === 0 && Object.values(ready.tiles).every((t) => !t.atLeast);
   const lastVisit = since.spec === 'lastvisit';
   const mapLink = sinceLink('/map?lens=new', since.spec, false);
   const changesLink = lastVisit ? '/changes?unseen=1' : '/changes';
@@ -428,9 +451,19 @@ export function WhatsNewStrip({ since, state }: { since: UseSince; state: WhatsN
         </h2>
         {ready && worth > 0 && sev && (
           <span className="flex flex-wrap items-center gap-1.5" data-testid="whats-new-severity">
-            {sev.critical > 0 && <SeverityPill severity="critical" count={sev.critical} />}
-            {sev.warning > 0 && <SeverityPill severity="warning" count={sev.warning} />}
-            {sev.notice > 0 && <SeverityPill severity="notice" count={sev.notice} />}
+            {sev.critical > 0 && (
+              <SeverityPill
+                severity="critical"
+                count={sev.critical}
+                capped={ready.severitiesCapped.critical}
+              />
+            )}
+            {sev.warning > 0 && (
+              <SeverityPill severity="warning" count={sev.warning} capped={ready.severitiesCapped.warning} />
+            )}
+            {sev.notice > 0 && (
+              <SeverityPill severity="notice" count={sev.notice} capped={ready.severitiesCapped.notice} />
+            )}
           </span>
         )}
         {ready?.fetching && <span className="text-xs text-muted">updating…</span>}
@@ -442,7 +475,7 @@ export function WhatsNewStrip({ since, state }: { since: UseSince; state: WhatsN
           >
             <History size={13} aria-hidden />
             {lastVisit && ready.total > 0
-              ? `Open ${ready.total.toLocaleString('en')} ${ready.total === 1 ? 'change' : 'changes'}`
+              ? `Open ${formatAtLeast(ready.total, ready.totalCapped)} ${ready.total === 1 && !ready.totalCapped ? 'change' : 'changes'}`
               : 'Open Changes'}
           </Link>
         )}
@@ -503,7 +536,13 @@ export function WhatsNewStrip({ since, state }: { since: UseSince; state: WhatsN
             ` ${ready.data.digested.toLocaleString('en')} routine new ${ready.data.digested === 1 ? 'conversation was' : 'conversations were'} counted.`}
         </p>
       )}
-      {ready && !empty && <Tiles data={ready.data} spec={since.spec} capped={ready.capped} />}
+      {ready && !empty && <Tiles data={ready.data} spec={since.spec} tiles={ready.tiles} />}
+      {ready && !empty && ready.read < ready.total && (
+        <p className="border-t border-border px-4 py-1.5 text-xs text-muted" data-testid="whats-new-sampled">
+          Read the newest {ready.read.toLocaleString('en')} of {formatAtLeast(ready.total, ready.totalCapped)}{' '}
+          changes: counts marked + are lower bounds, and the examples come from those changes.
+        </p>
+      )}
       {ready && !empty && ready.top.length > 0 && (
         <TopChanges changes={ready.top} ctx={ctx} more={changesLink} />
       )}

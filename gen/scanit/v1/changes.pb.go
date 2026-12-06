@@ -461,8 +461,9 @@ type ListChangesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Changes       []*Change              `protobuf:"bytes,1,rep,name=changes,proto3" json:"changes,omitempty"`
 	NextPageToken string                 `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
-	Total         uint32                 `protobuf:"varint,3,opt,name=total,proto3" json:"total,omitempty"`                               // capped at 10000
-	SeenThrough   string                 `protobuf:"bytes,4,opt,name=seen_through,json=seenThrough,proto3" json:"seen_through,omitempty"` // the caller's cursor ("0" when none)
+	Total         uint32                 `protobuf:"varint,3,opt,name=total,proto3" json:"total,omitempty"`                                // capped at 10000
+	SeenThrough   string                 `protobuf:"bytes,4,opt,name=seen_through,json=seenThrough,proto3" json:"seen_through,omitempty"`  // the caller's cursor ("0" when none)
+	TotalCapped   bool                   `protobuf:"varint,5,opt,name=total_capped,json=totalCapped,proto3" json:"total_capped,omitempty"` // more than 10000 match: total is a lower bound
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -525,6 +526,13 @@ func (x *ListChangesResponse) GetSeenThrough() string {
 	return ""
 }
 
+func (x *ListChangesResponse) GetTotalCapped() bool {
+	if x != nil {
+		return x.TotalCapped
+	}
+	return false
+}
+
 type CountChangesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SiteId        string                 `protobuf:"bytes,1,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
@@ -579,8 +587,14 @@ type CountChangesResponse struct {
 	SeenThrough    string                 `protobuf:"bytes,6,opt,name=seen_through,json=seenThrough,proto3" json:"seen_through,omitempty"`
 	LatestId       string                 `protobuf:"bytes,7,opt,name=latest_id,json=latestId,proto3" json:"latest_id,omitempty"` // newest event id in the site ("0" when empty)
 	SeenAt         *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=seen_at,json=seenAt,proto3" json:"seen_at,omitempty"`       // when the cursor last moved
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Each count stops at 10000; these say it stopped (show "10000+").
+	UnseenCapped         bool `protobuf:"varint,9,opt,name=unseen_capped,json=unseenCapped,proto3" json:"unseen_capped,omitempty"`
+	UnseenCriticalCapped bool `protobuf:"varint,10,opt,name=unseen_critical_capped,json=unseenCriticalCapped,proto3" json:"unseen_critical_capped,omitempty"`
+	UnseenWarningCapped  bool `protobuf:"varint,11,opt,name=unseen_warning_capped,json=unseenWarningCapped,proto3" json:"unseen_warning_capped,omitempty"`
+	UnseenNoticeCapped   bool `protobuf:"varint,12,opt,name=unseen_notice_capped,json=unseenNoticeCapped,proto3" json:"unseen_notice_capped,omitempty"`
+	OpenTriageCapped     bool `protobuf:"varint,13,opt,name=open_triage_capped,json=openTriageCapped,proto3" json:"open_triage_capped,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *CountChangesResponse) Reset() {
@@ -667,6 +681,41 @@ func (x *CountChangesResponse) GetSeenAt() *timestamppb.Timestamp {
 		return x.SeenAt
 	}
 	return nil
+}
+
+func (x *CountChangesResponse) GetUnseenCapped() bool {
+	if x != nil {
+		return x.UnseenCapped
+	}
+	return false
+}
+
+func (x *CountChangesResponse) GetUnseenCriticalCapped() bool {
+	if x != nil {
+		return x.UnseenCriticalCapped
+	}
+	return false
+}
+
+func (x *CountChangesResponse) GetUnseenWarningCapped() bool {
+	if x != nil {
+		return x.UnseenWarningCapped
+	}
+	return false
+}
+
+func (x *CountChangesResponse) GetUnseenNoticeCapped() bool {
+	if x != nil {
+		return x.UnseenNoticeCapped
+	}
+	return false
+}
+
+func (x *CountChangesResponse) GetOpenTriageCapped() bool {
+	if x != nil {
+		return x.OpenTriageCapped
+	}
+	return false
 }
 
 type MarkChangesSeenRequest struct {
@@ -1303,14 +1352,15 @@ const file_scanit_v1_changes_proto_rawDesc = "" +
 	"\tdevice_id\x18\a \x01(\tR\bdeviceId\x12\x1b\n" +
 	"\tpage_size\x18\b \x01(\rR\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\t \x01(\tR\tpageToken\"\xa3\x01\n" +
+	"page_token\x18\t \x01(\tR\tpageToken\"\xc6\x01\n" +
 	"\x13ListChangesResponse\x12+\n" +
 	"\achanges\x18\x01 \x03(\v2\x11.scanit.v1.ChangeR\achanges\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x12\x14\n" +
 	"\x05total\x18\x03 \x01(\rR\x05total\x12!\n" +
-	"\fseen_through\x18\x04 \x01(\tR\vseenThrough\".\n" +
+	"\fseen_through\x18\x04 \x01(\tR\vseenThrough\x12!\n" +
+	"\ftotal_capped\x18\x05 \x01(\bR\vtotalCapped\".\n" +
 	"\x13CountChangesRequest\x12\x17\n" +
-	"\asite_id\x18\x01 \x01(\tR\x06siteId\"\xb9\x02\n" +
+	"\asite_id\x18\x01 \x01(\tR\x06siteId\"\xa8\x04\n" +
 	"\x14CountChangesResponse\x12\x16\n" +
 	"\x06unseen\x18\x01 \x01(\rR\x06unseen\x12'\n" +
 	"\x0funseen_critical\x18\x02 \x01(\rR\x0eunseenCritical\x12%\n" +
@@ -1320,7 +1370,13 @@ const file_scanit_v1_changes_proto_rawDesc = "" +
 	"\runseen_notice\x18\x05 \x01(\rR\funseenNotice\x12!\n" +
 	"\fseen_through\x18\x06 \x01(\tR\vseenThrough\x12\x1b\n" +
 	"\tlatest_id\x18\a \x01(\tR\blatestId\x123\n" +
-	"\aseen_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x06seenAt\"P\n" +
+	"\aseen_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x06seenAt\x12#\n" +
+	"\runseen_capped\x18\t \x01(\bR\funseenCapped\x124\n" +
+	"\x16unseen_critical_capped\x18\n" +
+	" \x01(\bR\x14unseenCriticalCapped\x122\n" +
+	"\x15unseen_warning_capped\x18\v \x01(\bR\x13unseenWarningCapped\x120\n" +
+	"\x14unseen_notice_capped\x18\f \x01(\bR\x12unseenNoticeCapped\x12,\n" +
+	"\x12open_triage_capped\x18\r \x01(\bR\x10openTriageCapped\"P\n" +
 	"\x16MarkChangesSeenRequest\x12\x17\n" +
 	"\asite_id\x18\x01 \x01(\tR\x06siteId\x12\x1d\n" +
 	"\n" +

@@ -6,6 +6,7 @@ import { Circle, CircleDot, TriangleAlert } from 'lucide-react';
 
 import type { ChangeSeverity } from '@/gen/scanit/v1/changes_pb';
 import { cn } from '@/lib/cn';
+import { formatAtLeast } from '@/lib/format';
 
 import type { SeverityKey } from './feed';
 import { severityMeta } from './feed';
@@ -68,10 +69,13 @@ export function SeverityMark({
 export function SeverityPill({
   severity,
   count,
+  capped,
   className,
 }: {
   severity: SeverityKey;
   count: number;
+  /** The server stopped counting: `count` is a lower bound. */
+  capped?: boolean;
   className?: string;
 }) {
   const m = severityMeta(severity);
@@ -85,7 +89,7 @@ export function SeverityPill({
       data-severity={m.key}
     >
       <SeverityIcon severity={m.key} size={12} />
-      {count.toLocaleString('en')} {count === 1 ? m.one : m.many}
+      {formatAtLeast(count, capped)} {count === 1 && !capped ? m.one : m.many}
     </span>
   );
 }

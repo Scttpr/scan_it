@@ -11,7 +11,7 @@ import { CheckCheck, History, Inbox } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { CHANGE_TOTAL_CAP, changeFeedAvailable, useChangeCounts, useChanges } from '@/api/changes';
+import { changeFeedAvailable, useChangeCounts, useChanges } from '@/api/changes';
 import { useZones } from '@/api/queries';
 import { stepIndex } from '@/components/assess/logic';
 import { useTriage } from '@/components/assess/useTriage';
@@ -37,7 +37,7 @@ import { DetailHost } from '@/components/DetailHost';
 import { useWithGlobal } from '@/components/home/QuestionCard';
 import { PageBody, PageFrame } from '@/components/page/PageFrame';
 import { Button, EmptyState, ErrorState, errorMessage, Kbd, LoadingState, Spinner } from '@/components/ui';
-import { formatDateTime, tsToMs } from '@/lib/format';
+import { formatAtLeast, formatDateTime, tsToMs } from '@/lib/format';
 import { useSite } from '@/lib/site';
 import { useUrlState } from '@/lib/url';
 
@@ -62,6 +62,23 @@ function KeysHint() {
           {label}
         </span>
       ))}
+    </span>
+  );
+}
+
+/**
+ * Changes of one day among the loaded rows. The oldest loaded day may go on past the last
+ * page: its count is then what is loaded so far, and says so.
+ */
+function DayCount({ n, partial }: { n: number; partial: boolean }) {
+  return (
+    <span
+      className="ml-2 font-normal tracking-normal normal-case tabular-nums"
+      title={partial ? 'Counted on the loaded changes: load more to count the whole day' : undefined}
+    >
+      {partial
+        ? `${n.toLocaleString('en')} loaded so far`
+        : `${n.toLocaleString('en')} ${n === 1 ? 'change' : 'changes'}`}
     </span>
   );
 }
@@ -216,16 +233,14 @@ export function ChangesPage() {
     body = (
       <PageBody className="max-w-5xl">
         <div ref={top} aria-hidden className="h-px" />
-        {groups.map((g) => (
+        {groups.map((g, gi) => (
           <section key={g.key} aria-labelledby={`day-${g.key}`} className="mb-4">
             <h2
               id={`day-${g.key}`}
               className="sticky top-0 z-[1] -mx-1 mb-1 bg-bg/95 px-1 py-1 text-2xs font-semibold tracking-wider text-muted uppercase backdrop-blur"
             >
               {g.label}
-              <span className="ml-2 font-normal tracking-normal normal-case tabular-nums">
-                {g.changes.length.toLocaleString('en')} {g.changes.length === 1 ? 'change' : 'changes'}
-              </span>
+              <DayCount n={g.changes.length} partial={gi === groups.length - 1 && !!feed.hasNextPage} />
             </h2>
             <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface shadow-xs">
               {g.changes.map((c) => {
@@ -260,8 +275,8 @@ export function ChangesPage() {
         ))}
         <div className="flex items-center justify-center gap-3 py-2 text-sm text-muted">
           <span className="tabular-nums">
-            {rows.length.toLocaleString('en')} of {total.toLocaleString('en')}
-            {total >= CHANGE_TOTAL_CAP ? '+' : ''} {total === 1 ? 'change' : 'changes'}
+            {rows.length.toLocaleString('en')} of {formatAtLeast(total, first?.totalCapped)}{' '}
+            {total === 1 && !first?.totalCapped ? 'change' : 'changes'}
           </span>
           {feed.hasNextPage && (
             <Button size="sm" onClick={() => void feed.fetchNextPage()} disabled={feed.isFetchingNextPage}>
@@ -305,6 +320,7 @@ export function ChangesPage() {
             onUnseenOnly={(on) => patch({ [UNSEEN_PARAM]: on ? '1' : null }, { replace: true })}
             onClear={() => patch({ q: null, [UNSEEN_PARAM]: null }, { replace: true })}
             unseenCount={unseenAll}
+            unseenCapped={counts.data?.unseenCapped}
             zones={zones.data ?? []}
             counts={facetCounts}
             note={
@@ -323,12 +339,24 @@ export function ChangesPage() {
                     New since your last visit
                     {seenAt ? <span className="tabular-nums"> ({formatDateTime(seenAt)})</span> : null}:
                   </span>
-                  <SeverityPill severity="critical" count={badge.critical} />
-                  <SeverityPill severity="warning" count={badge.warning} />
-                  <SeverityPill severity="notice" count={badge.notice} />
+                  <SeverityPill
+                    severity="critical"
+                    count={badge.critical}
+                    capped={counts.data.unseenCriticalCapped}
+                  />
+                  <SeverityPill
+                    severity="warning"
+                    count={badge.warning}
+                    capped={counts.data.unseenWarningCapped}
+                  />
+                  <SeverityPill
+                    severity="notice"
+                    count={badge.notice}
+                    capped={counts.data.unseenNoticeCapped}
+                  />
                   {info > 0 && (
                     <span className="text-xs text-muted tabular-nums">
-                      + {info.toLocaleString('en')} info
+                      + {formatAtLeast(info, counts.data.unseenCapped)} info
                     </span>
                   )}
                 </>
