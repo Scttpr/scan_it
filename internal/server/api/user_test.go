@@ -294,6 +294,9 @@ func TestRoleMatrix(t *testing.T) {
 		// ChangeService
 		"ListChanges": "viewer", "CountChanges": "viewer", "MarkChangesSeen": "viewer", "ListChangeExpectations": "viewer",
 		"TriageChanges": "operator", "UpsertChangeExpectation": "operator", "DeleteChangeExpectation": "operator",
+		// MaintenanceService
+		"ListMaintenanceWindows": "viewer", "UpsertMaintenanceWindow": "admin", "DeleteMaintenanceWindow": "admin",
+		"SetZoneWindowRequirement": "admin",
 	}
 	clients := map[string]*userClient{"": h.anonymous()}
 	for _, role := range []string{"viewer", "operator", "admin"} {
@@ -301,7 +304,10 @@ func TestRoleMatrix(t *testing.T) {
 	}
 	seen := 0
 	var svcs []protoreflect.ServiceDescriptor
-	for _, file := range []protoreflect.FileDescriptor{scanitv1.File_scanit_v1_query_proto, scanitv1.File_scanit_v1_changes_proto} {
+	for _, file := range []protoreflect.FileDescriptor{
+		scanitv1.File_scanit_v1_query_proto, scanitv1.File_scanit_v1_changes_proto,
+		scanitv1.File_scanit_v1_maintenance_proto,
+	} {
 		for i := 0; i < file.Services().Len(); i++ {
 			svcs = append(svcs, file.Services().Get(i))
 		}

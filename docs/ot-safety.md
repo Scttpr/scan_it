@@ -48,6 +48,9 @@ the devices.
 6. **Nothing is installed on a controller.** The host agent (planned) is for
    general-purpose operating systems, and only with the owner's and the
    vendor's agreement.
+7. **In OT, active jobs run only inside an agreed maintenance window.**
+   The server refuses them outside one and the collector stops them when
+   it closes. See [Maintenance windows](#maintenance-windows).
 
 ### Which collection modes send packets
 
@@ -100,6 +103,7 @@ server administrator, controls it.
 | nmap timing template | The lower of the two; a side that sets none counts as `-T3`. Never above `-T5` |
 | Addresses per job | Capped by the local file (default 65,536; never above 16,777,216); at most 1,024 for an SNMP job |
 | OS detection, service detection | Allowed only when the zone (`--allow-os-detection`, `--allow-service-detection`) and the local file (`allow_os_detection`, `allow_service_detection`) both allow it. Off by default on both sides |
+| Maintenance windows | An active job needs every side that sets windows to have one open now (intersection). The server sets them for zones that require one; the local file with `active_windows`. See [Maintenance windows](#maintenance-windows) |
 | Privacy switches | On only if both sides enable them |
 
 - **Fail closed.** Without a local policy file the collector rejects every
@@ -156,18 +160,57 @@ protect their IPv4 addresses.
 | The supervised passive sensor (`--sensor-interface`) needs capture privileges on Zeek, which the shipped collector unit cannot pass on; the collector refuses it there. | Run Zeek in its own service (sample `deploy/systemd/zeek-scanit.service`) and use `--sensor-logs`; never give the collector those capabilities. |
 | Anyone who can put frames on the capture segment can make the sensor report devices and identification that do not exist (threat model F-40). | Use a tap or a mirror session that carries only the cell's traffic; treat sensor facts as evidence to confirm. |
 | ICSNPP decoders for S7comm, EtherNet/IP, BACnet and PROFINET have not been tested by the project. | Validate them on a capture of your own cell before relying on them; without them those protocols appear only as conversations. |
+| Maintenance windows are evaluated against the server's and the collector's clocks. A clock that is wrong by more than the two-minute margin moves the window. | Synchronise both hosts with NTP; put the plant's own restriction in the local policy file (`active_windows`), which the collector checks against its own clock. |
+| A job stopped at the window end is reported as failed ("stopped at the end of the maintenance window"), not with a status of its own. An nmap scan is killed, so the hosts it had not finished reporting are lost; an SNMP walk stops between requests. | Size jobs to fit the window; split large target lists. |
+| A job is not tied to the window it was created in. A pending job is handed out in any open window: a collector that does not poll from one window to the next would run it in the later one. | Keep collectors polling (default every 30 s) and check the job list for pending jobs; add `active_windows` to the local policy file, which the collector checks itself. |
 
-## Maintenance windows (planned)
+## Maintenance windows
 
-Not implemented and not yet in the contract. The intended behaviour:
+In an OT zone an active job (nmap scan, SNMP walk) may only run inside a
+window agreed with the plant. Passive collection (sensor, flow export,
+imports, host agents) is never affected.
 
-- An active job in an OT zone can only start inside a declared window for
-  that zone.
-- A job that has not finished when the window closes is stopped.
-- The window is part of the audited job record.
+**The model.** A window belongs to a zone, or to every zone of a site. It
+is either weekly (days, a local start time, a duration, and an explicit
+IANA time zone such as `Europe/Paris`) or one-off (a start and an end, at
+most 31 days). Each window has a reason and records who created it. A zone
+either requires a window for active jobs or does not: by default OT zones
+do and every other kind does not, and an admin can set it explicitly
+either way (audited, with the previous value).
 
-Until this exists, the operator enforces the window by hand: create the job
-during the window, stop the collector's scan mode outside it.
+**Enforced twice**, like the rest of this page:
+
+| | Server | Collector |
+|---|---|---|
+| Refuses to | create the job (`CreateJob`), and hand it out (`PollJobs`): a job whose window closed before the collector picked it up is rejected, never kept for the next window | start the job: immediately before the engine starts, and again when it leaves the queue |
+| Against | the zone's windows, at the server's clock | the occurrences the server sent in its policy **and** the `active_windows` of the local policy file (intersection), at the collector's clock |
+| A job still running when the window closes | | is cancelled at the window end: nmap is killed, an SNMP walk stops between requests. It is reported as failed with "stopped at the end of the maintenance window"; what it collected until then is kept |
+
+**Clock skew.** Both sides shorten every window by two minutes at each
+end: a job never starts in the first two minutes of a window and is
+stopped two minutes before it ends. The margin covers small differences
+between the server, the collector and the plant's clocks, not a clock that
+is wrong: keep both hosts synchronised with NTP.
+
+**The local file only tightens.** `active_windows` in the collector's
+local policy file adds a second set of windows that the server cannot
+change: an active job needs both the server's and the local window to be
+open. Present but empty means no active job at all. Absent means the local
+file adds no window restriction. The format is in
+[deployment.md](deployment.md#collector-local-policy).
+
+**Without the server.** The collector receives the occurrences of the next
+eight days with each poll. A collector that cannot reach the server for
+longer runs out of windows and refuses active jobs.
+
+Weekly windows follow daylight-saving changes in their time zone: the start
+is the local wall-clock time (a start that does not exist on the day the
+clocks go forward moves to the first valid time) and the duration is
+elapsed time.
+
+Managing windows: Administration, Sites and zones, Maintenance windows in
+the web app; `scanit-server admin maintenance-window` on the server host
+([operations.md](operations.md#maintenance-windows)).
 
 ## Where the parts sit
 
@@ -234,6 +277,10 @@ Zones and policy:
       rate and the time are agreed per subnet, tested on a spare or a
       non-critical device first, and done during a maintenance window with
       the device owner present.
+- [ ] Each OT zone where active jobs are allowed requires a maintenance
+      window (the default for OT zones), the windows are agreed with the
+      plant, and the local policy file of its collector lists the same
+      windows in `active_windows`.
 
 Passive collection:
 

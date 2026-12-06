@@ -80,11 +80,18 @@ var procedureRoles = map[string]string{
 	scanitv1connect.ChangeServiceTriageChangesProcedure:           auth.RoleOperator,
 	scanitv1connect.ChangeServiceUpsertChangeExpectationProcedure: auth.RoleOperator,
 	scanitv1connect.ChangeServiceDeleteChangeExpectationProcedure: auth.RoleOperator,
+
+	scanitv1connect.MaintenanceServiceListMaintenanceWindowsProcedure:   auth.RoleViewer,
+	scanitv1connect.MaintenanceServiceUpsertMaintenanceWindowProcedure:  auth.RoleAdmin,
+	scanitv1connect.MaintenanceServiceDeleteMaintenanceWindowProcedure:  auth.RoleAdmin,
+	scanitv1connect.MaintenanceServiceSetZoneWindowRequirementProcedure: auth.RoleAdmin,
 }
 
 const (
 	adminPrefix  = "/" + scanitv1connect.AdminServiceName + "/"
 	changePrefix = "/" + scanitv1connect.ChangeServiceName + "/"
+	// MaintenanceService is audited and CSRF-protected like AdminService.
+	maintenancePrefix = "/" + scanitv1connect.MaintenanceServiceName + "/"
 )
 
 type userKey struct{}
@@ -145,7 +152,7 @@ func (a *API) userInterceptor() connect.UnaryInterceptorFunc {
 				return nil, a.internal(ctx, "session lookup", err)
 			}
 			ctx = context.WithValue(ctx, userKey{}, user)
-			isAdmin := strings.HasPrefix(procedure, adminPrefix)
+			isAdmin := strings.HasPrefix(procedure, adminPrefix) || strings.HasPrefix(procedure, maintenancePrefix)
 			remote, _ := ctx.Value(peerKey{}).(string)
 			st := &auditState{procedure: procedure, remote: remote}
 			ctx = context.WithValue(ctx, auditKey{}, st)
@@ -215,6 +222,7 @@ func (a *API) UserHandler() http.Handler {
 	mux.Handle(scanitv1connect.NewQueryServiceHandler(queryService{a}, opts...))
 	mux.Handle(scanitv1connect.NewAdminServiceHandler(adminService{a}, opts...))
 	mux.Handle(scanitv1connect.NewChangeServiceHandler(changeService{a}, opts...))
+	mux.Handle(scanitv1connect.NewMaintenanceServiceHandler(maintenanceService{a}, opts...))
 	mux.HandleFunc("POST /auth/login", a.handleLogin)
 	mux.HandleFunc("POST /auth/logout", a.handleLogout)
 	mux.HandleFunc("GET /auth/me", a.handleMe)
@@ -302,7 +310,7 @@ func (a *API) csrf(next http.Handler) http.Handler {
 		}
 		// ChangeService writes (cursor, triage): the whole service needs the header.
 		stateChanging := strings.HasPrefix(r.URL.Path, "/auth/") || strings.HasPrefix(r.URL.Path, adminPrefix) ||
-			strings.HasPrefix(r.URL.Path, changePrefix)
+			strings.HasPrefix(r.URL.Path, changePrefix) || strings.HasPrefix(r.URL.Path, maintenancePrefix)
 		if stateChanging && r.Header.Get(CSRFHeader) != "1" {
 			jsonError(w, http.StatusForbidden, "missing "+CSRFHeader+" header")
 			return
