@@ -327,9 +327,19 @@ func (s adminService) ResolveQuarantinedSighting(ctx context.Context, req *conne
 // 100): who decided, why, and whether the merge can still be undone (not
 // undone yet, and the merged device still points at this one).
 func mergeHistory(ctx context.Context, q querier, device string) ([]*scanitv1.MergeRecord, error) {
-	rows, err := q.Query(ctx, `select m.id::text, coalesce(g.display_name, ''), m.decided_by, m.reason, m.created_at,
+	// Names as recorded by the merge: the survivor may have taken the merged
+	// device's hostname, so current names can read the same (QA: "nas-01"
+	// into "nas-01"). Older decisions fall back to the merged device's own
+	// name attribute, then to its current name.
+	rows, err := q.Query(ctx, `select m.id::text,
+			coalesce(nullif(m.detail->>'gone_name', ''),
+				(select a->>'value' from jsonb_array_elements(case when jsonb_typeof(m.detail->'undo'->'attributes') = 'array'
+					then m.detail->'undo'->'attributes' else '[]' end) a where a->>'key' = 'name' and a->>'value' <> '' limit 1),
+				g.display_name, ''),
+			m.decided_by, m.reason, m.created_at,
 			g.merged_into is not distinct from m.device_a
-			and not exists (select 1 from merge_decisions u where u.action = 'split' and u.detail->>'undo_of' = m.id::text)
+			and not exists (select 1 from merge_decisions u where u.action = 'split' and u.detail->>'undo_of' = m.id::text),
+			coalesce(m.detail->>'keep_name', '')
 		from merge_decisions m left join devices g on g.id = m.device_b
 		where m.action = 'merge' and m.device_a = $1
 		order by m.id desc limit 100`, device)
@@ -339,7 +349,7 @@ func mergeHistory(ctx context.Context, q querier, device string) ([]*scanitv1.Me
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (*scanitv1.MergeRecord, error) {
 		m := &scanitv1.MergeRecord{}
 		var at time.Time
-		err := r.Scan(&m.DecisionId, &m.MergedDeviceName, &m.DecidedBy, &m.Reason, &at, &m.Undoable)
+		err := r.Scan(&m.DecisionId, &m.MergedDeviceName, &m.DecidedBy, &m.Reason, &at, &m.Undoable, &m.KeptDeviceName)
 		m.At = ts(at)
 		return m, err
 	})

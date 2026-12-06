@@ -428,6 +428,7 @@ export function createMockServer(getRole: () => string | null, now: number = Dat
     id: string;
     keepId: string;
     gone: DeviceSummary;
+    keptName: string;
     links: Array<[string, 'a' | 'b']>;
     convs: Array<[string, 'src' | 'dst']>;
     at: number;
@@ -522,6 +523,7 @@ export function createMockServer(getRole: () => string | null, now: number = Dat
             create(MergeRecordSchema, {
               decisionId: m.id,
               mergedDeviceName: m.gone.displayName || m.gone.primaryIp || m.gone.id,
+              keptDeviceName: m.keptName,
               decidedBy: m.by,
               reason: m.reason,
               at: msToTs(m.at),
@@ -860,6 +862,7 @@ export function createMockServer(getRole: () => string | null, now: number = Dat
         id: `md-${++seq}`,
         keepId: keep.id,
         gone: create(DeviceSummarySchema, gone),
+        keptName: keep.displayName || keep.primaryIp || keep.id,
         links: [],
         convs: [],
         at: Date.now(),
