@@ -24,9 +24,9 @@ export const HOME_QUESTIONS: readonly HomeQuestion[] = [
   },
   {
     id: 'otInternet',
-    question: 'Is anything in OT talking to the internet?',
+    question: 'Is anything in OT talking to the internet or third parties?',
     to: '/map?lens=internet',
-    keywords: 'exposure internet ot outside boundary',
+    keywords: 'exposure internet third party ot outside boundary',
   },
   {
     id: 'remote',

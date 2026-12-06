@@ -3,7 +3,7 @@
  * markers. A WAI-ARIA grid: one tab stop, arrow keys move, Enter lists the conversations.
  */
 import { AlertTriangle, ChevronRight, Eye } from 'lucide-react';
-import type { KeyboardEvent } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Badge } from '@/components/ui';
@@ -157,129 +157,144 @@ export function FlowMatrix({ matrix, onDrill, selected }: FlowMatrixProps) {
   const tipEl = tip ? cellRefs.current.get(`${tip.r}:${tip.c}`) : undefined;
 
   return (
-    <div ref={wrapRef} className="relative">
-      <table
-        role="grid"
-        aria-label="Conversations between zones: rows initiate, columns respond"
-        aria-rowcount={n + 1}
-        aria-colcount={n + 1}
-        className="w-full table-fixed border-separate border-spacing-0 text-sm"
-        onKeyDown={onKeyDown}
-        onFocus={() => setFocusWithin(true)}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusWithin(false);
-        }}
-        onMouseLeave={() => setHover(null)}
-      >
-        <colgroup>
-          <col className="w-[13.5rem]" />
-          {axes.map((a) => (
-            <col key={a.id} />
-          ))}
-        </colgroup>
-        <thead>
-          <tr>
-            <th
-              scope="col"
-              className="sticky top-0 z-10 border-b border-border-strong bg-surface px-2 pb-2 text-left align-bottom text-2xs font-normal text-muted"
-            >
-              <span className="block">From (initiates) ↓</span>
-              <span className="block">To (responds) →</span>
-            </th>
-            {axes.map((a, i) => (
-              <th
-                key={a.id}
-                scope="col"
-                className={cn(
-                  'sticky top-0 z-10 border-b border-border-strong bg-surface px-1 pb-2 text-left align-bottom text-xs font-normal',
-                  groupStart(i) && 'border-l-2 border-l-border-strong',
-                )}
-              >
-                <span className="flex flex-col items-start gap-0.5">
-                  <Badge tone={KIND_TONE[a.kind]}>{kindTag(a)}</Badge>
-                  <span className="w-full truncate font-medium" title={a.label}>
-                    {a.label}
-                  </span>
-                </span>
-              </th>
+    // On a phone the matrix keeps readable cells and scrolls sideways in its own region; from
+    // sm up it fits the width (and its header row stays sticky against the page).
+    <div
+      role="region"
+      aria-label="Zone matrix, scrolls sideways"
+      className="max-sm:overflow-x-auto"
+      style={{ '--matrix-min': `${8 + n * 2.75}rem` } as CSSProperties}
+    >
+      <div ref={wrapRef} className="relative max-sm:min-w-[var(--matrix-min)]">
+        <table
+          role="grid"
+          aria-label="Conversations between zones: rows initiate, columns respond"
+          aria-rowcount={n + 1}
+          aria-colcount={n + 1}
+          className="w-full table-fixed border-separate border-spacing-0 text-sm"
+          onKeyDown={onKeyDown}
+          onFocus={() => setFocusWithin(true)}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusWithin(false);
+          }}
+          onMouseLeave={() => setHover(null)}
+        >
+          <colgroup>
+            <col className="w-[13.5rem] max-sm:w-32" />
+            {axes.map((a) => (
+              <col key={a.id} />
             ))}
-          </tr>
-        </thead>
-        <tbody>
-          {axes.map((src, r) => (
-            <tr key={src.id}>
+          </colgroup>
+          <thead>
+            <tr>
               <th
-                scope="row"
-                className={cn(
-                  'border-b border-border bg-surface px-2 text-left text-xs font-normal',
-                  groupStart(r) && 'border-t-2 border-t-border-strong',
-                )}
+                scope="col"
+                className="sticky top-0 z-10 border-b border-border-strong bg-surface px-2 pb-2 text-left align-bottom text-2xs font-normal text-muted"
               >
-                <AxisLabel axis={src} />
+                <span className="block">From (initiates) ↓</span>
+                <span className="block">To (responds) →</span>
               </th>
-              {axes.map((dst, c) => {
-                const cell = cells.get(cellKey(src.id, dst.id));
-                const active = focus.r === r && focus.c === c;
-                const isSel = selected?.src === src.id && selected?.dst === dst.id;
-                const empty = !cell?.conversations;
-                const diag = src.id === dst.id;
-                return (
-                  <td
-                    key={dst.id}
-                    ref={(el) => {
-                      if (el) cellRefs.current.set(`${r}:${c}`, el);
-                      else cellRefs.current.delete(`${r}:${c}`);
-                    }}
-                    role="gridcell"
-                    tabIndex={active ? 0 : -1}
-                    aria-label={describe(cell, src, dst)}
-                    aria-disabled={empty || undefined}
-                    aria-selected={isSel || undefined}
-                    onMouseEnter={() => setHover({ r, c })}
-                    onClick={() => {
-                      setFocus({ r, c });
-                      drill(r, c);
-                    }}
-                    className={cn(
-                      'relative h-12 border-b border-l border-border p-0 align-top outline-none',
-                      'focus-visible:z-[2] focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset',
-                      groupStart(c) && 'border-l-2 border-l-border-strong',
-                      groupStart(r) && 'border-t-2 border-t-border-strong',
-                      empty
-                        ? 'cursor-default'
-                        : 'cursor-pointer hover:brightness-[0.97] dark:hover:brightness-110',
-                      diag && empty && 'bg-surface-2',
-                    )}
-                    style={{ background: fillFor(cell?.level ?? 0) }}
-                  >
-                    <CellBody cell={cell} diag={diag} />
-                    {cell?.risks.length ? (
-                      <span
-                        aria-hidden
-                        className={cn(
-                          'pointer-events-none absolute inset-0',
-                          hasViolation(cell)
-                            ? 'shadow-[inset_0_0_0_2px_var(--danger)]'
-                            : 'shadow-[inset_0_0_0_2px_var(--warn)] [border-style:dashed]',
-                        )}
-                      />
-                    ) : null}
-                    {isSel && (
-                      <span
-                        aria-hidden
-                        className="pointer-events-none absolute inset-0.5 rounded-sm outline-2 outline-offset-0 outline-fg outline-dashed"
-                      />
-                    )}
-                  </td>
-                );
-              })}
+              {axes.map((a, i) => (
+                <th
+                  key={a.id}
+                  scope="col"
+                  className={cn(
+                    'sticky top-0 z-10 border-b border-border-strong bg-surface px-1 pb-2 text-left align-bottom text-xs font-normal',
+                    groupStart(i) && 'border-l-2 border-l-border-strong',
+                  )}
+                >
+                  <span className="flex flex-col items-start gap-0.5">
+                    <Badge tone={KIND_TONE[a.kind]}>{kindTag(a)}</Badge>
+                    <span className="w-full truncate font-medium" title={a.label}>
+                      {a.label}
+                    </span>
+                  </span>
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {tip && tipCell?.conversations && tipEl && wrapRef.current ? (
-        <CellTip cell={tipCell} src={axes[tip.r]!} dst={axes[tip.c]!} anchor={tipEl} wrap={wrapRef.current} />
-      ) : null}
+          </thead>
+          <tbody>
+            {axes.map((src, r) => (
+              <tr key={src.id}>
+                <th
+                  scope="row"
+                  className={cn(
+                    'border-b border-border bg-surface px-2 text-left text-xs font-normal',
+                    groupStart(r) && 'border-t-2 border-t-border-strong',
+                  )}
+                >
+                  <AxisLabel axis={src} />
+                </th>
+                {axes.map((dst, c) => {
+                  const cell = cells.get(cellKey(src.id, dst.id));
+                  const active = focus.r === r && focus.c === c;
+                  const isSel = selected?.src === src.id && selected?.dst === dst.id;
+                  const empty = !cell?.conversations;
+                  const diag = src.id === dst.id;
+                  return (
+                    <td
+                      key={dst.id}
+                      ref={(el) => {
+                        if (el) cellRefs.current.set(`${r}:${c}`, el);
+                        else cellRefs.current.delete(`${r}:${c}`);
+                      }}
+                      role="gridcell"
+                      tabIndex={active ? 0 : -1}
+                      aria-label={describe(cell, src, dst)}
+                      aria-disabled={empty || undefined}
+                      aria-selected={isSel || undefined}
+                      onMouseEnter={() => setHover({ r, c })}
+                      onClick={() => {
+                        setFocus({ r, c });
+                        drill(r, c);
+                      }}
+                      className={cn(
+                        'relative h-12 border-b border-l border-border p-0 align-top outline-none',
+                        'focus-visible:z-[2] focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset',
+                        groupStart(c) && 'border-l-2 border-l-border-strong',
+                        groupStart(r) && 'border-t-2 border-t-border-strong',
+                        empty
+                          ? 'cursor-default'
+                          : 'cursor-pointer hover:brightness-[0.97] dark:hover:brightness-110',
+                        diag && empty && 'bg-surface-2',
+                      )}
+                      style={{ background: fillFor(cell?.level ?? 0) }}
+                    >
+                      <CellBody cell={cell} diag={diag} />
+                      {cell?.risks.length ? (
+                        <span
+                          aria-hidden
+                          className={cn(
+                            'pointer-events-none absolute inset-0',
+                            hasViolation(cell)
+                              ? 'shadow-[inset_0_0_0_2px_var(--danger)]'
+                              : 'shadow-[inset_0_0_0_2px_var(--warn)] [border-style:dashed]',
+                          )}
+                        />
+                      ) : null}
+                      {isSel && (
+                        <span
+                          aria-hidden
+                          className="pointer-events-none absolute inset-0.5 rounded-sm outline-2 outline-offset-0 outline-fg outline-dashed"
+                        />
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {tip && tipCell?.conversations && tipEl && wrapRef.current ? (
+          <CellTip
+            cell={tipCell}
+            src={axes[tip.r]!}
+            dst={axes[tip.c]!}
+            anchor={tipEl}
+            wrap={wrapRef.current}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }

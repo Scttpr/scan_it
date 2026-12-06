@@ -72,7 +72,7 @@ export function HighlightedQuery({ text, tokens }: { text: string; tokens?: Filt
         className={cn(t.problem && 'underline decoration-warn decoration-wavy underline-offset-4')}
         data-problem={t.problem ? '' : undefined}
       >
-        {t.negated && <span className="font-semibold text-danger">!</span>}
+        {t.negated && <span className="font-semibold text-danger">{text[t.start]}</span>}
         {t.key !== undefined && t.valueStart !== undefined ? (
           <>
             <span className={cn('font-medium', flow ? 'text-edge-internal' : 'text-accent')}>

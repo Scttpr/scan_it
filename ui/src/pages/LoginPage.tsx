@@ -6,7 +6,7 @@ import { useApi } from '@/api/context';
 import { useDocumentTitle } from '@/components/shell/RouteAnnouncer';
 import { Button, Field, InlineError, Input, Spinner } from '@/components/ui';
 
-/** `signedOut`: a session of this tab ended (expired or signed out); the URL still names the page. */
+/** `signedOut`: a session of this tab ended (expired, the URL still names the page; or signed out, at /). */
 export function LoginPage({ signedOut = false }: { signedOut?: boolean }) {
   const { backend } = useApi();
   const qc = useQueryClient();
@@ -46,7 +46,9 @@ export function LoginPage({ signedOut = false }: { signedOut?: boolean }) {
         </div>
         {signedOut && (
           <p role="status" className="rounded-md bg-accent-soft px-2.5 py-1.5 text-sm">
-            You are signed out. Sign in again to return to the page you were on.
+            You are signed out.
+            {/* A deliberate sign-out goes home; only an expired session keeps the page in the URL. */}
+            {window.location.pathname !== '/' && ' Sign in again to return to the page you were on.'}
           </p>
         )}
         <Field label="Username">

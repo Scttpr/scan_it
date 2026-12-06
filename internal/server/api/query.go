@@ -205,6 +205,9 @@ func (s queryService) ListDevices(ctx context.Context, req *connect.Request[scan
 	if err != nil {
 		return nil, filterError(err)
 	}
+	if err := s.a.checkFilterZones(ctx, site, q); err != nil {
+		return nil, err
+	}
 	compiled, err := filter.Compile(q, filter.ScopeDevices, filter.Options{ArgOffset: 1})
 	if err != nil {
 		return nil, filterError(err)

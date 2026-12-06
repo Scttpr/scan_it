@@ -72,6 +72,15 @@ func TestParseErrors(t *testing.T) {
 		{`name:"abc"def`, 10, "unexpected character"},
 		{`name:ab"c`, 7, "unexpected quote"},
 		{"1x:foo", 0, "invalid key"},
+		// Boolean syntax is refused with the way to say it, not searched as text.
+		{"NOT kind:plc", 0, "NOT is not supported: exclude with a minus (-kind:plc) and list alternatives with a comma (kind:plc,hmi)"},
+		{"kind:plc OR kind:hmi", 9, "OR is not supported: exclude with a minus (-kind:plc)"},
+		{"kind:plc || kind:hmi", 9, "|| is not supported"},
+		{"kind:plc AND vendor:siemens", 9, "AND is not needed: terms are always combined with AND"},
+		{"(((", 0, "parentheses are not supported: exclude with a minus (-kind:plc)"},
+		{"(kind:plc", 0, "parentheses are not supported"},
+		{"kind:(plc,hmi)", 0, "parentheses are not supported"},
+		{"zone:ot plc)", 8, "parentheses are not supported"},
 		{strings.Repeat("a ", MaxTerms+1), MaxTerms * 2, "more than"},
 		{"kind:" + strings.Repeat("a,", MaxValues) + "a", 5 + 2*MaxValues, "more than"},
 		{strings.Repeat("a", MaxLength+1), MaxLength, "longer than"},
@@ -90,6 +99,39 @@ func TestParseErrors(t *testing.T) {
 }
 
 var now = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+
+func TestBooleanWordsStaySearchableWhenQuotedOrLowercase(t *testing.T) {
+	for _, in := range []string{`"OR"`, `or`, `name:"(lab)"`, `"plc (old)"`, `-NOT`} {
+		if _, err := Parse(in); err != nil {
+			t.Errorf("Parse(%q): %v", in, err)
+		}
+	}
+}
+
+func TestCheckZones(t *testing.T) {
+	names := []string{"office", "cell-a", "DMZ-North"}
+	for _, in := range []string{"zone:office", "zone:CELL-A", "zone:dmz-north", "zone:ot,it", "zone:nope*", "kind:plc", "zone:guest"} {
+		q, err := Parse(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := q.CheckZones(names); err != nil {
+			t.Errorf("CheckZones(%q): %v", in, err)
+		}
+	}
+	q, _ := Parse("kind:plc zone:office,nope")
+	err := q.CheckZones(names)
+	var fe *Error
+	if !errors.As(err, &fe) || fe.Pos != 21 || !strings.HasPrefix(fe.Msg, `unknown zone "nope" (zones: office, cell-a, DMZ-North; or a kind: it, ot, dmz, guest)`) {
+		t.Fatalf("got %v", err)
+	}
+	if !q.HasZoneTerms() {
+		t.Error("HasZoneTerms is false")
+	}
+	if fe := UnknownZone(Value{Text: "x"}, nil); fe.Msg != `unknown zone "x" (or a kind: it, ot, dmz, guest)` {
+		t.Errorf("no zones: %q", fe.Msg)
+	}
+}
 
 func TestCompile(t *testing.T) {
 	tests := []struct {

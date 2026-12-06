@@ -71,14 +71,28 @@ describe('OT <-> internet', () => {
     expect(a.tone).toBe('danger');
     expect(a.verdict).toBe('Yes');
     expect(a.zones).toBe(2);
-    expect(a.conversations).toBe(4);
-    expect(a.crossings.map((x) => [x.zone.id, x.inbound])).toEqual([
-      ['sup', true],
-      ['cell', false],
+    expect(a.conversations).toBe(5);
+    expect(a.crossings.map((x) => [x.zone.id, x.outside.label, x.inbound])).toEqual([
+      ['sup', 'Internet', true],
+      ['cell', 'Internet', false],
+      ['cell', 'Third parties', false],
     ]);
+    expect(a.unit).toBe('OT zones reach the internet and third parties');
     expect(a.explain).toMatch(/some started from outside/);
     // Several crossings: the matrix with the worst one highlighted.
     expect(a.action.to).toBe('/flows?view=matrix&cell=%40internet~sup');
+  });
+
+  it('never answers "fine" while OT reaches a third party directly', () => {
+    const m = buildMatrix({
+      zones: ZONES,
+      flows: [flow({ srcZoneId: 'cell', flowClass: FlowClass.THIRD_PARTY, conversations: 2 })],
+    });
+    const a = otInternet(m);
+    expect(a.tone).toBe('danger');
+    expect(a.verdict).toBe('Yes');
+    expect(a.unit).toBe('OT zone reaches third parties');
+    expect(a.explain).toMatch(/^2 conversations cross the OT boundary straight to third parties/);
   });
 
   it('links a single crossing straight to its conversations', () => {

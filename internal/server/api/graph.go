@@ -165,6 +165,9 @@ func (s queryService) GetGraph(ctx context.Context, req *connect.Request[scanitv
 	if err := gateFilter(ctx, q); err != nil {
 		return nil, err
 	}
+	if err := a.checkFilterZones(ctx, site, q); err != nil {
+		return nil, err
+	}
 	// Device and flow terms go to different statements: compile them apart
 	// so each statement only carries the arguments it uses.
 	devQ, flowQ := q.Split()

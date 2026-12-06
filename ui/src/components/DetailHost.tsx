@@ -23,6 +23,7 @@ import {
 import { ConversationPanel } from '@/components/ConversationPanel';
 import type { DevicePanelActions } from '@/components/DevicePanel';
 import { DevicePanel } from '@/components/DevicePanel';
+import { DeviceSite } from '@/components/DeviceSite';
 import { PanelHeader, SidePanel } from '@/components/SidePanel';
 import { Badge, Button, EmptyState, ErrorState, LoadingState, Mono, Spinner } from '@/components/ui';
 import type { Conversation, DeviceSummary, ExternalEndpoint, Zone } from '@/gen/scanit/v1/query_pb';
@@ -102,7 +103,12 @@ export function DetailHost({
   let label = 'Details';
   if (kind === 'd') {
     label = 'Device details';
-    body = <DevicePanel deviceId={id} actions={deviceActions} />;
+    body = (
+      <>
+        <DeviceSite deviceId={id} />
+        <DevicePanel deviceId={id} actions={deviceActions} />
+      </>
+    );
   } else if (kind === 'c') {
     label = 'Conversation details';
     body = (

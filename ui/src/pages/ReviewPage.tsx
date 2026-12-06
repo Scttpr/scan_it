@@ -190,11 +190,14 @@ function TriageBar({
   total,
   noun,
   keys,
+  note,
 }: {
   index: number;
   total: number;
   noun: string;
   keys: ReadonlyArray<[string, string]>;
+  /** Why the tab count differs from the queue length, when it does. */
+  note?: string;
 }) {
   return (
     <div className="sticky top-0 z-10 -mx-4 mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-bg/95 px-4 py-2 backdrop-blur">
@@ -207,6 +210,7 @@ function TriageBar({
           style={{ width: `${total ? ((index + 1) / total) * 100 : 0}%` }}
         />
       </span>
+      {note && <span className="text-xs text-muted">{note}</span>}
       <span
         className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted"
         aria-label="Keyboard"
@@ -533,6 +537,19 @@ function QuarantineQueue({
       : `a new device in ${zone(s.targetZoneId)?.name ?? 'the target zone'}`;
   const index = Math.min(current, Math.max(0, singles.length - 1));
   const focused = singles[index];
+  // The tab counts every report; competing claims are decided together below the queue.
+  const reports = quarantine.data?.total ?? list.length;
+  const queueNote =
+    reports > singles.length
+      ? [
+          `${reports} reports in all`,
+          paired.size > 0 &&
+            `${paired.size} in ${pairs.length} competing ${pairs.length === 1 ? 'claim' : 'claims'} below`,
+          reports > list.length && `${list.length} loaded`,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : undefined;
   const act = (s: QuarantinedSighting, apply: boolean) => {
     resolveSighting.reset();
     setReason('');
@@ -558,6 +575,7 @@ function QuarantineQueue({
           index={index}
           total={singles.length}
           noun="Sighting"
+          note={queueNote}
           keys={[
             ['J K', 'move'],
             ['A', 'apply once'],

@@ -51,6 +51,37 @@ describe('http auth', () => {
     );
   });
 
+  it('tells how long to wait when sign-in is slowed down', async () => {
+    const f = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: 'too many attempts, try again later' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '31' },
+        }),
+    );
+    await expect(createHttpAuth('', f as typeof fetch).login('a', 'b')).rejects.toThrow(
+      'Too many attempts. Try again in 31 s.',
+    );
+    // Without the header, the server's own words.
+    await expect(
+      createHttpAuth(
+        '',
+        fakeFetch(429, { error: 'too many attempts, try again later' }) as typeof fetch,
+      ).login('a', 'b'),
+    ).rejects.toThrow('Too many attempts, try again later.');
+  });
+
+  it('does not report a refused request (403) as a wrong password', async () => {
+    const f = fakeFetch(403, { error: 'missing X-Scanit-Csrf header' });
+    const err = createHttpAuth('', f as typeof fetch).login('a', 'b');
+    await expect(err).rejects.toThrow(
+      'The server refused the sign-in request (missing X-Scanit-Csrf header).',
+    );
+    await expect(createHttpAuth('', fakeFetch(500) as typeof fetch).login('a', 'b')).rejects.toThrow(
+      'Sign-in failed (HTTP 500)',
+    );
+  });
+
   it('never persists credentials in web storage', async () => {
     const auth = createHttpAuth('', fakeFetch(204) as typeof fetch);
     await auth.login('alice', 's3cret');
