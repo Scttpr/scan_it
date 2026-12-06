@@ -361,6 +361,7 @@ export function ConfirmDialog({
   onConfirm,
   busy,
   error,
+  returnFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -370,6 +371,8 @@ export function ConfirmDialog({
   onConfirm: () => void;
   busy?: boolean;
   error?: string;
+  /** As for Dialog: where focus goes on close when what opened it is gone. */
+  returnFocus?: () => HTMLElement | null | undefined;
 }) {
   return (
     <Dialog
@@ -377,6 +380,7 @@ export function ConfirmDialog({
       onOpenChange={onOpenChange}
       title={title}
       description={description}
+      returnFocus={returnFocus}
       footer={
         <>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>

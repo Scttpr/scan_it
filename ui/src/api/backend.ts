@@ -10,14 +10,39 @@ export interface User {
   subject: string;
   email: string;
   role: 'viewer' | 'operator' | 'admin';
+  /** `local` (name and password kept by scanit) or `oidc` (single sign-on). Absent means local. */
+  kind?: 'local' | 'oidc';
+  displayName?: string;
+  /** Signed in with a one-time password: the app shows nothing but the password change. */
+  mustChangePassword?: boolean;
+}
+
+/** What the sign-in page offers (`GET /auth/config`). */
+export interface AuthConfig {
+  /** Single sign-on is configured; `ssoName` is the provider's name for the button. */
+  sso: boolean;
+  ssoName: string;
+  /** `admins`: password sign-in is reserved to local admins (break-glass). */
+  localLogin: 'all' | 'admins';
+}
+
+export interface LogoutResult {
+  /** Where to end the session at the identity provider (single sign-on), if anywhere. */
+  endSessionUrl?: string;
 }
 
 export interface AuthApi {
   /** Resolves to null when there is no session. */
   me(): Promise<User | null>;
   login(username: string, password: string): Promise<void>;
-  logout(): Promise<void>;
+  logout(): Promise<LogoutResult | void>;
+  /** Absent: no sign-in options beyond the password. */
+  config?(): Promise<AuthConfig>;
+  /** Leaves for the identity provider; `returnTo` is the app path to come back to. */
+  startSso?(returnTo: string): Promise<void>;
 }
+
+const NO_SSO: AuthConfig = { sso: false, ssoName: '', localLogin: 'all' };
 
 export interface Backend {
   mock: boolean;
@@ -48,7 +73,10 @@ async function serverMessage(res: Response): Promise<string> {
 
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/\.?$/, '.');
 
-export function createHttpAuth(base: string, fetchImpl: typeof fetch = (...a) => fetch(...a)): AuthApi {
+export function createHttpAuth(
+  base: string,
+  fetchImpl: typeof fetch = (...a) => fetch(...a),
+): Required<AuthApi> {
   return {
     async me() {
       const res = await fetchImpl(`${base}/auth/me`, {
@@ -62,7 +90,28 @@ export function createHttpAuth(base: string, fetchImpl: typeof fetch = (...a) =>
         subject: typeof body.subject === 'string' ? body.subject : '',
         email: typeof body.email === 'string' ? body.email : '',
         role: normaliseRole(body.role),
+        kind: body.kind === 'oidc' ? 'oidc' : 'local',
+        displayName: typeof body.display_name === 'string' ? body.display_name : '',
+        mustChangePassword: body.must_change_password === true,
       };
+    },
+    async config() {
+      const res = await fetchImpl(`${base}/auth/config`, {
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      // An older server has no /auth/config: password sign-in only.
+      if (!res.ok) return NO_SSO;
+      const body = (await res.json()) as Record<string, unknown>;
+      return {
+        sso: body.sso === true,
+        ssoName: typeof body.sso_name === 'string' && body.sso_name ? body.sso_name : 'single sign-on',
+        localLogin: body.local_login === 'admins' ? 'admins' : 'all',
+      };
+    },
+    async startSso(returnTo) {
+      // A full-page navigation: the server redirects to the identity provider.
+      window.location.assign(`${base}/auth/oidc/start?return=${encodeURIComponent(returnTo)}`);
     },
     async login(username, password) {
       const res = await fetchImpl(`${base}/auth/login`, {
@@ -99,6 +148,15 @@ export function createHttpAuth(base: string, fetchImpl: typeof fetch = (...a) =>
         headers: { [CSRF_HEADER]: '1' },
       });
       if (!res.ok && res.status !== 401) throw new Error(`Sign-out failed (HTTP ${res.status})`);
+      if (res.status !== 200) return {};
+      try {
+        const body = (await res.json()) as { end_session_url?: unknown };
+        const url = typeof body.end_session_url === 'string' ? body.end_session_url : '';
+        // Only ever an https address given by our own server.
+        return /^https:\/\//i.test(url) ? { endSessionUrl: url } : {};
+      } catch {
+        return {};
+      }
     },
   };
 }
