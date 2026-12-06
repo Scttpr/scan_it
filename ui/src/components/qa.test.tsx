@@ -40,6 +40,28 @@ describe('zone editing', () => {
   });
 });
 
+describe('enrolment', () => {
+  it('pre-ticks only passive modes for a passive-only zone; active ones are an explicit opt-in', async () => {
+    const user = userEvent.setup();
+    renderApp(<AdminPage user={admin} />, { route: '/admin?tab=enrolment&zone=zone-ot-cell1' });
+    const scan = await screen.findByRole('checkbox', { name: /^scan/ });
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Zone' })).toHaveValue('zone-ot-cell1'));
+    expect(scan).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^netgear/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^sensor/ })).toBeChecked();
+    expect(screen.queryByText(/is passive-only: a collector enrolled there/)).toBeNull();
+    await user.click(scan);
+    expect(scan).toBeChecked();
+    expect(screen.getByText(/is passive-only: a collector enrolled there/)).toBeInTheDocument();
+    // An ordinary zone keeps the usual set.
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Zone' }), 'office (IT)');
+    expect(screen.getByRole('checkbox', { name: /^scan/ })).toBeChecked();
+    expect(screen.getByRole('textbox', { name: 'Collector API address' })).toHaveAccessibleDescription(
+      /Assumed/,
+    );
+  });
+});
+
 describe('shell details', () => {
   it('caps the quieter rail count without a double plus', () => {
     renderApp(
