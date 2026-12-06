@@ -1,5 +1,6 @@
 /** Small shared display pieces: badges for zones, classes and sources, key/value rows. */
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 
 import { flowClassLabel, sourceLabel, zoneKindLabel } from '@/api/labels';
@@ -130,6 +131,22 @@ export function Confidence({ value }: { value: number }) {
   );
 }
 
+/** True while the element's content is wider than the element (it scrolls sideways). */
+export function useOverflowsX(ref: RefObject<HTMLElement | null>): boolean {
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setOverflows(el.scrollWidth > el.clientWidth + 1);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, [ref]);
+  return overflows;
+}
+
 export function SimpleTable({
   head,
   children,
@@ -139,8 +156,16 @@ export function SimpleTable({
   children: ReactNode;
   label: string;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const scrolls = useOverflowsX(ref);
   return (
-    <div className="overflow-x-auto rounded-md border border-border">
+    // When the table is wider than its box it scrolls: keyboard users then need a tab stop to
+    // scroll it (WCAG 2.1.1), and that stop needs a name.
+    <div
+      ref={ref}
+      className="overflow-x-auto rounded-md border border-border"
+      {...(scrolls ? { tabIndex: 0, role: 'group', 'aria-label': `${label} (scrolls sideways)` } : {})}
+    >
       <table className="w-full text-left text-xs" aria-label={label}>
         <thead className="bg-surface-2 text-muted">
           <tr>

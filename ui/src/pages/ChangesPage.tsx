@@ -238,7 +238,6 @@ export function ChangesPage() {
                   showDivider && (
                     <li
                       key={`seen-${c.id}`}
-                      role="separator"
                       className="flex items-center gap-2 bg-surface-2 px-3 py-1 text-2xs font-medium text-muted"
                     >
                       <span className="h-px flex-1 bg-border-strong" aria-hidden />
