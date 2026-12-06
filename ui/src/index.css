@@ -218,6 +218,13 @@
   [role='button']:not([aria-disabled='true']) {
     cursor: pointer;
   }
+  /* A visually hidden element left at its static position inside a scrolling table escapes the
+     scroll box when the box is not its containing block, and makes the whole page scroll sideways.
+     Pinned to the corner of its containing block, it cannot. (Utilities still override this.) */
+  .sr-only {
+    top: 0;
+    left: 0;
+  }
 }
 
 .spinner {

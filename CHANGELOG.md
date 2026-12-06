@@ -112,6 +112,23 @@ from its first release. No version has been released yet.
   queue and its retention class; the licensing page covers Zeek and the
   ICSNPP packages; the README status table shows phase 3 delivered with
   limits.
+- Web app accessibility (WCAG 2.2 AA audit in Chromium with axe-core, every
+  route, light and dark, desktop and 375px): no page scrolls sideways on a
+  phone any more (visually hidden table headers escaped their scroll box;
+  the header, table toolbars, page headers and access-path rows now fit);
+  focus returns to its origin after the command palette and the detail
+  panel close; keyboard-focused table rows show a 2px ring; scrolling
+  tables are focusable; the map links to its devices as a table; the
+  sign-in page is a landmark with invalid fields marked; contrast of the
+  flow matrix labels and 24px targets in the change feed fixed; per-page
+  document titles and a polite announcement on navigation. axe-core checks
+  of every page run in the unit tests.
+- Web app robustness: a page that throws shows an error inside the shell
+  instead of blanking the app; a 401 from a write signs out like one from a
+  read, and signing in returns to the same view with a notice; a failed
+  background session check no longer replaces the app; connection failures
+  and permission refusals read as plain sentences; "Mark all as seen" says
+  when it failed.
 
 ### Security
 
@@ -167,5 +184,9 @@ from its first release. No version has been released yet.
   database pool closes; the compose file allows 30 s before killing the
   server. `/healthz` is served with the API headers (`no-store`).
 - Threat model updated: F-42, F-43 and F-44 marked fixed with their tests.
+- F-45 fixed in the web app: when `/auth/me` answers with another subject or
+  role, or with no session, every cached response is removed before the new
+  identity is shown, so a viewer signing in on a shared browser never sees an
+  operator's cached accounts or domains.
 - No release exists. Nothing in this repository has had an independent
   security review.

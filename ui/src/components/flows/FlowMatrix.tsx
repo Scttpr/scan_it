@@ -302,7 +302,7 @@ function CellBody({ cell, diag }: { cell: Cell | undefined; diag: boolean }) {
           <RiskIcon cell={cell} />
         </span>
       </span>
-      <span className="truncate text-2xs text-muted tabular-nums">
+      <span className="truncate text-2xs text-fg/80 tabular-nums">
         {cell.bytes > 0 ? volumeText(cell.bytes, cell.sampled) : 'no bytes'}
       </span>
     </span>

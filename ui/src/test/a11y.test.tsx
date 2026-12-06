@@ -1,0 +1,80 @@
+/**
+ * Automated accessibility checks (axe-core) of the whole app, shell included, on each page with
+ * the mock backend. jsdom has no layout, so rules that need rendering (colour contrast, target
+ * size, scrollable regions) are left to the browser audit; everything structural is checked here:
+ * names, roles, landmarks, headings, labels, list and table semantics, ARIA validity.
+ */
+import { render, screen, waitFor } from '@testing-library/react';
+import axe from 'axe-core';
+import { describe, expect, it } from 'vitest';
+
+import type { User } from '@/api/backend';
+import { App } from '@/App';
+import { mockBackend } from '@/test/render';
+
+// index.html sets the language; the jsdom document does not.
+document.documentElement.lang = 'en';
+
+const LAYOUT_RULES = ['color-contrast', 'target-size', 'scrollable-region-focusable'];
+
+async function violations(): Promise<string[]> {
+  const res = await axe.run(document, {
+    runOnly: {
+      type: 'tag',
+      values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'],
+    },
+    rules: Object.fromEntries(LAYOUT_RULES.map((r) => [r, { enabled: false }])),
+  });
+  return res.violations.map(
+    (v) =>
+      `${v.id}: ${v.help}\n${v.nodes.map((n) => `    ${n.target.join(' ')}  ${n.html.slice(0, 120)}`).join('\n')}`,
+  );
+}
+
+async function settle() {
+  await screen.findByRole('heading', { level: 1 }, { timeout: 8000 });
+  await waitFor(() => expect(screen.queryAllByText(/^Loading/)).toHaveLength(0), { timeout: 8000 });
+}
+
+const PAGES: Array<[string, User['role']]> = [
+  ['/', 'admin'],
+  ['/devices', 'admin'],
+  ['/devices?sel=d:dev-zone-office-17', 'admin'],
+  ['/devices/dev-zone-office-17', 'admin'],
+  ['/flows', 'admin'],
+  ['/external', 'admin'],
+  ['/remote', 'operator'],
+  ['/coverage', 'admin'],
+  ['/changes', 'admin'],
+  ['/review', 'admin'],
+  ['/review?queue=quarantine', 'admin'],
+  ['/admin?tab=zones', 'admin'],
+  ['/admin?tab=collectors', 'admin'],
+  ['/admin?tab=enrolment', 'admin'],
+  ['/admin?tab=jobs', 'admin'],
+  ['/help', 'viewer'],
+  ['/review', 'viewer'],
+  ['/admin', 'viewer'],
+  ['/remote', 'viewer'],
+  ['/no-such-page', 'viewer'],
+];
+
+describe('axe: no WCAG 2.2 A/AA violations', () => {
+  it('on the sign-in page', async () => {
+    window.history.pushState({}, '', '/');
+    render(<App backend={mockBackend(null)} />);
+    await screen.findByLabelText('Username', {}, { timeout: 8000 });
+    expect(await violations()).toEqual([]);
+  });
+
+  it.each(PAGES)(
+    'on %s (%s)',
+    async (path, role) => {
+      window.history.pushState({}, '', path);
+      render(<App backend={mockBackend(role)} />);
+      await settle();
+      expect(await violations()).toEqual([]);
+    },
+    20000,
+  );
+});

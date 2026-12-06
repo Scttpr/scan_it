@@ -233,12 +233,12 @@ export function QueryBar({
 
   return (
     <div className="border-b border-border bg-surface px-3 py-2">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
         <div className="relative min-w-0 flex-1">
           <div
             className={cn(
               'flex h-9 items-center gap-2 rounded-md border bg-bg px-2.5',
-              error ? 'border-danger' : focused ? 'border-focus' : 'border-border-strong',
+              error ? 'border-danger' : focused ? 'border-focus ring-1 ring-focus' : 'border-border-strong',
             )}
           >
             {busy ? <Spinner /> : <Search size={14} className="shrink-0 text-muted" aria-hidden />}
@@ -484,7 +484,9 @@ export function QueryBar({
             />
           </PopoverContent>
         </Popover>
-        {summary && <div className="shrink-0 text-xs text-muted tabular-nums">{summary}</div>}
+        {summary && (
+          <div className="w-full text-xs text-muted tabular-nums sm:w-auto sm:shrink-0">{summary}</div>
+        )}
       </div>
       {facets && (
         <FacetRow

@@ -135,6 +135,8 @@ export interface UseSince {
   /** Moves the person's change cursor to the newest change of the site. */
   markSeen: () => void;
   markingSeen: boolean;
+  /** Why the last "mark all as seen" failed, if it did. */
+  markError: unknown;
 }
 
 export function useSince(): UseSince {
@@ -165,6 +167,7 @@ export function useSince(): UseSince {
     setSince,
     markSeen,
     markingSeen: mark.isPending,
+    markError: mark.error,
   };
 }
 

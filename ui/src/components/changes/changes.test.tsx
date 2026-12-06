@@ -239,7 +239,8 @@ describe('ChangesPage', () => {
     expect(screen.getAllByRole('heading', { level: 2 })[0]).toHaveTextContent(/^Today/);
     expect(rows.filter((r) => r.dataset.fresh).length).toBe(before.unseen);
     expect(rows.some((r) => r.dataset.severity === 'critical')).toBe(true);
-    expect(screen.getByRole('separator')).toHaveTextContent(/Seen before/);
+    // A list item (a separator role is not allowed inside a list).
+    expect(screen.getByText(/Seen before/).tagName).toBe('LI');
 
     await waitFor(async () => expect((await api.countChanges({ siteId: 'site-lyon' })).unseen).toBe(0), {
       timeout: SEEN_DWELL_MS + 4000,

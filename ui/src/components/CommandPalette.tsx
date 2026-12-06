@@ -35,7 +35,7 @@ import { useSearch, useZones } from '@/api/queries';
 import { NAV_PAGES, visiblePages } from '@/components/shell/nav';
 import type { LocalCommand, PaletteEntity, PaletteGroup, PaletteItem } from '@/components/shell/paletteModel';
 import { buildGroups, entityActions, globalActions, pushRecent } from '@/components/shell/paletteModel';
-import { Kbd, Spinner } from '@/components/ui';
+import { Kbd, Spinner, useReturnFocus } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { useSite } from '@/lib/site';
 import { loadJson, saveJson } from '@/lib/storage';
@@ -80,6 +80,7 @@ export function CommandPalette({
   onCommand: (c: LocalCommand) => void;
 }) {
   const [text, setText] = useState('');
+  const onCloseAutoFocus = useReturnFocus(open);
   const [active, setActive] = useState(0);
   /** The device / zone whose actions are listed (→ on a result). */
   const [scope, setScope] = useState<PaletteEntity | null>(null);
@@ -238,6 +239,7 @@ export function CommandPalette({
         <RDialog.Overlay className="fixed inset-0 z-50 bg-black/40 animate-in" />
         <RDialog.Content
           aria-describedby="cmdk-help"
+          onCloseAutoFocus={onCloseAutoFocus}
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             inputRef.current?.focus();
