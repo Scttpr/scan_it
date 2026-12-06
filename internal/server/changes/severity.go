@@ -130,7 +130,7 @@ var rules = []rule{
 	{
 		[]string{"identity.moved"},
 		func(s Subject) bool { return s.Field == "zone" && s.ZoneKind == "ot" },
-		Notice, "A device known only from another zone's switch tables was placed in this OT zone.",
+		Warning, "A device known only from another zone's switch tables was moved into this OT zone.",
 	},
 	{
 		[]string{"identity.moved"},

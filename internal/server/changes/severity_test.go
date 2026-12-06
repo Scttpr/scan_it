@@ -43,7 +43,7 @@ func TestRate(t *testing.T) {
 		{"manual split", "identity.split", Subject{Manual: true}, Notice},
 		{"move in OT", "identity.moved", Subject{ZoneKind: "ot"}, Notice},
 		{"DHCP move", "identity.moved", Subject{ZoneKind: "it"}, Info},
-		{"zone move into OT", "identity.moved", Subject{ZoneKind: "ot", Field: "zone"}, Notice},
+		{"zone move into OT", "identity.moved", Subject{ZoneKind: "ot", Field: "zone"}, Warning},
 		{"zone move", "identity.moved", Subject{ZoneKind: "it", Field: "zone"}, Info},
 
 		{"passive_only cleared", "zone.policy_changed", Subject{Field: "passive_only", NewValue: "false"}, Critical},
