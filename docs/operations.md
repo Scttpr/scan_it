@@ -7,7 +7,7 @@ when something is compromised. Installation is in
 [collection.md](collection.md).
 
 > **Status.** scanit is pre-alpha. The procedures below use the commands
-> and RPCs that exist in the code reviewed on 2026-12-05. Where a task has
+> and RPCs that exist in the code reviewed on 2026-12-06. Where a task has
 > no tool yet, the page says so and gives the SQL or the manual step.
 
 ## Roles
@@ -222,11 +222,133 @@ decommissioning its host, and when its key may have been copied.
 - A collector that was stopped past the expiry must enrol again with a new
   token.
 - The collector API's server certificate is issued by the internal CA when
-  `serve` starts, for the names in `--tls-hosts`. Change the names and
-  restart to get a new one.
-- The internal CA (`ca.key`, `ca.crt` in the server's data directory) has no
-  rotation procedure yet. Replacing it means enrolling every collector
-  again.
+  `serve` starts, for the names in `--tls-hosts`, for 90 days (never beyond
+  the CA), and re-issued 7 days before its end and when a CA rotation is
+  finished, without a restart. Change the names and restart to get a new
+  one.
+- The internal CA (`ca.key`, `ca.crt` in the server's data directory) is
+  valid for 10 years. It is replaced with `admin ca rotate`, below.
+- The server warns 30 days ahead when the internal CA, a CA being replaced
+  or a server certificate (internal or given with `--tls-cert` /
+  `--user-tls-cert`) nears its end: a `certificate expires soon` line in
+  the log at start and twice a day, and `"certificates":"expiring"` in
+  `/healthz` (otherwise `"ok"`).
+
+### Rotating the internal CA
+
+Run every `admin ca` command on the server host with the server's data
+directory (`--data-dir` or `SCANIT_DATA_DIR`) and database, as root or as
+the service user: files a rotation writes get the data directory's owner.
+A running server reloads the CA files within 10 seconds and logs
+`internal CA set reloaded`; no restart is needed. Every change is in the
+audit log (`ca.rotate`, `ca.rotate.emergency`, `ca.finish`, actor `cli`).
+
+```sh
+# systemd install
+sudo scanit-server admin ca status --data-dir /var/lib/scanit-server \
+  --database-url-file /etc/scanit/secrets/database-url
+# compose
+podman compose -f deploy/compose.yaml exec server scanit-server admin ca status
+```
+
+`admin ca status` lists the CAs (active, previous during a rotation,
+retired) with fingerprint, expiry and key file, the **server CA** (the
+fingerprint collectors pin at enrolment), and every collector that is not
+revoked: which CA issued the certificate of its last call, whether it
+trusts the active CA, and whether it has moved.
+
+#### Planned rotation
+
+Use it before the CA expires, or when policy asks for a new key. Nothing
+has to be done on the collectors. Collectors older than this version do not
+fetch the new CA: upgrade them first (status shows them as "collector too
+old"), or enrol them again after the rotation.
+
+1. Back up the data directory and the database (Backup and restore).
+2. `admin ca rotate`. A new CA becomes active; the current one becomes the
+   previous CA (`ca-previous.key`, `ca-previous.crt`). During the
+   transition:
+   - client certificates of both CAs are accepted;
+   - every certificate issued (enrolment, renewal) comes from the new CA;
+   - the server certificate stays with the previous CA, so that collectors
+     which do not have the new CA yet can still authenticate the server;
+   - every poll carries the bundle of both CAs; the collector stores it in
+     `server-ca.pem` and, when its certificate comes from the previous CA,
+     renews at once instead of at two thirds of its lifetime;
+   - `admin create-token` prints the previous CA's fingerprint (the server
+     CA): enrol new collectors with it, as usual. A `--ca` file for
+     enrolment must hold the previous CA (`ca-previous.crt`) until finish.
+3. Watch `admin ca status` until every collector shows `moved`: a running
+   collector moves within one or two poll intervals. A collector that is
+   offline moves when it is back, as long as its certificate is still
+   valid.
+4. If browsers trust the internal CA for the user API
+   (`--user-tls-internal`), add the new `ca.crt` to them now: the user API
+   certificate moves to the new CA at finish.
+5. `admin ca finish`. It refuses while a collector that is not revoked and
+   whose certificate has not expired still depends on the previous CA, and
+   names it: wait, revoke it, or finish with `--force` and enrol it again.
+   On finish the previous CA is retired: its certificate is kept in
+   `ca-retired/<sha256>.crt` (so that a collector still using it is told
+   what to do), its key is deleted, or kept as
+   `ca-retired/<sha256>.key` (0600) with `--archive-old-key`. Within 10
+   seconds the server certificates are re-issued by the new CA, and at
+   their next poll collectors drop the old CA from their trust store.
+6. Back up the data directory again: the new `ca.key` is now the one to
+   keep.
+
+A collector whose certificate still comes from the retired CA (offline
+during the whole transition) is refused with "this collector's certificate
+was issued by an internal CA that has been retired (CA rotation) ...
+enrol the collector again with a new token". Enrol it again (step 3 of the
+emergency procedure).
+
+The default is to delete the old key at finish: nothing needs it any more,
+and a deleted key cannot leak later. Archive it only if a policy requires
+it, and then move it off the server.
+
+#### Emergency rotation
+
+Use it when the CA key may have been read: from the data directory, a
+backup, or the server host. Whoever holds the key can mint collector
+certificates and impersonate the server to collectors, so the old CA must
+stop being trusted at once, and collectors must not take their new trust
+from the server.
+
+1. Contain first: see "The server or its database" below. If the server
+   host itself is compromised, rebuild it before going on.
+2. On the server host: `admin ca rotate --revoke-old`. Every existing CA
+   (the active one and, during a planned rotation, the previous one) is
+   retired at once, a new CA is created, and within 10 seconds the server
+   refuses every certificate the old CAs issued and presents a server
+   certificate from the new CA. Keys of the retired CAs are deleted; with
+   `--archive-old-key` they are kept in `ca-retired/` for forensics (move
+   them off the server). The command prints the new fingerprint.
+3. For each collector, with a new token:
+
+   ```sh
+   # server host
+   scanit-server admin create-token --site Plant --zone office --modes scan
+   # collector host: replaces the key, certificate and trust store
+   scanit-collector enroll --force --server https://scanit.example:8443 \
+     --token-file /run/scanit/token --ca-fingerprint '<new fingerprint>' \
+     --name office-1 --modes scan
+   ```
+
+   Compare the fingerprint over a channel the attacker does not control
+   (`admin ca status` on the server console, not a log shipped over the
+   network). A collector does not adopt a CA from the server here: it can
+   no longer authenticate the server, and logs "the server's certificate
+   is not signed by a CA this collector trusts ... enrol this collector
+   again". A collector that already trusted the new CA and calls with an
+   old certificate is told by the server to enrol again.
+4. Revoke the old collector rows (Admin > Collectors): the re-enrolled
+   collectors are new rows. Then review the audit log for `collector.enroll`
+   and `collector.renew` events you cannot account for since the suspected
+   exposure.
+5. Browsers that trust the internal CA for the user API need the new
+   `ca.crt`.
+6. Back up the new data directory.
 
 ## Retention
 
@@ -253,7 +375,7 @@ yet. See [privacy.md](privacy.md) before lengthening any period.
 | What | Where | Why it matters |
 |---|---|---|
 | The database | PostgreSQL | Inventory, history, accounts, audit log |
-| The internal CA | `ca.key` and `ca.crt` in the server's data directory (`/var/lib/scanit-server`, or the `server-state` volume of the compose file) | **The CA key is the crown jewel.** Whoever holds it, together with write access to the database, can mint collector identities. Without it, every collector must enrol again. |
+| The internal CA | `ca.key` and `ca.crt` in the server's data directory (`/var/lib/scanit-server`, or the `server-state` volume of the compose file); during a rotation also `ca-previous.key` and `ca-previous.crt`; `ca-retired/` holds the certificates (and archived keys) of retired CAs | **The CA key is the crown jewel.** Whoever holds it, together with write access to the database, can mint collector identities. Without it, every collector must enrol again. |
 | Collector policy and credential files | `/etc/scanit/collector/` on each collector | Written by the plant; recreate by hand if lost |
 
 Collector keys are not backed up: enrol a collector again instead.
@@ -263,7 +385,7 @@ Collector keys are not backed up: enrol a collector again instead.
 pg_dump --format=custom --file=scanit-$(date +%F).dump "postgres://scanit@127.0.0.1:5432/scanit"
 
 # the CA, as root; keep it in a separate, encrypted location
-tar -C /var/lib/scanit-server -czf scanit-ca-$(date +%F).tar.gz ca.key ca.crt
+tar -C /var/lib/scanit-server -czf scanit-ca-$(date +%F).tar.gz --ignore-failed-read ca.key ca.crt ca-previous.key ca-previous.crt ca-retired
 ```
 
 Encrypt both, store them apart from each other and from the server, and
@@ -275,7 +397,8 @@ pg_restore --dbname=scanit_restore --no-owner scanit-YYYY-MM-DD.dump
 ```
 
 To restore a server: install the same or a newer scanit version, restore the
-database, put `ca.key` (mode 0600) and `ca.crt` back into the data
+database, put the CA files (`ca.key` and any other key mode 0600, `ca.crt`,
+and `ca-previous.*` and `ca-retired/` if the backup has them) back into the data
 directory, and start `serve` with `--migrate` (a newer version upgrades the
 schema). Collectors reconnect with their existing certificates.
 
@@ -335,9 +458,9 @@ file and the scan drop-in of the replacement before it runs.
   audit log for job creation, zone policy changes and token creation.
 - Collectors with a local policy file still refuse anything outside it.
   Check each local policy file; they are the last line of defence.
-- If the CA key may have been read: create a new data directory (a new CA),
-  restore the database, revoke every collector, and enrol each again with
-  `--ca-fingerprint` of the new CA.
+- If the CA key may have been read: follow the emergency rotation
+  (`admin ca rotate --revoke-old`, then enrol every collector again with a
+  new token and the new `--ca-fingerprint`; see Rotating the internal CA).
 
 ### A user account
 

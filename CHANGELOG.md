@@ -14,6 +14,23 @@ are marked **Upgrade**.
 
 ### Added
 
+- Rotation of the internal CA (`scanit-server admin ca status|rotate|finish`,
+  docs/operations.md#rotating-the-internal-ca). Planned: `admin ca rotate`
+  makes a new active CA; the previous one stays trusted and keeps signing
+  the server certificate; every poll sends the CA bundle
+  (`PollJobsResponse.ca_bundle_pem`), which collectors keep as their
+  server trust anchors, and asks a collector on the previous CA to renew
+  now (`renew_certificate`); `admin ca status` shows which collectors have
+  moved (`PollJobsRequest.trusted_ca_sha256`); `admin ca finish` retires
+  the previous CA (key deleted, or archived with `--archive-old-key`) once
+  they have, and the server certificate moves to the new CA. Emergency:
+  `admin ca rotate --revoke-old` retires every existing CA at once and
+  collectors enrol again; a collector with a certificate of a retired CA
+  is told so. A running server reloads the CA files within 10 seconds;
+  rotations are audited.
+- Expiry warnings: the server logs `certificate expires soon` 30 days
+  before the internal CA, a CA being replaced or a server certificate
+  ends, and `/healthz` reports `"certificates":"ok"` or `"expiring"`.
 - Single sign-on with OpenID Connect beside local accounts, off unless
   `--oidc-issuer` is set: authorization code flow with PKCE, state and
   nonce, one issuer by discovery, confidential client (secret from a
@@ -138,6 +155,17 @@ are marked **Upgrade**.
 
 ### Changed
 
+- **Upgrade:** migration 0014 adds `collectors.cert_ca_sha256` and
+  `trusted_ca_sha256`, written at each poll. The collector listener now
+  requests the client certificate in the TLS handshake and verifies it in
+  the handler against the CA set in force (so that a CA rotation needs no
+  restart and resumed sessions are checked too); a certificate from
+  another CA gets an `unauthenticated` error naming the reason instead of a
+  failed handshake. `admin create-token` prints the fingerprint of the CA
+  that signs the server certificate (the previous CA during a rotation).
+  Upgrade collectors before a planned CA rotation: older ones do not fetch
+  the new CA.
+- Self-issued server certificates are never valid beyond their CA.
 - **Upgrade:** migration 0013 adds account columns (display name,
   disabled, pending password change, single sign-on identity). `GET
   /auth/me` answers three more fields (`kind`, `display_name`,

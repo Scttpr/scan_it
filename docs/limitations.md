@@ -102,7 +102,11 @@ long-running installation has been measured.
   only: there is no audit page.
 - Vulnerability matching (roadmap "later").
 - Signed or encrypted offline bundles.
-- Rotation of the internal CA.
+- Rotation of the internal CA: collectors from before it do not fetch the
+  new CA and must be upgraded before a planned rotation (or enrolled again
+  after it); CA status is in the CLI only (`admin ca status`), not in the
+  web app; the CA is not cross-signed, so the server certificate moves to
+  the new CA only at `admin ca finish`.
 - Retention for jobs and for attributes that are no longer observed (merge
   and move decisions age out after 180 days since migration 0011).
 - Change history, phase 1 only: the feed records appearances (devices,
