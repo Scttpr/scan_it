@@ -63,6 +63,8 @@ message EnrollRequest {
 message EnrollResponse {
   string collector_id = 1;
   bytes certificate_pem = 2;
+  // The CAs the server is trusted through (during a CA rotation the
+  // previous and the new one); the collector stores them as trust anchors.
   bytes ca_pem = 3;
   string site = 4;
   string zone = 5;
@@ -85,6 +87,10 @@ message PollJobsRequest {
   repeated string running_job_ids = 3;
   // Health of long-running parts (flow receiver, sensor, agent).
   repeated ComponentStatus components = 4;
+  // Hex SHA-256 of the CA certificates the collector trusts for the server,
+  // so that the server can tell when every collector has the new CA of a
+  // rotation (admin ca status).
+  repeated string trusted_ca_sha256 = 5;
 }
 
 message ComponentStatus {
@@ -165,6 +171,14 @@ message PollJobsResponse {
   repeated Job jobs = 1;
   Policy policy = 2;
   uint32 poll_interval_seconds = 3;
+  // The internal CA certificates (PEM) the collector should trust for the
+  // server: they replace the ones it received from the server before (the
+  // anchors it was given at enrolment with --ca stay). During a CA rotation
+  // they are the previous and the new CA, afterwards the new one alone.
+  bytes ca_bundle_pem = 4;
+  // The certificate used for this call was issued by a CA being replaced:
+  // renew now (RenewCertificate) instead of at two thirds of its life.
+  bool renew_certificate = 5;
 }
 
 message ReportJobRequest {
