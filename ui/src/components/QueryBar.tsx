@@ -238,7 +238,7 @@ export function QueryBar({
           <div
             className={cn(
               'flex h-9 items-center gap-2 rounded-md border bg-bg px-2.5',
-              error ? 'border-danger' : focused ? 'border-focus' : 'border-border-strong',
+              error ? 'border-danger' : focused ? 'border-focus ring-1 ring-focus' : 'border-border-strong',
             )}
           >
             {busy ? <Spinner /> : <Search size={14} className="shrink-0 text-muted" aria-hidden />}

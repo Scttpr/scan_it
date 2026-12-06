@@ -271,6 +271,26 @@ export function Tooltip({
   );
 }
 
+/**
+ * Dialogs here are opened from state, not from a Radix trigger, so Radix does not know where
+ * focus came from: remember it when the dialog opens and give it back on close (WCAG 2.4.3).
+ * Returns the `onCloseAutoFocus` handler for the dialog content.
+ */
+export function useReturnFocus(open: boolean) {
+  const returnTo = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(false);
+  if (open && !wasOpen.current && typeof document !== 'undefined')
+    returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  wasOpen.current = open;
+  return (e: Event) => {
+    const el = returnTo.current;
+    if (el?.isConnected) {
+      e.preventDefault();
+      el.focus();
+    }
+  };
+}
+
 export function Dialog({
   open,
   onOpenChange,
@@ -288,25 +308,13 @@ export function Dialog({
   footer?: ReactNode;
   wide?: boolean;
 }) {
-  // Dialogs here are opened from state, not from a Radix trigger, so Radix does not know where
-  // focus came from: remember it when the dialog opens and give it back on close.
-  const returnTo = useRef<HTMLElement | null>(null);
-  const wasOpen = useRef(false);
-  if (open && !wasOpen.current && typeof document !== 'undefined')
-    returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  wasOpen.current = open;
+  const onCloseAutoFocus = useReturnFocus(open);
   return (
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
         <RDialog.Overlay className="fixed inset-0 z-50 bg-black/45 animate-in" />
         <RDialog.Content
-          onCloseAutoFocus={(e) => {
-            const el = returnTo.current;
-            if (el?.isConnected) {
-              e.preventDefault();
-              el.focus();
-            }
-          }}
+          onCloseAutoFocus={onCloseAutoFocus}
           className={cn(
             'fixed top-[12vh] left-1/2 z-50 flex max-h-[78vh] w-[calc(100vw-2rem)] -translate-x-1/2 flex-col rounded-lg border border-border bg-surface shadow-pop animate-in',
             wide ? 'max-w-5xl' : 'max-w-lg',

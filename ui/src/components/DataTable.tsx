@@ -34,6 +34,7 @@ import { cn } from '@/lib/cn';
 import type { CellValue, ExportColumn } from '@/lib/csv';
 import { downloadText, toCsv, toJson } from '@/lib/csv';
 import { loadJson, saveJson } from '@/lib/storage';
+import { prefersReducedMotion } from '@/lib/theme';
 
 export interface Column<T> {
   id: string;
@@ -112,6 +113,14 @@ function compare(a: CellValue, b: CellValue): number {
   if (typeof b === 'number' && typeof a !== 'number') return 1;
   return String(a).localeCompare(String(b), 'en', { numeric: true, sensitivity: 'base' });
 }
+
+// The focus ring of a keyboard-focused row, drawn on its cells: an outline on <tr> is not painted
+// in a separated-borders table, and the background change alone is too faint (WCAG 2.4.7).
+const ROW_FOCUS_MID = 'group-focus-visible:shadow-[inset_0_2px_0_var(--focus),inset_0_-2px_0_var(--focus)]';
+const ROW_FOCUS_FIRST =
+  'group-focus-visible:shadow-[inset_2px_0_0_var(--focus),inset_0_2px_0_var(--focus),inset_0_-2px_0_var(--focus)]';
+const ROW_FOCUS_LAST =
+  'group-focus-visible:shadow-[inset_-2px_0_0_var(--focus),inset_0_2px_0_var(--focus),inset_0_-2px_0_var(--focus)]';
 
 export function DataTable<T extends object>(props: DataTableProps<T>) {
   const { rows, columns, sort, manualSort, storageKey, total, onEndReached } = props;
@@ -263,7 +272,11 @@ export function DataTable<T extends object>(props: DataTableProps<T>) {
   }, [measure]);
   const scrollRight = () => {
     const el = scrollRef.current;
-    if (el) el.scrollBy({ left: Math.max(200, el.clientWidth * 0.6), behavior: 'smooth' });
+    if (el)
+      el.scrollBy({
+        left: Math.max(200, el.clientWidth * 0.6),
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      });
   };
 
   const cellCtx: CellContext = { compact: isCompact };
@@ -481,6 +494,12 @@ export function DataTable<T extends object>(props: DataTableProps<T>) {
                             : props.onRowClick
                               ? 'bg-surface group-hover:bg-surface-2 group-focus-visible:bg-surface-3'
                               : 'bg-surface',
+                          props.onRowClick &&
+                            (ci === 0
+                              ? ROW_FOCUS_FIRST
+                              : ci === visible.length - 1
+                                ? ROW_FOCUS_LAST
+                                : ROW_FOCUS_MID),
                           ci === 0 && 'sticky left-0 z-[1]',
                           ci === 0 &&
                             edge.scrolled &&
