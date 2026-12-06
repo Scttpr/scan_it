@@ -103,8 +103,17 @@ long-running installation has been measured.
 - Vulnerability matching (roadmap "later").
 - Signed or encrypted offline bundles.
 - Rotation of the internal CA.
-- Retention for jobs and for attributes that are no longer observed (merge
-  and move decisions age out after 180 days since migration 0011).
+- Precise provenance for every purge: `admin purge collector` keeps edges
+  recorded before migration 0015 (unknown provenance), the identifiers of
+  devices that stay, and the domains, process names and source names a
+  shared conversation collected; inventory rows record only the collector
+  that reported them last. Hourly and daily volumes older than the
+  one-minute retention cannot be split by collector. `admin purge device`
+  does not search other devices' raw evidence for the erased device (it
+  ages out with `observations`). There is no `purge before <date>` and no
+  export of everything held about one identifier (PRIV-17).
+- Retention periods are changed on the server host (`admin retention set`);
+  the web app shows them read-only.
 - Change history, phase 1 only: the feed records appearances (devices,
   conversations, external endpoints, links) and identity changes. Attribute
   changes, zone-policy changes, disappearance ("gone"), expected changes
@@ -113,8 +122,6 @@ long-running installation has been measured.
   later phases of
   [design/change-history.md](design/change-history.md). The hourly cap on
   materialised events is kept in memory, so it restarts with the server.
-- Commands to change retention periods or to delete one collector's facts
-  (SQL only).
 - A published release, signed artefacts or container images. The release
   workflow exists but has never run.
 - An independent external security review. The five internal reviews do

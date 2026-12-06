@@ -35,8 +35,8 @@ one.
 - **Web app**: home answers, map, devices, flows, external endpoints,
   remote access (third-party paths and who reaches a device), coverage,
   change feed with per-user "new to me" and triage, review queues, admin
-  (zones, collectors, enrolment, jobs). One filter language everywhere,
-  which refuses `NOT`, `OR`, `AND` and parentheses with the way to say it,
+  (zones, collectors, enrolment, jobs, users, retention). One filter
+  language everywhere, which refuses `NOT`, `OR`, `AND` and parentheses with the way to say it,
   and refuses a `zone:` naming no zone (`zone:none` selects the devices
   without one). The map groups zones on large sites (name pattern, Purdue
   level or kind) and opens each group in place. Audited for WCAG 2.2 AA in
@@ -46,7 +46,9 @@ one.
   accounts, and processes and domains of conversations with a person's
   machine are withheld from them.
 - **Operations**: hardened systemd units, container images and a compose
-  stack (`scripts/quickstart.sh`), retention per data class, health checks,
+  stack (`scripts/quickstart.sh`), retention for every growing data class
+  with periods an admin sets within bounds, deletion commands for one
+  collector's contributions or one device (right to erasure), health checks,
   and a release workflow that builds reproducibly, signs with Sigstore and
   attaches SBOMs and provenance (it has not run yet).
 
@@ -67,6 +69,14 @@ For installations built from an earlier commit of the repository:
   `scanit-server admin create-token --modes …` and
   `scanit-collector enroll --modes …`. An enrolment that states no modes is
   refused, and every refusal names the modes the token allows.
+- **Retention now covers every table that grows** (migration 0015). The
+  first hourly run after the upgrade deletes finished jobs older than 180
+  days, batch records older than 30 days, attribute values superseded for
+  180 days (the current value of each key stays), addresses and names a
+  device has not used for 180 days (its latest stays), interfaces and
+  links not seen for 180 days, and merge decisions about deleted devices.
+  Check `scanit-server admin retention list` and lengthen a class first if
+  you need that data.
 - Run `scanit-server migrate` (or `serve --migrate`) before starting the new
   server: it applies the schema changes and back-fills the change feed.
 
