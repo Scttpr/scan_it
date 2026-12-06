@@ -88,7 +88,7 @@ type ifaceRow struct {
 func (b *batch) deviceSighting(ctx context.Context, d *scanitv1.DeviceSighting, obsZone *zoneInfo,
 	at time.Time, source string,
 ) (string, error) {
-	ids, err := b.canonicalIDs(d.GetIdentifiers())
+	ids, err := b.canonicalIDs(ctx, d.GetIdentifiers())
 	if err != nil {
 		return "", err
 	}

@@ -44,11 +44,11 @@ type flowAgg struct{ bytesOut, bytesIn, packets, flows int64 }
 func (b *batch) linkSighting(ctx context.Context, l *scanitv1.LinkSighting, obsZone *zoneInfo,
 	at time.Time, source string,
 ) error {
-	aIDs, err := b.canonicalIDs(l.GetA().GetIdentifiers())
+	aIDs, err := b.canonicalIDs(ctx, l.GetA().GetIdentifiers())
 	if err != nil {
 		return err
 	}
-	bIDs, err := b.canonicalIDs(l.GetB().GetIdentifiers())
+	bIDs, err := b.canonicalIDs(ctx, l.GetB().GetIdentifiers())
 	if err != nil {
 		return err
 	}
@@ -246,11 +246,11 @@ func (b *batch) refreshExternals(ctx context.Context) error {
 func (b *batch) conversationSighting(ctx context.Context, c *scanitv1.ConversationSighting, obsZone *zoneInfo,
 	at time.Time, source string,
 ) (string, error) {
-	srcIDs, err := b.canonicalIDs(c.GetSrc().GetIdentifiers())
+	srcIDs, err := b.canonicalIDs(ctx, c.GetSrc().GetIdentifiers())
 	if err != nil {
 		return "", err
 	}
-	dstIDs, err := b.canonicalIDs(c.GetDst().GetIdentifiers())
+	dstIDs, err := b.canonicalIDs(ctx, c.GetDst().GetIdentifiers())
 	if err != nil {
 		return "", err
 	}
