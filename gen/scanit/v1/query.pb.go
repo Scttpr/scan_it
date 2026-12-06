@@ -1148,8 +1148,12 @@ type MergeRecord struct {
 	Reason           string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
 	At               *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=at,proto3" json:"at,omitempty"`
 	Undoable         bool                   `protobuf:"varint,6,opt,name=undoable,proto3" json:"undoable,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The kept device's name just before the merge (it may have taken the
+	// merged-away device's hostname since). Empty for merges recorded before
+	// names were kept.
+	KeptDeviceName string `protobuf:"bytes,7,opt,name=kept_device_name,json=keptDeviceName,proto3" json:"kept_device_name,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *MergeRecord) Reset() {
@@ -1222,6 +1226,13 @@ func (x *MergeRecord) GetUndoable() bool {
 		return x.Undoable
 	}
 	return false
+}
+
+func (x *MergeRecord) GetKeptDeviceName() string {
+	if x != nil {
+		return x.KeptDeviceName
+	}
+	return ""
 }
 
 type ExternalEndpoint struct {
@@ -5458,7 +5469,7 @@ const file_scanit_v1_query_proto_rawDesc = "" +
 	"\bsoftware\x18\x06 \x03(\v2\x19.scanit.v1.DeviceSoftwareR\bsoftware\x126\n" +
 	"\tprocesses\x18\a \x03(\v2\x18.scanit.v1.DeviceProcessR\tprocesses\x12\x1a\n" +
 	"\bredacted\x18\b \x03(\tR\bredacted\x12;\n" +
-	"\rmerge_history\x18\t \x03(\v2\x16.scanit.v1.MergeRecordR\fmergeHistory\"\xdb\x01\n" +
+	"\rmerge_history\x18\t \x03(\v2\x16.scanit.v1.MergeRecordR\fmergeHistory\"\x85\x02\n" +
 	"\vMergeRecord\x12\x1f\n" +
 	"\vdecision_id\x18\x01 \x01(\tR\n" +
 	"decisionId\x12,\n" +
@@ -5467,7 +5478,8 @@ const file_scanit_v1_query_proto_rawDesc = "" +
 	"decided_by\x18\x03 \x01(\tR\tdecidedBy\x12\x16\n" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\x12*\n" +
 	"\x02at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12\x1a\n" +
-	"\bundoable\x18\x06 \x01(\bR\bundoable\"\xc6\x02\n" +
+	"\bundoable\x18\x06 \x01(\bR\bundoable\x12(\n" +
+	"\x10kept_device_name\x18\a \x01(\tR\x0ekeptDeviceName\"\xc6\x02\n" +
 	"\x10ExternalEndpoint\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x0e\n" +
 	"\x02ip\x18\x02 \x01(\tR\x02ip\x12\x16\n" +

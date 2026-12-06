@@ -836,7 +836,11 @@ function MergeHistory({ device, actions }: { device: Device; actions: DevicePane
         open={!!undoing}
         onOpenChange={(o) => !o && setUndoing(null)}
         title="Undo this merge?"
-        description={undoDescription(undoing?.mergedDeviceName ?? '', s.displayName || s.primaryIp || s.id)}
+        // The names the merge recorded: the kept record may have taken the other one's hostname.
+        description={undoDescription(
+          undoing?.mergedDeviceName ?? '',
+          undoing?.keptDeviceName || s.displayName || s.primaryIp || s.id,
+        )}
         footer={
           <>
             <Button onClick={() => setUndoing(null)}>Cancel</Button>

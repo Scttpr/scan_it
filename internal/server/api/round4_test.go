@@ -81,6 +81,11 @@ func TestMergeHistoryForOperatorsOnly(t *testing.T) {
 	ctx := context.Background()
 	admin, operator, viewer := h.as("admin"), h.as("operator"), h.as("viewer")
 	d := r2seed(t, h, admin)
+	before, err := admin.Query.GetDevice(ctx, connect.NewRequest(&scanitv1.GetDeviceRequest{Id: d.fs}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keptName := before.Msg.GetDevice().GetSummary().GetDisplayName()
 	m, err := operator.Admin.MergeDevices(ctx, connect.NewRequest(&scanitv1.MergeDevicesRequest{KeepId: d.fs, MergeId: d.web, Reason: "same box"}))
 	if err != nil || len(m.Msg.GetDevice().GetMergeHistory()) != 1 {
 		t.Fatalf("merge: %v %v", m, err)
@@ -97,6 +102,12 @@ func TestMergeHistoryForOperatorsOnly(t *testing.T) {
 	if len(hist) != 1 || hist[0].GetMergedDeviceName() != "web-01" || hist[0].GetDecidedBy() != "local:test-operator" ||
 		hist[0].GetReason() != "same box" || !hist[0].GetUndoable() || hist[0].GetAt() == nil {
 		t.Fatalf("merge history: %v", hist)
+	}
+	// Both names as the merge recorded them, whatever the records are called
+	// now (QA: the survivor took the hostname, the undo said "nas-01" twice).
+	h.exec("update devices set display_name = 'renamed' where id = any($1::uuid[])", []string{d.fs, d.web})
+	if hist := get(operator); hist[0].GetMergedDeviceName() != "web-01" || hist[0].GetKeptDeviceName() != keptName || keptName == "" {
+		t.Fatalf("recorded names: %v (kept was %q)", hist, keptName)
 	}
 	if len(get(viewer)) != 0 {
 		t.Fatal("viewers do not receive the merge history")

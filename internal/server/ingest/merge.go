@@ -37,6 +37,14 @@ func MergeDevices(ctx context.Context, tx pgx.Tx, keep, gone, decidedBy, reason 
 		detail = map[string]any{}
 	}
 	detail["moved_identifiers"] = movedIDs
+	// Both names as they were: the survivor may take the hostname of `gone`,
+	// and an undo must still say which record is which.
+	var keepName, goneName string
+	if err := tx.QueryRow(ctx, "select coalesce((select display_name from devices where id = $1), ''), coalesce((select display_name from devices where id = $2), '')", keep, gone).
+		Scan(&keepName, &goneName); err != nil {
+		return fmt.Errorf("merge: read names: %w", err)
+	}
+	detail["keep_name"], detail["gone_name"] = keepName, goneName
 	undo := undoRecord{Moved: map[string][]int64{}, Copied: map[string][]int64{}}
 
 	// a candidate for this pair, if any, is resolved by the merge

@@ -192,6 +192,10 @@ message MergeRecord {
   string reason = 4;
   google.protobuf.Timestamp at = 5;
   bool undoable = 6;
+  // The kept device's name just before the merge (it may have taken the
+  // merged-away device's hostname since). Empty for merges recorded before
+  // names were kept.
+  string kept_device_name = 7;
 }
 
 message ExternalEndpoint {

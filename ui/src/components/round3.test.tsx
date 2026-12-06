@@ -104,6 +104,9 @@ describe('merge history and undo merge', () => {
     await user.click(await within(history).findByRole('button', { name: /Undo merge/ }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('becomes a separate device again');
+    // Each record by the name the merge recorded (the kept one may have taken the other's hostname).
+    expect(dialog).toHaveTextContent(`"${c.deviceA!.displayName}" becomes a separate device again`);
+    expect(dialog).toHaveTextContent(`"${c.deviceB!.displayName}" gets back the characteristics`);
     await user.click(within(dialog).getByRole('button', { name: 'Undo merge' }));
     await waitFor(() => expect(decodeURIComponent(currentLocation())).toContain(`sel=d:${c.deviceA!.id}`));
     const q = createClient(QueryService, backend.transport);
