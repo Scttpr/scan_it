@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 
 import { ConversationPanel } from '@/components/ConversationPanel';
 import { DevicePanel } from '@/components/DevicePanel';
+import { DeviceSite } from '@/components/DeviceSite';
 import { SidePanel } from '@/components/SidePanel';
 import { useGlobalSearch, useUrlState } from '@/lib/url';
 
@@ -26,6 +27,7 @@ export function DevicePage() {
           <ArrowLeft size={14} aria-hidden /> All devices
         </Link>
       </div>
+      <DeviceSite deviceId={id} />
       <div className="mx-auto flex min-h-0 w-full max-w-[96rem] flex-1 flex-col border-x border-border bg-surface">
         <DevicePanel
           page
