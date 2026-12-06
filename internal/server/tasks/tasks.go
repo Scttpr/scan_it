@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"scanit.local/scanit/internal/server/store"
@@ -362,8 +363,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) {
 }
 
 // ScrubPayloads removes from stored observations what the privacy switches
-// of their zone do not allow: process account names (collect_usernames) and
-// the SNMP contact (collect_snmp_contact). Since the fix of F-07 ingest
+// of their zone do not allow: process account names (collect_usernames),
+// the SNMP contact (collect_snmp_contact) and remote-access accounts
+// (collect_access_accounts, also from conversations: ScrubAccounts). Since the fix of F-07 ingest
 // scrubs before storing; this cleans evidence stored earlier. It is
 // idempotent and returns the number of observations rewritten.
 func ScrubPayloads(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
@@ -384,6 +386,45 @@ func ScrubPayloads(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 		tag, err := pool.Exec(ctx, q)
 		if err != nil {
 			return total, fmt.Errorf("scrub stored observations: %w", err)
+		}
+		total += tag.RowsAffected()
+	}
+	n, err := ScrubAccounts(ctx, pool, "")
+	return total + n, err
+}
+
+// Execer runs a statement: a pool or a transaction.
+type Execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// ScrubAccounts removes remote-access account names from stored evidence
+// and conversations where the zone does not allow them
+// (collect_access_accounts, F-43): of one zone (switched off by an admin),
+// or of every zone that does not allow them when zoneID is empty (at
+// migrate time; evidence without a zone counts as not allowed). The
+// conversation's zone is its source device's. It returns the rows changed.
+func ScrubAccounts(ctx context.Context, q Execer, zoneID string) (int64, error) {
+	var zone *string
+	if zoneID != "" {
+		zone = &zoneID
+	}
+	var total int64
+	for _, s := range [...]string{
+		`update observations o set payload = o.payload #- '{conversation,remoteAccessAccount}'
+			where o.kind = 'conversation' and o.payload->'conversation' ? 'remoteAccessAccount'
+				and case when $1::uuid is null
+					then not coalesce((select z.collect_access_accounts from zones z where z.id = o.zone_id), false)
+					else o.zone_id = $1 end`,
+		`update conversations c set remote_access_account = '' from devices d
+			where d.id = c.src_device and c.remote_access_account <> ''
+				and case when $1::uuid is null
+					then not coalesce((select z.collect_access_accounts from zones z where z.id = d.zone_id), false)
+					else d.zone_id = $1 end`,
+	} {
+		tag, err := q.Exec(ctx, s, zone)
+		if err != nil {
+			return total, fmt.Errorf("scrub stored accounts: %w", err)
 		}
 		total += tag.RowsAffected()
 	}

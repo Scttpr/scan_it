@@ -737,6 +737,13 @@ func cmdZonePolicy(ctx context.Context, args []string) error {
 			Scan(&passive, &nowAllowed, &nowDenied, &pps, &timing, &users, &procArgs, &contact, &svcDetect, &osDetect, &keepDomains, &keepAccounts); err != nil {
 			return err
 		}
+		// Switched off: the accounts already stored for the zone go too (F-43).
+		var scrubbed int64
+		if given["collect-access-accounts"] && !keepAccounts {
+			if scrubbed, err = tasks.ScrubAccounts(ctx, tx, *zoneID); err != nil {
+				return err
+			}
+		}
 		changed := []string{}
 		for name := range given {
 			switch name {
@@ -753,7 +760,7 @@ func cmdZonePolicy(ctx context.Context, args []string) error {
 		}
 		if len(changed) > 0 {
 			if _, err := tx.Exec(ctx, `insert into audit_log (actor, action, target, detail) values ('cli', 'zone-policy', $1, $2)`,
-				*zoneID, map[string]any{"changed": changed, "policy": policy}); err != nil {
+				*zoneID, map[string]any{"changed": changed, "policy": policy, "accounts_scrubbed": scrubbed}); err != nil {
 				return err
 			}
 		}
@@ -764,6 +771,9 @@ func cmdZonePolicy(ctx context.Context, args []string) error {
 			users, procArgs, contact, svcDetect, osDetect)
 		fmt.Printf("  collect_domains          %v\n", keepDomains)
 		fmt.Printf("  collect_access_accounts  %v\n", keepAccounts)
+		if scrubbed > 0 {
+			fmt.Printf("note: %d stored record(s) of the zone were cleared of remote-access accounts\n", scrubbed)
+		}
 		if passive {
 			fmt.Println("note: the zone is passive only; no active job will be accepted whatever is allowed here")
 		}
