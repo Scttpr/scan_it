@@ -5,6 +5,7 @@ import { createContext, useContext, useMemo } from 'react';
 
 import { ChangeService } from '@/gen/scanit/v1/changes_pb';
 import { AdminService, QueryService } from '@/gen/scanit/v1/query_pb';
+import { UserService } from '@/gen/scanit/v1/users_pb';
 
 import type { Backend } from './backend';
 
@@ -14,6 +15,8 @@ interface Api {
   admin: Client<typeof AdminService>;
   /** The change feed (`scanit.v1.ChangeService`): same transport, session and CSRF header. */
   changes: Client<typeof ChangeService>;
+  /** User administration (admin) and the caller's own password (`scanit.v1.UserService`). */
+  users: Client<typeof UserService>;
 }
 
 const ApiContext = createContext<Api | null>(null);
@@ -25,6 +28,7 @@ export function ApiProvider({ backend, children }: { backend: Backend; children:
       query: createClient(QueryService, backend.transport),
       admin: createClient(AdminService, backend.transport),
       changes: createClient(ChangeService, backend.transport),
+      users: createClient(UserService, backend.transport),
     }),
     [backend],
   );

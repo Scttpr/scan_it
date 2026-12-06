@@ -19,6 +19,9 @@ describe('http auth', () => {
       subject: 'alice',
       email: 'a@example.org',
       role: 'operator',
+      kind: 'local',
+      displayName: '',
+      mustChangePassword: false,
     });
     expect(ok.mock.calls[0]![0]).toBe('https://api.test/auth/me');
     expect(ok.mock.calls[0]![1]).toMatchObject({ credentials: 'include' });
@@ -87,6 +90,41 @@ describe('http auth', () => {
     await auth.login('alice', 's3cret');
     expect(window.localStorage.length).toBe(0);
     expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it('reads single sign-on accounts and the sign-in options', async () => {
+    const me = fakeFetch(200, {
+      subject: 'oidc:alice',
+      role: 'admin',
+      kind: 'oidc',
+      display_name: 'Alice',
+      must_change_password: false,
+    });
+    expect(await createHttpAuth('', me as typeof fetch).me()).toMatchObject({
+      kind: 'oidc',
+      displayName: 'Alice',
+    });
+    const cfg = fakeFetch(200, { sso: true, sso_name: 'Example SSO', local_login: 'admins' });
+    await expect(createHttpAuth('', cfg as typeof fetch).config()).resolves.toEqual({
+      sso: true,
+      ssoName: 'Example SSO',
+      localLogin: 'admins',
+    });
+    expect(cfg.mock.calls[0]![0]).toBe('/auth/config');
+    // an older server without /auth/config: password only
+    await expect(createHttpAuth('', fakeFetch(404) as typeof fetch).config()).resolves.toMatchObject({
+      sso: false,
+    });
+  });
+
+  it('returns the identity provider sign-out address only when it is https', async () => {
+    const ok = fakeFetch(200, { end_session_url: 'https://idp.example.com/logout?client_id=scanit' });
+    await expect(createHttpAuth('', ok as typeof fetch).logout()).resolves.toEqual({
+      endSessionUrl: 'https://idp.example.com/logout?client_id=scanit',
+    });
+    const evil = fakeFetch(200, { end_session_url: 'javascript:alert(1)' });
+    await expect(createHttpAuth('', evil as typeof fetch).logout()).resolves.toEqual({});
+    await expect(createHttpAuth('', fakeFetch(204) as typeof fetch).logout()).resolves.toEqual({});
   });
 });
 

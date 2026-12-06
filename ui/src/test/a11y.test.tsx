@@ -52,6 +52,7 @@ const PAGES: Array<[string, User['role']]> = [
   ['/admin?tab=collectors', 'admin'],
   ['/admin?tab=enrolment', 'admin'],
   ['/admin?tab=jobs', 'admin'],
+  ['/admin?tab=users', 'admin'],
   ['/help', 'viewer'],
   ['/review', 'viewer'],
   ['/admin', 'viewer'],
@@ -64,6 +65,30 @@ describe('axe: no WCAG 2.2 A/AA violations', () => {
     window.history.pushState({}, '', '/');
     render(<App backend={mockBackend(null)} />);
     await screen.findByLabelText('Username', {}, { timeout: 8000 });
+    expect(await violations()).toEqual([]);
+  });
+
+  it('on the sign-in page with single sign-on and a refused sign-in', async () => {
+    window.history.pushState({}, '', '/?sso_error=denied');
+    const backend = mockBackend(null);
+    backend.auth.config = async () => ({ sso: true, ssoName: 'Example SSO', localLogin: 'admins' });
+    backend.auth.startSso = async () => undefined;
+    render(<App backend={backend} />);
+    await screen.findByRole('button', { name: 'Sign in with Example SSO' }, { timeout: 8000 });
+    expect(await violations()).toEqual([]);
+  });
+
+  it('on the forced password change', async () => {
+    window.history.pushState({}, '', '/');
+    const backend = mockBackend('viewer');
+    backend.auth.me = async () => ({
+      subject: 'local:new',
+      email: '',
+      role: 'viewer',
+      mustChangePassword: true,
+    });
+    render(<App backend={backend} />);
+    await screen.findByRole('heading', { name: 'Choose a new password' }, { timeout: 8000 });
     expect(await violations()).toEqual([]);
   });
 
