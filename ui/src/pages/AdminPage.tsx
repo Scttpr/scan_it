@@ -52,6 +52,7 @@ import type { Collector, JobRecord, Zone } from '@/gen/scanit/v1/query_pb';
 import { ZoneSchema } from '@/gen/scanit/v1/query_pb';
 import { reusedRanges } from '@/components/assess/logic';
 import { UsersTab } from '@/components/users/UsersTab';
+import { RetentionTab } from '@/components/RetentionTab';
 import { JobWindowNotice, MaintenanceSection, useJobWindow } from '@/components/MaintenanceWindows';
 import { cn } from '@/lib/cn';
 import { formatDateTime, tsToMs } from '@/lib/format';
@@ -65,7 +66,9 @@ export function AdminPage({ user }: { user: User }) {
   const isAdmin = user.role === 'admin';
   // Minimum roles (docs/ARCHITECTURE.md): viewer reads collectors and jobs, operator creates jobs, admin does the rest.
   const canCreateJob = user.role !== 'viewer';
-  const tabs = isAdmin ? ['zones', 'collectors', 'enrolment', 'jobs', 'users'] : ['collectors', 'jobs'];
+  const tabs = isAdmin
+    ? ['zones', 'collectors', 'enrolment', 'jobs', 'users', 'retention']
+    : ['collectors', 'jobs'];
   const tab = tabs.includes(params.get('tab') ?? '') ? params.get('tab')! : tabs[0]!;
   return (
     <Tabs
@@ -78,7 +81,7 @@ export function AdminPage({ user }: { user: User }) {
         title="Administration"
         question={
           isAdmin
-            ? 'Where the site is split into zones, which collectors watch them, what active jobs ran, and who may sign in.'
+            ? 'Where the site is split into zones, which collectors watch them, what active jobs ran, who may sign in, and how long data is kept.'
             : 'Which collectors watch the site, how healthy they are, and what active jobs ran.'
         }
         tabs={
@@ -88,6 +91,7 @@ export function AdminPage({ user }: { user: User }) {
             {isAdmin && <TabsTrigger value="enrolment">Enrolment</TabsTrigger>}
             <TabsTrigger value="jobs">Jobs</TabsTrigger>
             {isAdmin && <TabsTrigger value="users">Users</TabsTrigger>}
+            {isAdmin && <TabsTrigger value="retention">Retention</TabsTrigger>}
           </TabsList>
         }
       >
@@ -111,6 +115,11 @@ export function AdminPage({ user }: { user: User }) {
           {isAdmin && (
             <TabsContent value="users">
               <UsersTab me={user} />
+            </TabsContent>
+          )}
+          {isAdmin && (
+            <TabsContent value="retention">
+              <RetentionTab />
             </TabsContent>
           )}
         </PageBody>

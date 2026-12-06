@@ -5,6 +5,7 @@ import { Code, ConnectError, createRouterTransport } from '@connectrpc/connect';
 
 import { ChangeService, ChangeSeverity } from '@/gen/scanit/v1/changes_pb';
 import { MaintenanceService } from '@/gen/scanit/v1/maintenance_pb';
+import { RetentionService } from '@/gen/scanit/v1/retention_pb';
 import { JobKind, JobStatus } from '@/gen/scanit/v1/collector_pb';
 import { DeviceKind, FlowClass, IdentifierKind, Source } from '@/gen/scanit/v1/model_pb';
 import type {
@@ -43,6 +44,7 @@ import type { Dataset } from './dataset';
 import { buildDataset, hashString, mulberry32 } from './dataset';
 import { createChangeLog } from './changes';
 import { createMaintenanceMock } from './maintenance';
+import { createRetentionService } from './retention';
 import { buildDevice } from './detail';
 import { createUserService } from './users';
 import type { CompiledFilter } from './filter-eval';
@@ -1055,6 +1057,7 @@ export function createMockServer(
     service(AdminService, admin);
     service(UserService, createUserService(getSubject, getRole, now));
     service(MaintenanceService, maintenance.service);
+    service(RetentionService, createRetentionService(getRole, now));
     service(
       ChangeService,
       changeLog.service(getRole, (id) => {

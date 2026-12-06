@@ -54,6 +54,7 @@ const PAGES: Array<[string, User['role']]> = [
   ['/admin?tab=enrolment', 'admin'],
   ['/admin?tab=jobs', 'admin'],
   ['/admin?tab=users', 'admin'],
+  ['/admin?tab=retention', 'admin'],
   ['/help', 'viewer'],
   ['/review', 'viewer'],
   ['/admin', 'viewer'],
