@@ -53,7 +53,9 @@ function TriageMenu({ c, ctx }: { c: Change; ctx: RowContext }) {
         <button
           type="button"
           className={actionClass}
-          disabled={busy}
+          data-triage-trigger
+          // Not disabled while saving: a disabled button drops the focus the menu gives back.
+          aria-busy={busy || undefined}
           aria-label={`Triage${c.triageState ? ` (now ${c.triageState})` : ''}`}
           onClick={(e) => e.stopPropagation()}
         >
@@ -79,7 +81,7 @@ function TriageMenu({ c, ctx }: { c: Change; ctx: RowContext }) {
 }
 
 const actionClass =
-  'inline-flex h-6 items-center gap-1 rounded px-1.5 text-xs font-medium text-muted hover:bg-surface-3 hover:text-fg';
+  'inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-xs font-medium whitespace-nowrap text-muted hover:bg-surface-3 hover:text-fg';
 
 function SentenceView({ parts, onSelect }: { parts: readonly Part[]; onSelect: (sel: string) => void }) {
   return (
@@ -271,9 +273,14 @@ export const ChangeRow = forwardRef<HTMLLIElement, ChangeRowProps>(function Chan
               </Badge>
             )}
             {c.triageState && (
-              <Badge tone={c.triageState === 'investigating' ? 'warn' : 'ok'}>
-                {c.triageState}
-                {c.triageBy ? ` by ${c.triageBy}` : ''}
+              <Badge
+                tone={c.triageState === 'investigating' ? 'warn' : 'ok'}
+                title={`${c.triageState}${c.triageBy ? ` by ${c.triageBy}` : ''}`}
+              >
+                <span className="truncate">
+                  {c.triageState}
+                  {c.triageBy ? ` by ${c.triageBy}` : ''}
+                </span>
               </Badge>
             )}
             {digest && (
@@ -292,7 +299,8 @@ export const ChangeRow = forwardRef<HTMLLIElement, ChangeRowProps>(function Chan
             )}
             <span
               className={cn(
-                'ml-auto flex items-center gap-0.5 transition-opacity [@media(hover:none)]:opacity-100',
+                // On a phone the actions take a line of their own, under the sentence.
+                '-ml-1.5 flex basis-full flex-wrap items-center gap-0.5 transition-opacity sm:ml-auto sm:basis-auto [@media(hover:none)]:opacity-100',
                 focused ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100',
               )}
             >
