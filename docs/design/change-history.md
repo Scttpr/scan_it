@@ -163,7 +163,7 @@ All writers run inside transactions that already hold `ingest.LockSite` (ingest 
 
 Every other new conversation is counted in an hourly `digest` row per `(site, zone, flow_class)`, with `detail.count`, which the UI expands through `ListConversations`. Two per-site caps also apply: at most 2,000 materialised events per batch and 20,000 per hour. Overflow becomes a digest. This mirrors the F-06 caps in `device.go`.
 
-DHCP address moves are already written to `merge_decisions` today. In IT zones their events are `info` level and are hidden from the default view.
+DHCP address moves are already written to `merge_decisions` today. In IT zones their events are `info` level and are hidden from the default view. A device known only by its MAC address from another zone's switch tables that its own zone then reports (threat model F-49) is moved the same way: `merge_decisions` action `move` with `detail.kind = 'zone'` (from and to zone, collector) and an `identity.moved` event with `field = 'zone'` and the new zone's name; `info`, `warning` when the new zone is OT.
 
 ## 6. Defining "gone"
 
