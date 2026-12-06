@@ -214,3 +214,32 @@ func TestExternalFirstSeen(t *testing.T) {
 		t.Fatalf("new: on devices: %v %v", devs, err)
 	}
 }
+
+// F-50: a zone move (identity.moved, field zone) is recorded in the zone the
+// device moved to; the zone it left still finds it with a zone filter.
+func TestChangeFeedZoneMoveInSourceZone(t *testing.T) {
+	h := newHarness(t, Config{})
+	ctx := context.Background()
+	admin := h.as("admin")
+	site := h.site(admin)
+	viewer := h.as("viewer")
+	h.exec(`insert into change_events (occurred_at, site_id, zone_id, kind, severity, field, new_value, detail)
+		values (now(), $1, $2, 'identity.moved', 2, 'zone', 'office', jsonb_build_object('from_zone_id', $3::text))`,
+		site.id, site.office, site.cell)
+	list := func(filter string) int {
+		t.Helper()
+		resp, err := viewer.Changes.ListChanges(ctx, connect.NewRequest(&scanitv1.ListChangesRequest{SiteId: site.id, Filter: filter}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(resp.Msg.GetChanges())
+	}
+	for _, filter := range []string{"zone:office", "zone:cell-a", "zone:ot", "zone:" + site.cell} {
+		if n := list(filter); n != 1 {
+			t.Fatalf("%s: %d changes", filter, n)
+		}
+	}
+	if n := list("zone:servers"); n != 0 {
+		t.Fatalf("another zone: %d changes", n)
+	}
+}

@@ -45,6 +45,7 @@ func TestRate(t *testing.T) {
 		{"DHCP move", "identity.moved", Subject{ZoneKind: "it"}, Info},
 		{"zone move into OT", "identity.moved", Subject{ZoneKind: "ot", Field: "zone"}, Warning},
 		{"zone move", "identity.moved", Subject{ZoneKind: "it", Field: "zone"}, Info},
+		{"zone move out of OT", "identity.moved", Subject{ZoneKind: "it", FromZoneKind: "ot", Field: "zone"}, Warning},
 
 		{"passive_only cleared", "zone.policy_changed", Subject{Field: "passive_only", NewValue: "false"}, Critical},
 		{"passive_only set", "zone.policy_changed", Subject{Field: "passive_only", NewValue: "true"}, Info},
