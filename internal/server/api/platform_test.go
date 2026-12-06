@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	scanitv1 "scanit.local/scanit/gen/scanit/v1"
+	"scanit.local/scanit/internal/server/ingest"
 )
 
 func accountConv(src, account string, port uint32) *scanitv1.Observation {
@@ -170,5 +171,42 @@ func TestSessionCookieHostPrefix(t *testing.T) {
 	}
 	if !cleared || h.count("sessions where revoked_at is not null") != revoked+1 {
 		t.Fatal("the legacy cookie's session must be revoked and the cookie cleared")
+	}
+}
+
+// F-52: switching collect_access_accounts off waits for an ingest batch in
+// flight on the site (the site lock), so the scrub cannot miss the accounts
+// that batch stores under the old policy.
+func TestF52ZonePolicyWaitsForIngest(t *testing.T) {
+	h := newHarness(t, Config{})
+	ctx := context.Background()
+	admin := h.as("admin")
+	site := h.site(admin)
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := ingest.LockSite(ctx, tx, site.id); err != nil { // an ingest batch in flight
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := admin.Admin.UpsertZone(ctx, connect.NewRequest(&scanitv1.UpsertZoneRequest{Zone: &scanitv1.Zone{
+			Id: site.office, SiteId: site.id, Name: "office", Kind: scanitv1.ZoneKind_ZONE_KIND_IT, PurdueLevel: -1, Cidrs: []string{"10.10.0.0/16"},
+			Policy: &scanitv1.ZonePolicy{AllowedCidrs: []string{"10.10.0.0/20"}, CollectDomains: true, CollectAccessAccounts: false},
+		}}))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the policy change must wait for the batch: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

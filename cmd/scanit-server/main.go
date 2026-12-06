@@ -704,8 +704,13 @@ func cmdZonePolicy(ctx context.Context, args []string) error {
 	}
 	defer pool.Close()
 	return store.InTx(ctx, pool, func(tx pgx.Tx) error {
-		_, zoneID, err := siteAndZone(ctx, tx, *site, *zone, false)
+		siteID, zoneID, err := siteAndZone(ctx, tx, *site, *zone, false)
 		if err != nil {
+			return err
+		}
+		// An ingest batch in flight finishes first, under the old policy, so
+		// the scrub below sees what it stored (F-52).
+		if err := ingest.LockSite(ctx, tx, siteID); err != nil {
 			return err
 		}
 		// same rule as UpsertZone: the policy subnets lie inside the zone
