@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"io/fs"
 	"net/url"
-	"os"
 	"testing"
 	"time"
 
@@ -15,16 +14,14 @@ import (
 	"github.com/pressly/goose/v3"
 
 	"scanit.local/scanit/db"
+	"scanit.local/scanit/internal/server/testdb"
 )
 
 // Migration 0011 writes the device_history baseline: one open row per
 // device that is not a placeholder, without the name and address of a
 // person's machine; existing sites wait for the event backfill.
 func TestMigration0011Baseline(t *testing.T) {
-	base := os.Getenv("DATABASE_URL")
-	if base == "" {
-		t.Skip("DATABASE_URL is not set; skipping database test")
-	}
+	base := testdb.URL(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	admin, err := pgx.Connect(ctx, base)

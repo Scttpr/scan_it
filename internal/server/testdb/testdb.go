@@ -1,6 +1,7 @@
 // Package testdb gives each integration test its own freshly migrated
 // database on the server named by DATABASE_URL. Tests are skipped when the
-// variable is unset.
+// variable is unset, unless SCANIT_REQUIRE_DB=1 (set in CI): then they fail,
+// so a broken CI database setup cannot pass silently.
 package testdb
 
 import (
@@ -39,10 +40,7 @@ var templateName = func() string {
 // New returns a pool on a new database that is dropped when the test ends.
 func New(t testing.TB) *pgxpool.Pool {
 	t.Helper()
-	base := os.Getenv("DATABASE_URL")
-	if base == "" {
-		t.Skip("DATABASE_URL is not set; skipping database test")
-	}
+	base := URL(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
@@ -103,6 +101,20 @@ func New(t testing.TB) *pgxpool.Pool {
 		_, _ = conn.Exec(ctx, "drop database if exists "+name+" with (force)")
 	})
 	return pool
+}
+
+// URL returns DATABASE_URL. It skips the test when the variable is unset, or
+// fails it when SCANIT_REQUIRE_DB=1.
+func URL(t testing.TB) string {
+	t.Helper()
+	base := os.Getenv("DATABASE_URL")
+	if base == "" {
+		if os.Getenv("SCANIT_REQUIRE_DB") == "1" {
+			t.Fatal("DATABASE_URL is not set and SCANIT_REQUIRE_DB=1")
+		}
+		t.Skip("DATABASE_URL is not set; skipping database test")
+	}
+	return base
 }
 
 func withDatabase(t testing.TB, base, name string) string {
