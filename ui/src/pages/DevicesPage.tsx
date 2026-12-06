@@ -159,10 +159,13 @@ export function DevicesPage() {
               onRetry={() => void devices.refetch()}
             />
           ) : filterError && !rows.length ? (
-            <EmptyState title="The filter is not valid">
-              Fix the filter above, or start from an example.
-              <ExampleQueries onPick={(v) => patch({ q: v })} />
-            </EmptyState>
+            // Scrolls on its own: the examples are taller than a phone screen.
+            <div className="min-h-0 flex-1 overflow-auto">
+              <EmptyState title="The filter is not valid">
+                Fix the filter above, or start from an example.
+                <ExampleQueries onPick={(v) => patch({ q: v })} />
+              </EmptyState>
+            </div>
           ) : rows.length === 0 && onlyNew ? (
             <NothingNew
               what="device"
@@ -171,12 +174,14 @@ export function DevicesPage() {
               onShowAll={() => setOnlyNew(false)}
             />
           ) : rows.length === 0 ? (
-            <EmptyState title={q ? 'No device matches this filter' : 'No devices yet'}>
-              {q
-                ? 'Try a wider filter. Examples:'
-                : 'Devices appear here once a collector reports observations.'}
-              {q && <ExampleQueries onPick={(v) => patch({ q: v })} />}
-            </EmptyState>
+            <div className="min-h-0 flex-1 overflow-auto">
+              <EmptyState title={q ? 'No device matches this filter' : 'No devices yet'}>
+                {q
+                  ? 'Try a wider filter. Examples:'
+                  : 'Devices appear here once a collector reports observations.'}
+                {q && <ExampleQueries onPick={(v) => patch({ q: v })} />}
+              </EmptyState>
+            </div>
           ) : (
             <DataTable
               label="Devices"

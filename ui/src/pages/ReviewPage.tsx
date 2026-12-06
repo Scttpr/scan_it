@@ -7,7 +7,7 @@
  */
 import { GitMerge, ArrowRight, Check, PanelRightOpen, ShieldAlert, Trash2, Undo2, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import type { User } from '@/api/backend';
 import { useApi } from '@/api/context';
@@ -243,7 +243,12 @@ function MergeQueue({
   const [keep, setKeep] = useState<'a' | 'b'>('a');
   const [reason, setReason] = useState('');
   const [dismissing, setDismissing] = useState<MergeCandidate | null>(null);
-  const [done, setDone] = useState<{ keep: DeviceSummary; gone: DeviceSummary } | null>(null);
+  const [done, setDone] = useState<{
+    keep: DeviceSummary;
+    gone: DeviceSummary;
+    undone?: { id: string; name: string };
+  } | null>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
   const [current, setCurrent] = useState(0);
   const zoneOf = (d?: DeviceSummary) => zones.data?.find((z) => z.id === d?.zoneId);
   const zoneName = (id: string) => zones.data?.find((z) => z.id === id)?.name;
@@ -284,33 +289,47 @@ function MergeQueue({
           <Banner
             tone="info"
             action={
+              // One button that stays in place (focus with it): Undo, then open the restored record.
               <Button
+                ref={undoButton}
                 size="sm"
-                disabled={undoMerge.isPending}
-                onClick={() =>
+                aria-disabled={undoMerge.isPending || undefined}
+                onClick={() => {
+                  if (done.undone) return patch({ sel: `d:${done.undone.id}`, tab: null });
+                  if (undoMerge.isPending) return;
                   undoMerge.mutate(
                     { deviceId: done.keep.id, reason: 'undone right after merging' },
                     {
                       onSuccess: (res) => {
-                        setDone(null);
-                        toastUndone(
-                          res.restored?.summary?.displayName || done.gone.displayName || done.gone.id,
-                        );
-                        const restored = res.restored?.summary?.id;
-                        if (restored) patch({ sel: `d:${restored}`, tab: null });
+                        const name =
+                          res.restored?.summary?.displayName || done.gone.displayName || done.gone.id;
+                        toastUndone(name);
+                        setDone({ ...done, undone: { id: res.restored?.summary?.id || done.gone.id, name } });
                       },
                     },
-                  )
-                }
+                  );
+                }}
               >
-                {undoMerge.isPending ? <Spinner /> : <Undo2 size={14} aria-hidden />} Undo
+                {done.undone ? (
+                  <>
+                    <PanelRightOpen size={14} aria-hidden /> Open {done.undone.name}
+                  </>
+                ) : (
+                  <>{undoMerge.isPending ? <Spinner /> : <Undo2 size={14} aria-hidden />} Undo</>
+                )}
               </Button>
             }
           >
-            <span>
-              Merged <b className="font-semibold">{done.gone.displayName || done.gone.id}</b> into{' '}
-              <b className="font-semibold">{done.keep.displayName || done.keep.id}</b>.
-            </span>
+            {done.undone ? (
+              <span>
+                Merge undone: <b className="font-semibold">{done.undone.name}</b> is a separate device again.
+              </span>
+            ) : (
+              <span>
+                Merged <b className="font-semibold">{done.gone.displayName || done.gone.id}</b> into{' '}
+                <b className="font-semibold">{done.keep.displayName || done.keep.id}</b>.
+              </span>
+            )}
             {undoMerge.isError && <InlineError message={errorMessage(undoMerge.error)} className="mt-1" />}
           </Banner>
         </div>
@@ -404,6 +423,8 @@ function MergeQueue({
         open={!!merging}
         onOpenChange={(o) => !o && setMerging(null)}
         title="Merge these two devices?"
+        // The pair leaves the queue with the button that opened the dialog: focus goes to Undo.
+        returnFocus={() => (done && !done.undone ? undoButton.current : null)}
         description="Identifiers, characteristics, links and flows of the other record move to the one you keep. The merge is recorded and can be undone from the kept device's panel."
         wide
         footer={

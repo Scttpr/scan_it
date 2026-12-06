@@ -126,6 +126,9 @@ describe('cross-site device links', () => {
     const { backend, d } = await lyonDevice();
     renderApp(<DetailHost />, { backend, route: `/devices?site=site-stress&sel=d:${d.id}` });
     expect(await screen.findByText(/belongs to site Plant Lyon, not Stress test/)).toBeInTheDocument();
+    // Heard at once and first in the panel: an alert whose button takes the focus.
+    expect(screen.getByRole('alert')).toHaveTextContent(/belongs to site Plant Lyon/);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Switch to Plant Lyon' })).toHaveFocus());
     await user.click(screen.getByRole('button', { name: 'Switch to Plant Lyon' }));
     await waitFor(() => expect(currentLocation()).toContain('site=site-lyon'));
     expect(window.localStorage.getItem('scanit.site.last')).toBe('"site-lyon"');
