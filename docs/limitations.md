@@ -69,9 +69,10 @@ been no independent external security review.
 
 Known at the release candidate and deferred:
 
-- **The map gets crowded at 50 or more zones.** Zones are not grouped
-  (by Purdue level, by kind or by name); with many zones the overview is
-  hard to read. Filter the map (`zone:`, `kind:`) or use the device list.
+- **An open zone group is still one box per zone.** Above 16 zones the map
+  folds zones into groups (name pattern, Purdue level or kind), which keeps
+  the overview readable; opening a group of 50 zones draws 50 boxes again,
+  with short titles. Open one zone of it, or filter the map (`zone:`).
 - **No Users page.** Accounts are created and changed on the server:
   `scanit-server admin create-user` (also to change a password or a role),
   `admin set-password`, `admin revoke-sessions`
@@ -80,9 +81,6 @@ Known at the release candidate and deferred:
   server does not publish it: the form derives it from the page's address
   and the default collector port 8443. Check it is the address collectors
   reach (`--collector-listen`) before copying the command.
-- **The "No zone" map node cannot be expanded.** Devices without a zone are
-  counted under one node, but no filter selects zoneless devices, so the
-  node does not open into them.
 
 ## Platforms
 
