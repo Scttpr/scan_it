@@ -10,3 +10,4 @@
 /data/
 *.pcap
 *.pcapng
+!internal/collector/sensor/testdata/*.pcap
