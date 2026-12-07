@@ -368,6 +368,31 @@ server.
 - A serial that the device reported and its traffic also gave away is
   listed once among its identifiers.
 - `.containerignore` is honoured by Docker builders too.
+- Map zone groups: "Automatic (…)" always names what automatic picks for
+  the site (it showed the dimension chosen by hand), and each choice says
+  how many groups it makes; the Groups button reads "Groups · 1 folded"
+  (icon only on narrow screens); `gx=` and the other map list parameters
+  are encoded once (`gx=prefix%3A1%3Aoffice-b`), older doubly encoded links
+  still work; one compact number format on the map (9996 read raw next to
+  "10k"); "No zone" and the zones of an open group fit their headers.
+- Opening a zone group of 12 zones or more shows that group on its own
+  (`gf=`), framed, with a "Whole map" action and Escape to go back, instead
+  of reflowing the whole map into an unreadable grid.
+- On a phone the map lenses are one menu button, so the map keeps the room.
+- A purged device: its page and panel say "This device no longer exists"
+  with a way back, without a retry; device panels refetch when the window
+  gets the focus back and after any "not found", instead of showing the
+  device until a reload.
+- A single sign-on error on the sign-in page is cleared by the next
+  attempt instead of staying next to "Invalid username or password".
+- Creating a job is confirmed with a toast.
+- The one-time password is shown larger, with a reminder to copy it before
+  closing; the Retention tab gives the exact `scanit-server admin retention
+  set <class> <period>` line per class, with a copy button.
+- Maintenance windows: a window open now is shown in zones that need none,
+  "Open now" in a passive-only zone adds "(no active jobs in passive-only
+  zones)", and times in the window's zone are followed by the viewer's own
+  time when it differs.
 
 ### Security
 
