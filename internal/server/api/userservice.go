@@ -224,6 +224,9 @@ func (s userService) UpdateUser(ctx context.Context, req *connect.Request[scanit
 		if t.oidc && m.Role != nil && !s.a.appManagedRoles() {
 			return failedPrecondition("the role of a single sign-on account comes from the identity provider at each sign-in (--oidc-role-source=claim); only disabling applies")
 		}
+		if t.role == "" && t.disabled && m.Role != nil {
+			return failedPrecondition("this request was rejected: enable the account first (it goes back to Waiting for approval), then approve it")
+		}
 		roleChange := m.Role != nil && m.GetRole() != t.role
 		disable := m.Disabled != nil && m.GetDisabled() && !t.disabled
 		enable := m.Disabled != nil && !m.GetDisabled() && t.disabled

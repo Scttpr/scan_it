@@ -64,6 +64,9 @@ type Config struct {
 	// access: anyone else is refused at the callback (ErrNoRole) and no
 	// account is created. Empty: anyone the provider authenticates may ask.
 	AllowedGroups []string
+	// MaxPending, in app mode, bounds the accounts waiting for approval
+	// (rejected ones do not count); 0 means DefaultMaxPending.
+	MaxPending int
 	// Name is shown on the sign-in button ("Sign in with <Name>").
 	Name string
 	// PostLogoutRedirectURL, when set, is sent with RP-initiated logout
@@ -82,9 +85,18 @@ const (
 	RoleSourceClaim = "claim"
 )
 
+// Bounds of --oidc-max-pending.
+const (
+	DefaultMaxPending = 500
+	maxMaxPending     = 100_000
+)
+
 // Validate checks a configuration without contacting the provider.
 func (c *Config) Validate() error {
 	var errs []error
+	if c.MaxPending < 0 || c.MaxPending > maxMaxPending {
+		errs = append(errs, fmt.Errorf("--oidc-max-pending %d: use 1 to %d (0: the default, %d)", c.MaxPending, maxMaxPending, DefaultMaxPending))
+	}
 	switch c.RoleSource {
 	case "", RoleSourceApp:
 		if len(c.RoleMap) > 0 || c.DefaultRole != "" {
@@ -225,6 +237,9 @@ func New(cfg Config) (*Client, error) {
 	if cfg.RoleSource == "" {
 		cfg.RoleSource = RoleSourceApp
 	}
+	if cfg.MaxPending == 0 {
+		cfg.MaxPending = DefaultMaxPending
+	}
 	scopes := []string{oidc.ScopeOpenID}
 	for _, s := range cfg.Scopes {
 		if s = strings.TrimSpace(s); s != "" && !slices.Contains(scopes, s) {
@@ -241,6 +256,9 @@ func (c *Client) Name() string { return c.cfg.Name }
 // AppManagedRoles reports whether roles are given in scanit (RoleSourceApp)
 // rather than taken from the ID token at each sign-in.
 func (c *Client) AppManagedRoles() bool { return c.cfg.RoleSource == RoleSourceApp }
+
+// MaxPending is the most accounts that may wait for approval at once.
+func (c *Client) MaxPending() int { return c.cfg.MaxPending }
 
 // RoleSource is RoleSourceApp or RoleSourceClaim.
 func (c *Client) RoleSource() string { return c.cfg.RoleSource }

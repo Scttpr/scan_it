@@ -16,6 +16,7 @@ type ssoFlags struct {
 	issuer, clientID, secretFile, redirectURL, scopes string
 	roleSource, roleClaim, roleMap, defaultRole       string
 	allowedGroups, name, postLogout                   string
+	maxPending                                        int
 	localAdminsOnly                                   bool
 }
 
@@ -28,6 +29,7 @@ func (f *ssoFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&f.roleSource, "oidc-role-source", sso.RoleSourceApp, "who gives single sign-on accounts their role: app (an admin on the Users page; a first sign-in waits for approval) or claim (--oidc-role-map, at every sign-in)")
 	fs.StringVar(&f.roleClaim, "oidc-role-claim", "groups", "ID token claim holding groups or roles: mapped to a role (claim) or checked against --oidc-allowed-groups (app); a dotted name reaches into objects: realm_access.roles")
 	fs.StringVar(&f.allowedGroups, "oidc-allowed-groups", "", "app only: comma separated --oidc-role-claim values that may ask for access; empty lets anyone the provider authenticates ask")
+	fs.IntVar(&f.maxPending, "oidc-max-pending", sso.DefaultMaxPending, "app only: most accounts waiting for approval at once (1 to 100000, 0 for the default); rejected ones do not count")
 	fs.StringVar(&f.roleMap, "oidc-role-map", "", "claim only: comma separated <claim value>=<viewer|operator|admin>; the highest match wins")
 	fs.StringVar(&f.defaultRole, "oidc-default-role", "none", "claim only: role when no --oidc-role-map value matches: none (refuse), viewer or operator")
 	fs.StringVar(&f.name, "oidc-name", "single sign-on", "provider name on the sign-in button")
@@ -79,7 +81,7 @@ func (f *ssoFlags) client() (*sso.Client, error) {
 	return sso.New(sso.Config{
 		Issuer: f.issuer, ClientID: f.clientID, ClientSecret: strings.TrimSpace(string(data)),
 		RedirectURL: f.redirectURL, Scopes: strings.Split(f.scopes, ","), RoleSource: source, RoleClaim: f.roleClaim,
-		RoleMap: roles, DefaultRole: def, AllowedGroups: splitList(f.allowedGroups),
+		RoleMap: roles, DefaultRole: def, AllowedGroups: splitList(f.allowedGroups), MaxPending: f.maxPending,
 		Name: f.name, PostLogoutRedirectURL: f.postLogout,
 	})
 }

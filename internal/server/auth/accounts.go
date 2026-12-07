@@ -123,7 +123,7 @@ func (s Sessions) LoginOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIden
 	if !ValidRole(role) {
 		return "", time.Time{}, "", errors.New("oidc login: invalid role")
 	}
-	return s.loginOIDC(ctx, pool, id, role, oldToken, remote)
+	return s.loginOIDC(ctx, pool, id, role, 0, oldToken, remote)
 }
 
 // LoginOIDCApp signs in a person the identity provider authenticated when
@@ -132,10 +132,10 @@ func (s Sessions) LoginOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIden
 // for an administrator's approval (ErrPendingApproval, no session); an
 // account still waiting gets ErrPendingApproval again; an approved account
 // keeps its role and only its e-mail and display name are refreshed. Past
-// MaxPendingAccounts waiting accounts, a new one is refused
+// maxPending accounts waiting (rejected ones do not count), a new one is refused
 // (ErrPendingQueueFull). Refusals are audited.
-func (s Sessions) LoginOIDCApp(ctx context.Context, pool *pgxpool.Pool, id OIDCIdentity, oldToken, remote string) (string, time.Time, string, error) {
-	return s.loginOIDC(ctx, pool, id, "", oldToken, remote)
+func (s Sessions) LoginOIDCApp(ctx context.Context, pool *pgxpool.Pool, id OIDCIdentity, maxPending int, oldToken, remote string) (string, time.Time, string, error) {
+	return s.loginOIDC(ctx, pool, id, "", maxPending, oldToken, remote)
 }
 
 // ErrPendingApproval means the single sign-on account waits for an administrator
@@ -146,13 +146,9 @@ var ErrPendingApproval = errors.New("account waiting for approval")
 // request is refused without creating an account.
 var ErrPendingQueueFull = errors.New("too many accounts waiting for approval")
 
-// MaxPendingAccounts bounds the accounts waiting for approval, so a
-// provider that lets anyone sign up cannot fill the users table.
-var MaxPendingAccounts = 500
-
 // loginOIDC is LoginOIDC with the role from the claim, or LoginOIDCApp
 // when role is "".
-func (s Sessions) loginOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIdentity, role, oldToken, remote string) (string, time.Time, string, error) {
+func (s Sessions) loginOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIdentity, role string, maxPending int, oldToken, remote string) (string, time.Time, string, error) {
 	appManaged := role == ""
 	if id.Issuer == "" || id.Subject == "" {
 		return "", time.Time{}, "", errors.New("oidc login: invalid identity")
@@ -189,12 +185,12 @@ func (s Sessions) loginOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIden
 		}
 		if appManaged {
 			var waiting int
-			if err := tx.QueryRow(ctx, "select count(*) from users where role is null").Scan(&waiting); err != nil {
+			if err := tx.QueryRow(ctx, "select count(*) from users where role is null and disabled_at is null").Scan(&waiting); err != nil {
 				return "", time.Time{}, "", fmt.Errorf("count pending: %w", err)
 			}
-			if waiting >= MaxPendingAccounts {
-				slog.WarnContext(ctx, "single sign-on: too many accounts wait for approval; new requests are refused until some are approved, rejected or deleted",
-					"pending", waiting)
+			if waiting >= maxPending {
+				slog.WarnContext(ctx, "single sign-on: the approval queue is full; new requests are refused until some are approved, rejected or deleted on Admin > Users (bound: --oidc-max-pending)",
+					"pending", waiting, "max", maxPending)
 				return refuse(subject, "queue-full", ErrPendingQueueFull)
 			}
 		}
@@ -280,10 +276,14 @@ func (s Sessions) loginOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIden
 // longer maps to a role (F-58), or, in app mode, who is no longer in
 // --oidc-allowed-groups: an existing account for (issuer, sub) loses
 // its sessions and known browsers, and the withdrawal is audited. The
-// account itself stays (its role column keeps the last granted role; the
-// next sign-in is refused again unless the provider grants a role). It
-// returns the account's subject, empty when there is none.
-func WithdrawOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIdentity) (string, error) {
+// account itself stays. With clearRole (claim mode: the provider is the
+// source of roles and grants none any more) its role is cleared too, so it
+// shows as role-less and no later switch to app mode gives the withdrawn
+// role back; the next claim-mode sign-in maps the role from the claim
+// again. Without (app mode: the role is scanit's), the role is kept for
+// when the person is back in the allowed groups. It returns the account's
+// subject, empty when there is none.
+func WithdrawOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIdentity, clearRole bool) (string, error) {
 	if id.Issuer == "" || id.Subject == "" {
 		return "", nil
 	}
@@ -307,8 +307,29 @@ func WithdrawOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIdentity) (str
 	if err := RevokeUser(ctx, tx, userID); err != nil {
 		return "", err
 	}
+	cleared := clearRole && role != ""
+	if cleared {
+		if role == RoleAdmin {
+			// As for a demotion by the provider (F-59): it applies, loudly.
+			others, err := OtherEnabledAdmins(ctx, tx, userID, false)
+			if err != nil {
+				return "", fmt.Errorf("count admins: %w", err)
+			}
+			if others == 0 {
+				slog.WarnContext(ctx, "the identity provider withdrew the last enabled admin: no admin is left; create one with `scanit-server admin create-user`",
+					"subject", subject)
+				if _, err := tx.Exec(ctx, `insert into audit_log (actor, action, target, detail) values ($1, 'oidc-last-admin-demoted', $1, $2)`,
+					subject, map[string]any{"from": role, "to": ""}); err != nil {
+					return "", fmt.Errorf("audit: %w", err)
+				}
+			}
+		}
+		if _, err := tx.Exec(ctx, "update users set role = null where id = $1", userID); err != nil {
+			return "", fmt.Errorf("clear role: %w", err)
+		}
+	}
 	if _, err := tx.Exec(ctx, `insert into audit_log (actor, action, target, detail) values ($1, 'oidc-role-withdrawn', $1, $2)`,
-		subject, map[string]any{"role": role, "issuer": id.Issuer, "sub": id.Subject}); err != nil {
+		subject, map[string]any{"role": role, "issuer": id.Issuer, "sub": id.Subject, "cleared": cleared}); err != nil {
 		return "", fmt.Errorf("audit: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -326,6 +347,9 @@ var ErrLastAdmin = errors.New("this is the last enabled admin: make another acco
 // no admin can sign in. Like create-user it is break-glass: the account is
 // enabled again. Its sessions end and its known browsers are forgotten,
 // the last enabled admin cannot be demoted, and the change is audited
+// (it does not apply the web app's rule that keeps the last local admin
+// under --local-login-admins-only: whoever runs it on the server host is
+// already the break-glass path)
 // (actor "cli"). It returns the previous role ("" when the account was
 // waiting for approval).
 func SetRole(ctx context.Context, pool *pgxpool.Pool, subject, role string) (string, error) {

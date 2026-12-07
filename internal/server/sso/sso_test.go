@@ -295,6 +295,8 @@ func TestAppRoleSource(t *testing.T) {
 		},
 		"empty group in the gate":   func(c *sso.Config) { c.AllowedGroups = []string{""} },
 		"gate without a role claim": func(c *sso.Config) { c.AllowedGroups = []string{"staff"}; c.RoleClaim = "" },
+		"negative pending bound":    func(c *sso.Config) { c.MaxPending = -1 },
+		"huge pending bound":        func(c *sso.Config) { c.MaxPending = 1_000_000 },
 	} {
 		c := base
 		mutate(&c)
@@ -306,8 +308,8 @@ func TestAppRoleSource(t *testing.T) {
 	p := ssotest.New(t, "scanit", "client-secret")
 	p.Claims = map[string]any{"sub": "u-123", "preferred_username": "Alice", "groups": []any{"staff"}}
 	open := newClient(t, p, func(c *sso.Config) { c.RoleSource, c.RoleMap = sso.RoleSourceApp, nil })
-	if !open.AppManagedRoles() {
-		t.Fatal("app mode not reported")
+	if !open.AppManagedRoles() || open.MaxPending() != sso.DefaultMaxPending {
+		t.Fatal("app mode or the default pending bound not reported")
 	}
 	if newClient(t, p, nil).AppManagedRoles() {
 		t.Fatal("claim mode reported as app")
