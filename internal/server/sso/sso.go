@@ -2,8 +2,10 @@
 // authorization code flow with PKCE (S256), state and nonce, against one
 // issuer found by discovery, for a confidential client. It verifies the ID
 // token (signature with an algorithm allow-list, issuer, audience, expiry,
-// nonce) and maps a claim to a scanit role. Sessions and accounts are the
-// caller's business (auth.Sessions.LoginOIDC).
+// nonce) and, in claim mode, maps a claim to a scanit role; in app mode
+// (the default) roles are given in scanit and a claim only gates who may
+// ask for access. Sessions and accounts are the caller's business
+// (auth.Sessions.LoginOIDC, LoginOIDCApp).
 package sso
 
 import (
@@ -43,14 +45,25 @@ type Config struct {
 	ClientSecret string
 	RedirectURL  string   // https://<scanit host>/auth/oidc/callback, registered at the provider
 	Scopes       []string // "openid" is always requested
+	// RoleSource says who decides roles: RoleSourceApp (the default: an
+	// admin in scanit; the provider only authenticates) or RoleSourceClaim
+	// (RoleClaim through RoleMap, at every sign-in).
+	RoleSource string
 	// RoleClaim names the ID token claim mapped to a role (a string or a
-	// list of strings). A dotted name reaches into nested objects
+	// list of strings), and in app mode the claim AllowedGroups is checked
+	// against. A dotted name reaches into nested objects
 	// ("realm_access.roles").
 	RoleClaim string
 	// RoleMap maps claim values to roles. The highest role matched wins.
+	// Claim mode only.
 	RoleMap map[string]string
 	// DefaultRole is given when no value matches; "" refuses the sign-in.
+	// Claim mode only.
 	DefaultRole string
+	// AllowedGroups, in app mode, are the RoleClaim values that may ask for
+	// access: anyone else is refused at the callback (ErrNoRole) and no
+	// account is created. Empty: anyone the provider authenticates may ask.
+	AllowedGroups []string
 	// Name is shown on the sign-in button ("Sign in with <Name>").
 	Name string
 	// PostLogoutRedirectURL, when set, is sent with RP-initiated logout
@@ -60,8 +73,66 @@ type Config struct {
 	HTTPClient *http.Client
 }
 
+// Role sources (--oidc-role-source).
+const (
+	// RoleSourceApp: roles are given in scanit by an admin. A first sign-in
+	// creates an account waiting for approval, with no role.
+	RoleSourceApp = "app"
+	// RoleSourceClaim: roles come from the ID token at every sign-in.
+	RoleSourceClaim = "claim"
+)
+
 // Validate checks a configuration without contacting the provider.
 func (c *Config) Validate() error {
+	var errs []error
+	switch c.RoleSource {
+	case "", RoleSourceApp:
+		if len(c.RoleMap) > 0 || c.DefaultRole != "" {
+			errs = append(errs, errors.New("--oidc-role-map and --oidc-default-role apply only with --oidc-role-source=claim: "+
+				"with app (the default) roles are given on the Users page; remove them, or set --oidc-role-source=claim to keep roles from the identity provider"))
+		}
+		for _, g := range c.AllowedGroups {
+			if g == "" {
+				errs = append(errs, errors.New("--oidc-allowed-groups: empty group name"))
+			}
+		}
+		if len(c.AllowedGroups) > 0 && c.RoleClaim == "" {
+			errs = append(errs, errors.New("--oidc-allowed-groups needs --oidc-role-claim (the claim holding the groups)"))
+		}
+		return errors.Join(append(errs, c.validateClient()...)...)
+	case RoleSourceClaim:
+		if len(c.AllowedGroups) > 0 {
+			errs = append(errs, errors.New("--oidc-allowed-groups applies only with --oidc-role-source=app: in claim mode --oidc-role-map decides who may sign in"))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("--oidc-role-source %q: use app or claim", c.RoleSource))
+		return errors.Join(append(errs, c.validateClient()...)...)
+	}
+	errs = append(errs, c.validateClient()...)
+	if c.RoleClaim == "" {
+		errs = append(errs, errors.New("--oidc-role-claim must not be empty"))
+	}
+	for value, role := range c.RoleMap {
+		if value == "" || !auth.ValidRole(role) {
+			errs = append(errs, fmt.Errorf("--oidc-role-map: %q=%q is not <claim value>=<viewer|operator|admin>", value, role))
+		}
+	}
+	switch c.DefaultRole {
+	case "", auth.RoleViewer, auth.RoleOperator:
+	case auth.RoleAdmin:
+		errs = append(errs, errors.New("--oidc-default-role admin is refused: admins must be granted by an explicit --oidc-role-map rule"))
+	default:
+		errs = append(errs, fmt.Errorf("--oidc-default-role %q: use none, viewer or operator", c.DefaultRole))
+	}
+	if len(c.RoleMap) == 0 && c.DefaultRole == "" {
+		errs = append(errs, errors.New("--oidc-role-map is empty and there is no default role: nobody could sign in"))
+	}
+	return errors.Join(errs...)
+}
+
+// validateClient checks what both role sources need: the provider and the
+// client registered there.
+func (c *Config) validateClient() []error {
 	var errs []error
 	iss, err := url.Parse(c.Issuer)
 	if err != nil || iss.Scheme != "https" || iss.Host == "" || iss.RawQuery != "" || iss.Fragment != "" {
@@ -82,25 +153,7 @@ func (c *Config) Validate() error {
 			errs = append(errs, errors.New("--oidc-post-logout-redirect-url must be an https URL"))
 		}
 	}
-	if c.RoleClaim == "" {
-		errs = append(errs, errors.New("--oidc-role-claim must not be empty"))
-	}
-	for value, role := range c.RoleMap {
-		if value == "" || !auth.ValidRole(role) {
-			errs = append(errs, fmt.Errorf("--oidc-role-map: %q=%q is not <claim value>=<viewer|operator|admin>", value, role))
-		}
-	}
-	switch c.DefaultRole {
-	case "", auth.RoleViewer, auth.RoleOperator:
-	case auth.RoleAdmin:
-		errs = append(errs, errors.New("--oidc-default-role admin is refused: admins must be granted by an explicit --oidc-role-map rule"))
-	default:
-		errs = append(errs, fmt.Errorf("--oidc-default-role %q: use none, viewer or operator", c.DefaultRole))
-	}
-	if len(c.RoleMap) == 0 && c.DefaultRole == "" {
-		errs = append(errs, errors.New("--oidc-role-map is empty and there is no default role: nobody could sign in"))
-	}
-	return errors.Join(errs...)
+	return errs
 }
 
 // ParseRoleMap parses "value=role,value=role". A value may contain '='
@@ -134,8 +187,9 @@ var (
 	ErrProviderRefused = errors.New("the identity provider refused the sign-in")
 	// ErrToken: the code exchange failed or the ID token is not valid.
 	ErrToken = errors.New("the identity provider's answer could not be verified")
-	// ErrNoRole: no rule maps the person to a role and there is no default.
-	ErrNoRole = errors.New("no role is granted to this account")
+	// ErrNoRole: in claim mode no rule maps the person to a role and there
+	// is no default; in app mode the person is outside --oidc-allowed-groups.
+	ErrNoRole = errors.New("no access is given to this account")
 	// ErrUnavailable: discovery failed (the provider is unreachable).
 	ErrUnavailable = errors.New("the identity provider is unreachable")
 )
@@ -168,6 +222,9 @@ func New(cfg Config) (*Client, error) {
 	if cfg.Name == "" {
 		cfg.Name = "single sign-on"
 	}
+	if cfg.RoleSource == "" {
+		cfg.RoleSource = RoleSourceApp
+	}
 	scopes := []string{oidc.ScopeOpenID}
 	for _, s := range cfg.Scopes {
 		if s = strings.TrimSpace(s); s != "" && !slices.Contains(scopes, s) {
@@ -180,6 +237,13 @@ func New(cfg Config) (*Client, error) {
 
 // Name is the provider's display name.
 func (c *Client) Name() string { return c.cfg.Name }
+
+// AppManagedRoles reports whether roles are given in scanit (RoleSourceApp)
+// rather than taken from the ID token at each sign-in.
+func (c *Client) AppManagedRoles() bool { return c.cfg.RoleSource == RoleSourceApp }
+
+// RoleSource is RoleSourceApp or RoleSourceClaim.
+func (c *Client) RoleSource() string { return c.cfg.RoleSource }
 
 func (c *Client) ctx(ctx context.Context) context.Context {
 	ctx = oidc.ClientContext(ctx, c.cfg.HTTPClient)
@@ -329,11 +393,31 @@ func (c *Client) Finish(ctx context.Context, f Flow, q url.Values) (Result, erro
 	if len(id.Subject) > 255 {
 		return Result{}, fmt.Errorf("%w: sub longer than 255 characters", ErrToken)
 	}
+	if c.AppManagedRoles() {
+		if !c.MayRequestAccess(claims) {
+			return Result{Identity: id}, ErrNoRole
+		}
+		return Result{Identity: id}, nil // the role is scanit's business
+	}
 	role := c.MapRole(claims)
 	if role == "" {
 		return Result{Identity: id}, ErrNoRole
 	}
 	return Result{Identity: id, Role: role}, nil
+}
+
+// MayRequestAccess is the entry gate of app mode: true when AllowedGroups
+// is empty or one of the RoleClaim values is in it.
+func (c *Client) MayRequestAccess(claims map[string]any) bool {
+	if len(c.cfg.AllowedGroups) == 0 {
+		return true
+	}
+	for _, v := range claimValues(claims, c.cfg.RoleClaim) {
+		if slices.Contains(c.cfg.AllowedGroups, v) {
+			return true
+		}
+	}
+	return false
 }
 
 // MapRole returns the highest role the claims map to, the default role

@@ -55,7 +55,7 @@ func TestParseRoleMapAndValidate(t *testing.T) {
 	good := sso.Config{
 		Issuer: "https://idp.example.com/realms/x", ClientID: "scanit", ClientSecret: "s",
 		RedirectURL: "https://scanit.example.com/auth/oidc/callback", RoleClaim: "groups",
-		RoleMap: map[string]string{"a": "admin"},
+		RoleMap: map[string]string{"a": "admin"}, RoleSource: sso.RoleSourceClaim,
 	}
 	if err := good.Validate(); err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func newClient(t *testing.T, p *ssotest.Provider, mut func(*sso.Config)) *sso.Cl
 		Issuer: p.Issuer, ClientID: p.ClientID, ClientSecret: p.ClientSecret,
 		RedirectURL: "https://scanit.example.com/auth/oidc/callback", RoleClaim: "groups",
 		RoleMap:    map[string]string{"scanit-admins": "admin", "scanit-ops": "operator", "staff": "viewer"},
-		HTTPClient: p.HTTPClient(),
+		HTTPClient: p.HTTPClient(), RoleSource: sso.RoleSourceClaim,
 	}
 	if mut != nil {
 		mut(&cfg)
@@ -271,5 +271,72 @@ func TestDiscoveryIsRetried(t *testing.T) {
 	// within the retry delay the provider is not asked again
 	if err := c.Discover(context.Background()); !errors.Is(err, sso.ErrUnavailable) {
 		t.Fatal("expected the cached failure")
+	}
+}
+
+// App-managed roles: the provider only authenticates. The role map and the
+// default role belong to claim mode and are refused here; the optional
+// entry gate reads the role claim only to decide who may ask for access.
+func TestAppRoleSource(t *testing.T) {
+	ctx := context.Background()
+	base := sso.Config{
+		Issuer: "https://idp.example.com/realms/x", ClientID: "scanit", ClientSecret: "s",
+		RedirectURL: "https://scanit.example.com/auth/oidc/callback", RoleClaim: "groups",
+	}
+	if err := base.Validate(); err != nil {
+		t.Fatalf("app mode is the default and needs no role map: %v", err)
+	}
+	for name, mutate := range map[string]func(*sso.Config){
+		"role map in app mode":     func(c *sso.Config) { c.RoleMap = map[string]string{"a": "admin"} },
+		"default role in app mode": func(c *sso.Config) { c.DefaultRole = "viewer" },
+		"unknown role source":      func(c *sso.Config) { c.RoleSource = "ldap" },
+		"gate in claim mode": func(c *sso.Config) {
+			c.RoleSource, c.RoleMap, c.AllowedGroups = sso.RoleSourceClaim, map[string]string{"a": "viewer"}, []string{"a"}
+		},
+		"empty group in the gate":   func(c *sso.Config) { c.AllowedGroups = []string{""} },
+		"gate without a role claim": func(c *sso.Config) { c.AllowedGroups = []string{"staff"}; c.RoleClaim = "" },
+	} {
+		c := base
+		mutate(&c)
+		if err := c.Validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+
+	p := ssotest.New(t, "scanit", "client-secret")
+	p.Claims = map[string]any{"sub": "u-123", "preferred_username": "Alice", "groups": []any{"staff"}}
+	open := newClient(t, p, func(c *sso.Config) { c.RoleSource, c.RoleMap = sso.RoleSourceApp, nil })
+	if !open.AppManagedRoles() {
+		t.Fatal("app mode not reported")
+	}
+	if newClient(t, p, nil).AppManagedRoles() {
+		t.Fatal("claim mode reported as app")
+	}
+	// no gate: anyone the provider authenticates may ask, and no role comes from the token
+	p.Claims["groups"] = []any{"scanit-admins"}
+	f, q := signIn(t, p, open)
+	if res, err := open.Finish(ctx, f, q); err != nil || res.Role != "" || res.Identity.Subject != "u-123" {
+		t.Fatalf("app mode, no gate: %+v %v", res, err)
+	}
+	// with a gate: a member of an allowed group may ask, an outsider is refused
+	gated := newClient(t, p, func(c *sso.Config) {
+		c.RoleSource, c.RoleMap, c.AllowedGroups = sso.RoleSourceApp, nil, []string{"scanit-users", "staff"}
+	})
+	p.Claims["groups"] = []any{"other", "staff"}
+	f, q = signIn(t, p, gated)
+	if res, err := gated.Finish(ctx, f, q); err != nil || res.Role != "" {
+		t.Fatalf("member of an allowed group: %+v %v", res, err)
+	}
+	for _, groups := range []any{[]any{"scanit-admins"}, "contractors", nil} {
+		if groups == nil {
+			delete(p.Claims, "groups")
+		} else {
+			p.Claims["groups"] = groups
+		}
+		f, q = signIn(t, p, gated)
+		res, err := gated.Finish(ctx, f, q)
+		if !errors.Is(err, sso.ErrNoRole) || res.Identity.Subject != "u-123" {
+			t.Errorf("outsider %v: %+v %v", groups, res, err)
+		}
 	}
 }
