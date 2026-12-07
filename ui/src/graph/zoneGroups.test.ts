@@ -13,11 +13,13 @@ import { edgeConversationCount, edgeLinkCount, nodeCount, zoneNodeId } from './m
 import { summaryModel } from './summary';
 import {
   AUTO_GROUP_MIN_ZONES,
+  FOCUS_MIN_ZONES,
   foldGroups,
   groupKeyOf,
   groupOfZone,
   groupZoneId,
   groupZones,
+  onlyGroupZones,
   openGroupKeys,
   parseGroupBy,
   resolveGrouping,
@@ -179,6 +181,21 @@ describe('folding groups on the Big Plant overview (mock)', () => {
         frames.some((f) => r.x >= f.x && r.y >= f.y && r.x + r.w <= f.x + f.w && r.y + r.h <= f.y + f.h),
       ).toBe(true);
     }
+  });
+
+  it('shows an open group on its own: its zones and the edges between them only', async () => {
+    const { base, grouping } = await setup();
+    const office = grouping.groups[0]!;
+    expect(office.zoneIds.length).toBeGreaterThanOrEqual(FOCUS_MIN_ZONES);
+    const open = foldGroups(base, grouping.groups, new Set([office.key]));
+    const m = onlyGroupZones(open, office.zoneIds);
+    const members = new Set(office.zoneIds);
+    expect(m.zones.map((x) => x.id).sort()).toEqual([...members].sort());
+    expect(m.nodes.every((n) => members.has(n.zoneId!))).toBe(true);
+    expect(m.edges.every((e) => m.nodeById.has(e.source) && m.nodeById.has(e.target))).toBe(true);
+    expect(m.zoneGroups).toEqual([expect.objectContaining({ key: office.key, open: true })]);
+    const layout = computeLayout(m);
+    expect(layout.regions.filter((r) => r.type === 'zone')).toHaveLength(49);
   });
 
   it('keeps a pinned device drawn inside its collapsed group', async () => {

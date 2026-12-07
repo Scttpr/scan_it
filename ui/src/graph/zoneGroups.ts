@@ -26,6 +26,7 @@ import { formatTerm } from '@/lib/filter/tokenize';
 import { tally } from './aggregate';
 import type { GEdge, GNode, GraphModel } from './model';
 import { edgeConversationCount, edgeLinkCount, nodeCount, zoneNodeId } from './model';
+import { subModel } from './subset';
 
 export type GroupDim = 'none' | 'purdue' | 'kind' | 'prefix';
 export type GroupBy = 'auto' | GroupDim;
@@ -305,6 +306,29 @@ export function openGroupKeys(
   for (const g of groups)
     if (open.has(g.key) || g.zoneIds.some((id) => expandedZones.has(id))) out.add(g.key);
   return out;
+}
+
+/**
+ * Opening a group of at least this many zones shows it on its own (`gf=`): drawn among the
+ * other zones, 49 boxes make one unreadable grid with every edge of the site through it.
+ */
+export const FOCUS_MIN_ZONES = 12;
+
+/**
+ * The model restricted to the zones of one open group: their nodes and the edges between
+ * them. Edges to the rest of the site are left out (the banner says so).
+ */
+export function onlyGroupZones(model: GraphModel, zoneIds: readonly string[]): GraphModel {
+  const ids = new Set(zoneIds);
+  const keep = model.nodes.filter((n) => n.zoneId && ids.has(n.zoneId)).map((n) => n.id);
+  const kept = new Set(keep);
+  const edges = model.edges.filter((e) => kept.has(e.source) && kept.has(e.target));
+  const sub = subModel({ ...model, focus: undefined }, edges, keep);
+  return {
+    ...sub,
+    focus: model.focus && kept.has(model.focus.start) ? model.focus : undefined,
+    zoneGroups: model.zoneGroups?.filter((g) => g.zoneIds.some((id) => ids.has(id))),
+  };
 }
 
 /** The group a zone belongs to. */

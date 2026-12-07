@@ -79,32 +79,60 @@ describe('zone groups on the map', () => {
   it('groups a large site automatically, opens a group from the list and keeps it in the URL', async () => {
     const user = userEvent.setup();
     renderApp(<MapPage />, { route: '/map?site=site-big' });
-    const trigger = await screen.findByRole(
-      'button',
-      { name: 'Zone groups, 0 of 1 open' },
-      { timeout: 8000 },
-    );
+    const trigger = await screen.findByRole('button', { name: 'Zone groups, 1 folded' }, { timeout: 8000 });
     await user.click(trigger);
     const select = await screen.findByLabelText('Group zones by');
     expect(select).toHaveValue('auto');
-    expect(screen.getByRole('option', { name: 'Automatic (name pattern)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Automatic (name pattern · 1 group)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Purdue level · 3 groups' })).toBeInTheDocument();
     const item = screen.getByRole('button', { name: /office-b001–049.*49 zones/ });
     expect(item).toHaveAttribute('aria-expanded', 'false');
     await user.click(item);
-    expect(decodeURIComponent(decodeURIComponent(currentLocation()))).toContain('gx=prefix:1:office-b');
+    // Encoded once: a shared link stays readable.
+    expect(currentLocation()).toContain('gx=prefix%3A1%3Aoffice-b');
     await waitFor(() => expect(item).toHaveAttribute('aria-expanded', 'true'));
-    // Announced politely, with the number of zones.
-    expect(screen.getByText('Group office-b001–049 opened: 49 zones shown.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Collapse all' }));
+    // A group this large opens on its own, announced politely with the number of zones.
+    expect(screen.getByText('Group office-b001–049 opened on its own: 49 zones shown.')).toBeInTheDocument();
+    expect(currentLocation()).toContain('gf=prefix%3A1%3Aoffice-b');
+    await user.keyboard('{Escape}');
+    const back = await screen.findByRole('button', { name: 'Whole map' });
+    expect(screen.getByText(/Only the group/)).toHaveTextContent('office-b001–049 (49 zones)');
+    await user.click(back);
+    await waitFor(() => expect(currentLocation()).not.toContain('gf='));
+    expect(currentLocation()).toContain('gx=');
+    await user.click(screen.getByRole('button', { name: /^Zone groups/ }));
+    await user.click(await screen.findByRole('button', { name: 'Collapse all' }));
     await waitFor(() => expect(currentLocation()).not.toContain('gx='));
     expect(screen.getByText('All 1 groups folded.')).toBeInTheDocument();
-    // Another dimension, kept in the URL; "No grouping" turns it off.
-    await user.selectOptions(screen.getByLabelText('Group zones by'), 'kind');
-    expect(currentLocation()).toContain('grp=kind');
+    // Another dimension, kept in the URL; "Automatic" still names what it would pick.
+    await user.selectOptions(screen.getByLabelText('Group zones by'), 'purdue');
+    expect(currentLocation()).toContain('grp=purdue');
+    expect(screen.getByRole('option', { name: 'Automatic (name pattern · 1 group)' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /L4 · IT.*51 zones/ })).toBeInTheDocument();
+    // "No grouping" turns it off.
     await user.selectOptions(screen.getByLabelText('Group zones by'), 'none');
     expect(currentLocation()).toContain('grp=none');
+    expect(screen.getByRole('option', { name: 'Automatic (name pattern · 1 group)' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Expand all' })).not.toBeInTheDocument();
   }, 20_000);
+
+  it('still opens a group from an older, doubly encoded link', async () => {
+    const user = userEvent.setup();
+    renderApp(<MapPage />, { route: '/map?site=site-big&gx=prefix%253A1%253Aoffice-b' });
+    await user.click(await screen.findByRole('button', { name: 'Zone groups, all open' }, { timeout: 8000 }));
+    expect(screen.getByRole('button', { name: /office-b001–049.*49 zones/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  }, 20_000);
+
+  it('offers the lenses as a menu on narrow screens', async () => {
+    const user = userEvent.setup();
+    renderApp(<MapPage />, { route: '/map?site=site-lyon' });
+    await user.click(await screen.findByRole('button', { name: 'Lens: Overview' }));
+    await user.click(await screen.findByRole('menuitemcheckbox', { name: /Cabling/ }));
+    expect(currentLocation()).toContain('lens=cabling');
+  });
 
   it('does not group a small site, and opens the devices without a zone', async () => {
     const user = userEvent.setup();

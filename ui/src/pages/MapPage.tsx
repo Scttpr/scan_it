@@ -1,4 +1,4 @@
-import { CircleHelp, Maximize, Minus, Plus, Route, SlidersHorizontal, Table2 } from 'lucide-react';
+import { ArrowLeft, CircleHelp, Maximize, Minus, Plus, Route, SlidersHorizontal, Table2 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 
@@ -59,17 +59,20 @@ import { parseDir, parseHops } from '@/graph/neighbourhood';
 import type { DetailPart } from '@/graph/summary';
 import { mergeDetail, summaryFilter, summaryGroupKey, summaryModel, UNZONED_KEY } from '@/graph/summary';
 import {
+  FOCUS_MIN_ZONES,
   foldGroups,
   groupKeyOf,
   groupOfZone,
   groupZoneId,
+  onlyGroupZones,
   openGroupKeys,
   parseGroupBy,
   resolveGrouping,
 } from '@/graph/zoneGroups';
-import type { GroupBy } from '@/graph/zoneGroups';
+import type { GroupBy, GroupDim } from '@/graph/zoneGroups';
 import type { GNode } from '@/graph/model';
 import { clusterNodeId, groupId, zoneNodeId } from '@/graph/model';
+import { plural } from '@/graph/nodeStyle';
 import { shortestPath } from '@/graph/path';
 import type { ProtoChip } from '@/graph/protoFilter';
 import { activeProtocols, clearProtocols, toggleProtocol, visibleProtocols } from '@/graph/protoFilter';
@@ -82,7 +85,14 @@ import { appendTerm, formatTerm, hasFlowTerms } from '@/lib/filter/tokenize';
 import { useSite } from '@/lib/site';
 import { loadJson, saveJson } from '@/lib/storage';
 import { useThemeVersion } from '@/lib/theme';
-import { parseList, useGlobalSearch, useTimeWindow, useUrlState } from '@/lib/url';
+import {
+  formatKeyList,
+  parseKeyList,
+  parseList,
+  useGlobalSearch,
+  useTimeWindow,
+  useUrlState,
+} from '@/lib/url';
 import { buildVocabulary } from '@/lib/vocab';
 import { isCode } from '@/api/queries';
 import { Code } from '@connectrpc/connect';
@@ -145,9 +155,11 @@ export function MapPage() {
   const clustersRaw = params.get('c') ?? '';
   const pathRaw = params.get('path') ?? '';
   const writesOn = params.get('w') === '1';
-  // Zone groups: `grp=` the dimension (absent = automatic), `gx=` the open groups (`*` = all).
+  // Zone groups: `grp=` the dimension (absent = automatic), `gx=` the open groups (`*` = all),
+  // `gf=` an open group shown on its own.
   const groupBy = parseGroupBy(params.get('grp'));
   const groupOpenRaw = params.get('gx') ?? '';
+  const groupFocusRaw = params.get('gf') ?? '';
 
   const [multi, setMulti] = useState<ReadonlySet<string>>(new Set());
   const [pathFrom, setPathFrom] = useState<string | null>(null);
@@ -194,7 +206,7 @@ export function MapPage() {
     setPathFrom(null);
   }, [siteId, pinKey]);
 
-  const expanded = useMemo(() => new Set(parseList(expandedRaw).map(decodeURIComponent)), [expandedRaw]);
+  const expanded = useMemo(() => new Set(parseKeyList(expandedRaw)), [expandedRaw]);
   const deviceTotal = summaryMode
     ? (summary.data?.zones.reduce((a, z) => a + z.deviceCount, 0) ?? 0)
     : (graph.data?.devices.length ?? 0);
@@ -216,11 +228,11 @@ export function MapPage() {
         ? 'all'
         : lensZones
           ? new Set(otZoneIds)
-          : new Set(parseList(zonesRaw).map(decodeURIComponent)),
+          : new Set(parseKeyList(zonesRaw)),
     [zonesRaw, autoExpand, lensZones, otZoneIds],
   );
   const expandedClusters = useMemo(
-    () => new Set(parseList(clustersRaw === '*' ? '' : clustersRaw).map(decodeURIComponent)),
+    () => new Set(parseKeyList(clustersRaw === '*' ? '' : clustersRaw)),
     [clustersRaw],
   );
   const pinnedDevice = sel.startsWith('d:') ? sel.slice(2) : '';
@@ -228,14 +240,24 @@ export function MapPage() {
   // ---- zone groups: from the site's zones, so a filter does not reshuffle them ------------
   const groupSource = zones.data ?? summary.data?.zones ?? graph.data?.zones;
   const grouping = useMemo(() => resolveGrouping(groupBy, groupSource ?? []), [groupBy, groupSource]);
+  // What "Automatic" would pick, and how many groups each choice makes, for the Groups control.
+  const groupChoices = useMemo(() => {
+    const counts: Partial<Record<GroupDim, number>> = {};
+    for (const dim of ['prefix', 'purdue', 'kind'] as const)
+      counts[dim] = resolveGrouping(dim, groupSource ?? []).groups.length;
+    return { autoDim: resolveGrouping('auto', groupSource ?? []).dim, counts };
+  }, [groupSource]);
   const groupOpenSet = useMemo<ReadonlySet<string> | 'all'>(
-    () => (groupOpenRaw === '*' ? 'all' : new Set(parseList(groupOpenRaw).map(decodeURIComponent))),
+    () => (groupOpenRaw === '*' ? 'all' : new Set(parseKeyList(groupOpenRaw))),
     [groupOpenRaw],
   );
   const openGroups = useMemo(
     () => openGroupKeys(grouping.groups, groupOpenSet, expandedZones),
     [grouping, groupOpenSet, expandedZones],
   );
+  const focusGroup = openGroups.has(groupFocusRaw)
+    ? grouping.groups.find((g) => g.key === groupFocusRaw)
+    : undefined;
   const unzonedCount = summary.data
     ? (summary.data.zoneKinds.find((z) => z.zoneId === '')?.kinds.reduce((a, k) => a + k.count, 0) ?? 0)
     : 0;
@@ -353,10 +375,10 @@ export function MapPage() {
   ]);
   // Devices written to in this view, and "Writes only" (`w=1`): the write flows alone.
   const writeTargetCount = useMemo(() => (lensModel ? writeTargets(lensModel).size : 0), [lensModel]);
-  const model = useMemo(
-    () => (lensModel && writesOn ? writesOnly(lensModel) : lensModel),
-    [lensModel, writesOn],
-  );
+  const model = useMemo(() => {
+    const m = lensModel && writesOn ? writesOnly(lensModel) : lensModel;
+    return m && focusGroup ? onlyGroupZones(m, focusGroup.zoneIds) : m;
+  }, [lensModel, writesOn, focusGroup]);
   // "New" lens: items first seen after the cut-off, read with Home's queries (the overview
   // has no first-seen dates), then placed on whatever the map draws (graph/newness.ts).
   const since = useSince();
@@ -581,7 +603,7 @@ export function MapPage() {
   const setZones = useCallback(
     (next: ReadonlySet<string> | 'all', extra: Record<string, string | null> = {}) =>
       patch({
-        z: next === 'all' ? 'all' : [...next].map(encodeURIComponent).join(',') || (q ? 'none' : null),
+        z: next === 'all' ? 'all' : (formatKeyList(next) ?? (q ? 'none' : null)),
         ...extra,
       }),
     [patch, q],
@@ -598,7 +620,6 @@ export function MapPage() {
     id === UNZONED_KEY
       ? 'No zone'
       : ((summary.data?.zones ?? graph.data?.zones ?? []).find((z) => z.id === id)?.name ?? id);
-  const gxValue = (keys: Iterable<string>) => [...keys].map(encodeURIComponent).join(',') || null;
 
   /** Opens or folds a zone group; folding it also folds its zones and moves a selection inside onto it. */
   const toggleZoneGroup = useCallback(
@@ -608,9 +629,15 @@ export function MapPage() {
       if (!openGroups.has(key)) {
         const next = new Set(groupOpenSet === 'all' ? [] : groupOpenSet);
         next.add(key);
-        patch({ gx: groupOpenSet === 'all' ? '*' : gxValue(next), ...extra });
+        // A large group opens on its own (see FOCUS_MIN_ZONES); "Whole map" brings the rest back.
+        const alone = g.zoneIds.length >= FOCUS_MIN_ZONES;
+        patch({
+          gx: groupOpenSet === 'all' ? '*' : formatKeyList(next),
+          gf: alone ? key : null,
+          ...extra,
+        });
         setPendingFrame(g.zoneIds);
-        setAnnounce(`Group ${g.label} opened: ${g.zoneIds.length} zones shown.`);
+        setAnnounce(`Group ${g.label} opened${alone ? ' on its own' : ''}: ${g.zoneIds.length} zones shown.`);
         return;
       }
       const members = new Set(g.zoneIds);
@@ -622,16 +649,17 @@ export function MapPage() {
       const zonesNext = zonesNow.filter((id) => !members.has(id));
       const selInside = sel.startsWith('z:') && members.has(sel.slice(2));
       patch({
-        gx: gxValue(keys),
+        gx: formatKeyList(keys),
+        ...(groupFocusRaw === key ? { gf: null } : {}),
         ...(zonesNext.length !== zonesNow.length || expandedZones === 'all'
-          ? { z: zonesNext.map(encodeURIComponent).join(',') || (q ? 'none' : null) }
+          ? { z: formatKeyList(zonesNext) ?? (q ? 'none' : null) }
           : {}),
         ...(selInside ? { sel: `z:${groupZoneId(key)}`, tab: null } : {}),
         ...extra,
       });
       setAnnounce(`Group ${g.label} folded into one node: ${g.zoneIds.length} zones.`);
     },
-    [grouping, openGroups, groupOpenSet, expandedZones, allZoneIds, sel, patch, q],
+    [grouping, openGroups, groupOpenSet, groupFocusRaw, expandedZones, allZoneIds, sel, patch, q],
   );
   const toggleZone = useCallback(
     (zoneId: string, extra: Record<string, string | null> = {}) => {
@@ -650,20 +678,23 @@ export function MapPage() {
       const g = opening ? groupOfZone(grouping.groups, zoneId) : undefined;
       const gx: Record<string, string | null> =
         g && groupOpenSet !== 'all' && !groupOpenSet.has(g.key)
-          ? { gx: gxValue([...groupOpenSet, g.key]) }
+          ? {
+              gx: formatKeyList([...groupOpenSet, g.key]),
+              ...(g.zoneIds.length >= FOCUS_MIN_ZONES ? { gf: g.key } : {}),
+            }
           : {};
       setZones(next, { ...gx, ...extra });
       setAnnounce(
         `${zoneId === UNZONED_KEY ? 'Devices without a zone' : `Zone ${zoneName(zoneId)}`} ${opening ? 'expanded' : 'collapsed'}.`,
       );
     },
-    // gxValue and zoneName read current data only.
+    // zoneName reads current data only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [expandedZones, allZoneIds, setZones, toggleZoneGroup, grouping, groupOpenSet, summaryMode],
   );
   const setGroupBy = (by: GroupBy) => {
     const next = resolveGrouping(by, groupSource ?? []);
-    patch({ grp: by === 'auto' ? null : by, gx: null });
+    patch({ grp: by === 'auto' ? null : by, gx: null, gf: null });
     setAnnounce(
       next.groups.length
         ? `Zones grouped: ${next.groups.length} groups, folded.`
@@ -671,7 +702,7 @@ export function MapPage() {
     );
   };
   const expandAllGroups = () => {
-    patch({ gx: '*' });
+    patch({ gx: '*', gf: null });
     setAnnounce(`All ${grouping.groups.length} groups opened.`);
   };
   const collapseAllGroups = () => {
@@ -680,8 +711,9 @@ export function MapPage() {
     const zonesNext = zonesNow.filter((id) => !members.has(id));
     patch({
       gx: null,
+      gf: null,
       ...(zonesNext.length !== zonesNow.length || expandedZones === 'all'
-        ? { z: zonesNext.map(encodeURIComponent).join(',') || (q ? 'none' : null) }
+        ? { z: formatKeyList(zonesNext) ?? (q ? 'none' : null) }
         : {}),
     });
     setAnnounce(`All ${grouping.groups.length} groups folded.`);
@@ -695,7 +727,7 @@ export function MapPage() {
       const next = new Set(expandedClusters);
       if (next.has(key)) next.delete(key);
       else next.add(key);
-      patch({ c: [...next].map(encodeURIComponent).join(',') || null, sel: null });
+      patch({ c: formatKeyList(next), sel: null });
     },
     [expandedClusters, patch],
   );
@@ -743,7 +775,7 @@ export function MapPage() {
     const next = new Set(expanded);
     if (next.has(key)) next.delete(key);
     else next.add(key);
-    patch({ x: [...next].map(encodeURIComponent).join(',') || null });
+    patch({ x: formatKeyList(next) });
   };
   /** A lens is a preset: layers, classes and the starting level of detail. Focus and path stay. */
   const pickLens = (key: LensKey) => {
@@ -808,7 +840,8 @@ export function MapPage() {
   ).length;
   const directional = layers.includes('i') || layers.includes('e');
 
-  // Escape steps back one level: trace in progress, path, focus, then the selection.
+  // Escape steps back one level: trace in progress, path, focus, the selection, then a group
+  // shown on its own.
   const escRef = useRef<() => boolean>(() => false);
   escRef.current = () => {
     if (nodeMenu) return false;
@@ -816,6 +849,7 @@ export function MapPage() {
     else if (pathRaw) patch({ path: null });
     else if (focusId) clearFocus();
     else if (sel || multi.size) onStageClick();
+    else if (focusGroup) patch({ gf: null });
     else return false;
     return true;
   };
@@ -933,6 +967,8 @@ export function MapPage() {
           <GroupControl
             groupBy={groupBy}
             dim={grouping.dim}
+            autoDim={groupChoices.autoDim}
+            groupCounts={groupChoices.counts}
             zoneCount={groupZoneCount}
             groups={groupRows}
             onGroupBy={setGroupBy}
@@ -950,10 +986,15 @@ export function MapPage() {
         )}
         <Menu>
           <MenuTrigger asChild>
-            <Button size="sm" variant="ghost" title="Layout, level of detail, layers and export">
-              <SlidersHorizontal size={14} aria-hidden /> View
+            <Button
+              size="sm"
+              variant="ghost"
+              title="Layout, level of detail, layers and export"
+              aria-label={layoutMode === 'force' || layersRaw !== null ? 'View (customised)' : 'View'}
+            >
+              <SlidersHorizontal size={14} aria-hidden /> <span className="hidden sm:inline">View</span>
               {(layoutMode === 'force' || layersRaw !== null) && (
-                <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-label="(customised)" />
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
               )}
             </Button>
           </MenuTrigger>
@@ -1041,8 +1082,10 @@ export function MapPage() {
           }}
           className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-sm font-medium whitespace-nowrap hover:bg-surface-3"
           title="The devices of this map, with the same filter, as a table"
+          aria-label="As a table"
         >
-          <Table2 size={14} aria-hidden /> As a table
+          {/* Icon only below 2xl, so the toolbar keeps one row at laptop widths. */}
+          <Table2 size={14} aria-hidden /> <span className="hidden 2xl:inline">As a table</span>
         </Link>
       </div>
 
@@ -1063,6 +1106,19 @@ export function MapPage() {
         <Banner tone="warn">
           An expanded zone has more than {PART_MAX_NODES.toLocaleString()} devices and external endpoints;
           only part of it is shown. Narrow the filter to see the rest.
+        </Banner>
+      )}
+      {focusGroup && (
+        <Banner
+          tone="info"
+          action={
+            <Button size="sm" onClick={() => patch({ gf: null })}>
+              <ArrowLeft size={14} aria-hidden /> Whole map
+            </Button>
+          }
+        >
+          Only the group <b className="font-semibold">{focusGroup.label}</b> (
+          {plural(focusGroup.zoneIds.length, 'zone')}); edges to the other zones are hidden.
         </Banner>
       )}
       {summaryMode && partError !== undefined && (
@@ -1188,7 +1244,7 @@ export function MapPage() {
                   selectedEdge={selectedEdge}
                   path={path ?? null}
                   themeVersion={themeVersion}
-                  viewKey={`${siteId}|${layoutMode}|${lens.key}|${focusId ?? ''}|${hops}|${dir}`}
+                  viewKey={`${siteId}|${layoutMode}|${lens.key}|${focusId ?? ''}|${hops}|${dir}|${focusGroup?.key ?? ''}`}
                   onNodeClick={onNodeClick}
                   onEdgeClick={onEdgeClick}
                   onStageClick={onStageClick}
