@@ -19,10 +19,13 @@ import {
   ChevronDown,
   ChevronRight,
 } from 'lucide-react';
+import { Code } from '@connectrpc/connect';
+import type { ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 
 import { deviceKindLabel, linkKindLabel, sourceLabel, transportLabel } from '@/api/labels';
 import {
+  isCode,
   useAllConversations,
   useDevice,
   useGraph,
@@ -131,6 +134,8 @@ export interface DevicePanelActions {
   onMap?: (p: ParamPatch) => void;
   /** The server answered with another device (the requested id was merged into it). */
   onResolvedId?: (id: string) => void;
+  /** The way back shown when the device no longer exists (close the panel, back to the list). */
+  back?: ReactNode;
 }
 
 /** Collapsible detail sections, in display order. `tab` values of the former tabs still open them. */
@@ -182,6 +187,14 @@ export function DevicePanel({
   // isPending, not isLoading: a first fetch cancelled by a remount leaves the query pending and
   // idle, which must not read as "Device not found".
   if (device.isPending) return <LoadingState label="Loading device…" />;
+  // A merged id answers with the survivor, so NotFound means it was purged or deleted: no retry.
+  if ((device.isError && isCode(device.error, Code.NotFound)) || (device.isSuccess && !d?.summary))
+    return (
+      <EmptyState title="This device no longer exists">
+        <p>It was merged or deleted.</p>
+        {actions.back && <div className="mt-3">{actions.back}</div>}
+      </EmptyState>
+    );
   if (device.isError)
     return (
       <ErrorState
@@ -190,8 +203,7 @@ export function DevicePanel({
         onRetry={() => void device.refetch()}
       />
     );
-  if (!d?.summary)
-    return <EmptyState title="Device not found">It may have been merged into another device.</EmptyState>;
+  if (!d?.summary) return null;
   const s = d.summary;
   const canReview = me.data?.role === 'operator' || me.data?.role === 'admin';
 

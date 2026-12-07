@@ -97,6 +97,11 @@ export function DetailHost({
     onShowOnMap: map?.showOnMap ? () => map.showOnMap!(id) : undefined,
     onFocus: map?.focus ? () => map.focus!(id) : undefined,
     onPathFrom: map?.pathFrom ? () => map.pathFrom!(id) : undefined,
+    back: (
+      <Button size="sm" onClick={close}>
+        Close this panel
+      </Button>
+    ),
   };
 
   let body: ReactNode;
