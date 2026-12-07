@@ -31,6 +31,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui';
+import { toast } from '@/components/ui/toast';
 import type { PolicyDraft } from '@/components/ZonePolicyFields';
 import {
   draftToPolicy,
@@ -1174,7 +1175,17 @@ function JobDialog({
                     value: create(SnmpWalkSpecSchema, { targets: list, credentialRef: cred.trim() }),
                   },
                 });
-          createJob.mutate({ collectorId, job }, { onSuccess: onClose });
+          const what = `${kind === JobKind.NMAP_SCAN ? 'nmap scan' : 'SNMP walk'} of ${list.length} target${list.length === 1 ? '' : 's'}`;
+          const on = collectors.find((c) => c.id === collectorId)?.name ?? collectorId;
+          createJob.mutate(
+            { collectorId, job },
+            {
+              onSuccess: () => {
+                toast('Job created', `${what} on ${on}. The collector picks it up at its next poll.`);
+                onClose();
+              },
+            },
+          );
         }}
       >
         <div className="grid grid-cols-2 gap-3">
