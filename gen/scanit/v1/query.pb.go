@@ -4164,6 +4164,7 @@ type JobRecord struct {
 	StartedAt     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
 	FinishedAt    *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=finished_at,json=finishedAt,proto3" json:"finished_at,omitempty"`
 	Observations  uint64                 `protobuf:"varint,8,opt,name=observations,proto3" json:"observations,omitempty"`
+	CollectorName string                 `protobuf:"bytes,9,opt,name=collector_name,json=collectorName,proto3" json:"collector_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4254,11 +4255,20 @@ func (x *JobRecord) GetObservations() uint64 {
 	return 0
 }
 
+func (x *JobRecord) GetCollectorName() string {
+	if x != nil {
+		return x.CollectorName
+	}
+	return ""
+}
+
 type ListJobsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CollectorId   string                 `protobuf:"bytes,1,opt,name=collector_id,json=collectorId,proto3" json:"collector_id,omitempty"`
-	PageSize      uint32                 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	PageToken     string                 `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	CollectorId string                 `protobuf:"bytes,1,opt,name=collector_id,json=collectorId,proto3" json:"collector_id,omitempty"`
+	PageSize    uint32                 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken   string                 `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// When set, only the jobs of collectors of this site. Empty = every site.
+	SiteId        string `protobuf:"bytes,4,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4310,6 +4320,13 @@ func (x *ListJobsRequest) GetPageSize() uint32 {
 func (x *ListJobsRequest) GetPageToken() string {
 	if x != nil {
 		return x.PageToken
+	}
+	return ""
+}
+
+func (x *ListJobsRequest) GetSiteId() string {
+	if x != nil {
+		return x.SiteId
 	}
 	return ""
 }
@@ -5721,7 +5738,7 @@ const file_scanit_v1_query_proto_rawDesc = "" +
 	"\fcollector_id\x18\x01 \x01(\tR\vcollectorId\x12 \n" +
 	"\x03job\x18\x02 \x01(\v2\x0e.scanit.v1.JobR\x03job\"*\n" +
 	"\x11CreateJobResponse\x12\x15\n" +
-	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\xeb\x02\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\x92\x03\n" +
 	"\tJobRecord\x12 \n" +
 	"\x03job\x18\x01 \x01(\v2\x0e.scanit.v1.JobR\x03job\x12!\n" +
 	"\fcollector_id\x18\x02 \x01(\tR\vcollectorId\x12,\n" +
@@ -5733,12 +5750,14 @@ const file_scanit_v1_query_proto_rawDesc = "" +
 	"started_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12;\n" +
 	"\vfinished_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"finishedAt\x12\"\n" +
-	"\fobservations\x18\b \x01(\x04R\fobservations\"p\n" +
+	"\fobservations\x18\b \x01(\x04R\fobservations\x12%\n" +
+	"\x0ecollector_name\x18\t \x01(\tR\rcollectorName\"\x89\x01\n" +
 	"\x0fListJobsRequest\x12!\n" +
 	"\fcollector_id\x18\x01 \x01(\tR\vcollectorId\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\rR\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x03 \x01(\tR\tpageToken\"d\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\x12\x17\n" +
+	"\asite_id\x18\x04 \x01(\tR\x06siteId\"d\n" +
 	"\x10ListJobsResponse\x12(\n" +
 	"\x04jobs\x18\x01 \x03(\v2\x14.scanit.v1.JobRecordR\x04jobs\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"a\n" +

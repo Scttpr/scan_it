@@ -28,6 +28,9 @@ func cmdMaintenanceWindow(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return errors.New(maintenanceUsage)
 	}
+	if isHelp(args[0]) {
+		return showUsage(maintenanceUsage)
+	}
 	switch args[0] {
 	case "list":
 		return cmdWindowList(ctx, args[1:])
@@ -54,7 +57,7 @@ func cmdWindowList(ctx context.Context, args []string) error {
 	}
 	defer pool.Close()
 	return store.InTx(ctx, pool, func(tx pgx.Tx) error {
-		siteID, zoneID, err := siteAndZone(ctx, tx, *site, *zone, false)
+		siteID, zoneID, err := siteAndZone(ctx, tx, *site, *zone, false, createElsewhere)
 		if err != nil {
 			return err
 		}
@@ -215,7 +218,7 @@ func cmdWindowAdd(ctx context.Context, args []string) error {
 	}
 	defer pool.Close()
 	return store.InTx(ctx, pool, func(tx pgx.Tx) error {
-		siteID, zoneID, err := siteAndZone(ctx, tx, *site, *zone, false)
+		siteID, zoneID, err := siteAndZone(ctx, tx, *site, *zone, false, createElsewhere)
 		if err != nil {
 			return err
 		}
@@ -242,6 +245,9 @@ func cmdWindowDelete(ctx context.Context, args []string) error {
 	}
 	if *id == "" {
 		return errors.New("--id is required")
+	}
+	if _, err := parseUUID("--id", *id); err != nil {
+		return err
 	}
 	pool, err := c.open(ctx)
 	if err != nil {
@@ -289,7 +295,7 @@ func cmdWindowRequire(ctx context.Context, args []string) error {
 	}
 	defer pool.Close()
 	return store.InTx(ctx, pool, func(tx pgx.Tx) error {
-		_, zoneID, err := siteAndZone(ctx, tx, *site, *zone, false)
+		_, zoneID, err := siteAndZone(ctx, tx, *site, *zone, false, createElsewhere)
 		if err != nil {
 			return err
 		}

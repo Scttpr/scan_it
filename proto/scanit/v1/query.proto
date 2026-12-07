@@ -546,12 +546,15 @@ message JobRecord {
   google.protobuf.Timestamp started_at = 6;
   google.protobuf.Timestamp finished_at = 7;
   uint64 observations = 8;
+  string collector_name = 9;
 }
 
 message ListJobsRequest {
   string collector_id = 1;
   uint32 page_size = 2;
   string page_token = 3;
+  // When set, only the jobs of collectors of this site. Empty = every site.
+  string site_id = 4;
 }
 
 message ListJobsResponse {

@@ -350,3 +350,40 @@ func TestOversizedRequestIsRefused(t *testing.T) {
 		t.Fatalf("a collector without a zone must get a passive-only policy: %v %v", poll, err)
 	}
 }
+
+// The Jobs page lists the jobs of one site: ListJobs filters by site_id.
+func TestListJobsBySite(t *testing.T) {
+	h := newHarness(t, Config{})
+	ctx := context.Background()
+	admin, operator := h.as("admin"), h.as("operator")
+	s := h.site(admin)
+	other, err := admin.Admin.CreateSite(ctx, connect.NewRequest(&scanitv1.CreateSiteRequest{Name: "other"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	here := h.enrol(admin, s.id, s.office, "here", scanitv1.CollectorMode_COLLECTOR_MODE_AGENT)
+	there := h.enrol(admin, other.Msg.GetSite().GetId(), "", "there", scanitv1.CollectorMode_COLLECTOR_MODE_AGENT)
+	inventory := &scanitv1.Job{Kind: scanitv1.JobKind_JOB_KIND_HOST_INVENTORY}
+	for _, c := range []*collectorClient{here, there} {
+		if _, err := operator.Admin.CreateJob(ctx, connect.NewRequest(&scanitv1.CreateJobRequest{CollectorId: c.id, Job: inventory})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := func(site string) []*scanitv1.JobRecord {
+		t.Helper()
+		r, err := h.as("viewer").Admin.ListJobs(ctx, connect.NewRequest(&scanitv1.ListJobsRequest{SiteId: site}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Msg.GetJobs()
+	}
+	if got := list(s.id); len(got) != 1 || got[0].GetCollectorId() != here.id || got[0].GetCollectorName() != "here" {
+		t.Fatalf("site jobs %v", got)
+	}
+	if got := list(""); len(got) != 2 {
+		t.Fatalf("all jobs %v", got)
+	}
+	if _, err := h.as("viewer").Admin.ListJobs(ctx, connect.NewRequest(&scanitv1.ListJobsRequest{SiteId: "nope"})); code(err) != connect.CodeInvalidArgument {
+		t.Fatalf("bad site id: %v", err)
+	}
+}

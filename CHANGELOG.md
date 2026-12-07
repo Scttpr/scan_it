@@ -9,28 +9,78 @@ from its first release. No version has been released yet.
 ## [Unreleased]
 
 Release candidate in preparation: `v0.1.0-rc.1` (see
-[docs/release-notes-draft.md](docs/release-notes-draft.md)). Upgrade notes
-are marked **Upgrade**.
+[docs/release-notes-draft.md](docs/release-notes-draft.md)). No release
+exists, and nothing in this repository has had an independent external
+security review; the internal reviews do not count as one.
+
+### Upgrade notes
+
+For installations built from an earlier commit of the repository. Run
+`scanit-server migrate` (or `serve --migrate`) before starting the new
+server.
+
+- **OT zones now require a maintenance window for active jobs** by
+  default. An nmap scan or SNMP walk for a collector in a non-passive OT
+  zone is refused until a window is defined
+  (`admin maintenance-window add`) or the zone is exempted
+  (`admin maintenance-window require --requirement not-required`).
+  Passive collection is not affected.
+- **Retention pruning starts after the upgrade.** Migration 0015 adds
+  retention classes that prune at the first hourly run: finished jobs
+  older than 180 days, batch records older than 30 days, attribute values
+  superseded for 180 days, addresses and names a device has not used for
+  180 days (its latest of each kind stays), interfaces and links not seen
+  for 180 days, and merge decisions about deleted devices. Lengthen a
+  class first with `scanit-server admin retention set` if you need that
+  data. A device merged into a device deleted by `stale_devices` is
+  deleted with it, and a stale conversation takes its change events along.
+- **Everyone signs in again once.** The session cookie is now
+  `__Host-scanit_session` (F-18); the old cookie's session is revoked at
+  the next sign-in or sign-out.
+- **Stored remote-access accounts are scrubbed.** `migrate` clears the
+  accounts stored in every zone where `collect_access_accounts` is off
+  (the default), and switching the switch off clears the zone's stored
+  accounts (F-43). Switch it on first where accounts are wanted.
+- **`--modes` is required** on `scanit-server admin create-token` (and
+  `CreateEnrolmentToken.modes`) and on `scanit-collector enroll`; an
+  enrolment that states no modes is refused (it used to get
+  {netgear, scan} whatever the token allowed), and refusals name the
+  token's modes and the `--modes` to give (F-44).
+- **Older collectors do not enforce the new overlapping-zone rules.** A
+  collector older than the server ignores `Policy.windowed_ranges` (F-55)
+  and `Policy.overlap_ranges` (F-62): until it is upgraded only the server
+  refuses a job that reaches into another zone's closed window or outside
+  that zone's opt-in.
+- **CA rotation needs upgraded collectors.** Migration 0014 adds
+  `collectors.cert_ca_sha256` and `trusted_ca_sha256`, written at each
+  poll. Collectors from before CA rotation do not fetch the new CA: upgrade
+  them before a planned rotation, or enrol them again after it. The
+  collector listener now requests the client certificate in the TLS
+  handshake and verifies it in the handler against the CA set in force; a
+  certificate from another CA gets an `unauthenticated` error naming the
+  reason instead of a failed handshake.
+- Migration 0013 adds account columns (display name, disabled, pending
+  password change, single sign-on identity). `GET /auth/me` answers three
+  more fields (`kind`, `display_name`, `must_change_password`), and
+  `POST /auth/logout` answers `200` with `end_session_url` for a single
+  sign-on session when the provider has an end-session endpoint (`204`
+  otherwise, as before).
 
 ### Added
 
-- Rotation of the internal CA (`scanit-server admin ca status|rotate|finish`,
-  docs/operations.md#rotating-the-internal-ca). Planned: `admin ca rotate`
-  makes a new active CA; the previous one stays trusted and keeps signing
-  the server certificate; every poll sends the CA bundle
-  (`PollJobsResponse.ca_bundle_pem`), which collectors keep as their
-  server trust anchors, and asks a collector on the previous CA to renew
-  now (`renew_certificate`); `admin ca status` shows which collectors have
-  moved (`PollJobsRequest.trusted_ca_sha256`); `admin ca finish` retires
-  the previous CA (key deleted, or archived with `--archive-old-key`) once
-  they have, and the server certificate moves to the new CA. Emergency:
-  `admin ca rotate --revoke-old` retires every existing CA at once and
-  collectors enrol again; a collector with a certificate of a retired CA
-  is told so. A running server reloads the CA files within 10 seconds;
-  rotations are audited.
-- Expiry warnings: the server logs `certificate expires soon` 30 days
-  before the internal CA, a CA being replaced or a server certificate
-  ends, and `/healthz` reports `"certificates":"ok"` or `"expiring"`.
+- Maintenance windows for active jobs (`docs/ot-safety.md`): weekly windows
+  in an explicit IANA time zone and one-off windows, per zone or for a
+  whole site, with a reason and their creator (migration 0012). In a zone
+  that requires one, the server refuses to create or hand out an nmap scan
+  or SNMP walk outside an open window; the collector refuses to start it
+  outside the windows it received and stops it at the window end, with a
+  two-minute margin for clock skew. The collector's local policy file can
+  list `active_windows`, which the server cannot widen. New
+  `scanit.v1.MaintenanceService` (list: viewer; writes: admin, audited),
+  `Policy.active_requires_window` and `Policy.active_windows` for
+  collectors, `scanit-server admin maintenance-window list|add|delete|require`,
+  and a Maintenance windows section in Administration; the job form says
+  whether the zone's window is open.
 - Single sign-on with OpenID Connect beside local accounts, off unless
   `--oidc-issuer` is set: authorization code flow with PKCE, state and
   nonce, one issuer by discovery, confidential client (secret from a
@@ -54,6 +104,97 @@ are marked **Upgrade**.
   sessions; every change is audited. Every user of a local account can
   change their password from the account menu; a one-time password must
   be changed before anything else.
+- Rotation of the internal CA (`scanit-server admin ca status|rotate|finish`,
+  docs/operations.md#rotating-the-internal-ca). Planned: `admin ca rotate`
+  makes a new active CA; the previous one stays trusted and keeps signing
+  the server certificate; every poll sends the CA bundle
+  (`PollJobsResponse.ca_bundle_pem`), which collectors keep as their
+  server trust anchors, and asks a collector on the previous CA to renew
+  now (`renew_certificate`); `admin ca status` shows which collectors have
+  moved (`PollJobsRequest.trusted_ca_sha256`); `admin ca finish` retires
+  the previous CA (key deleted, or archived with `--archive-old-key`) once
+  they have, and the server certificate moves to the new CA. Emergency:
+  `admin ca rotate --revoke-old` retires every existing CA at once and
+  collectors enrol again; a collector with a certificate of a retired CA
+  is told so. A running server reloads the CA files within 10 seconds;
+  rotations are audited. `admin create-token` prints the fingerprint of
+  the CA that signs the server certificate (the previous CA during a
+  rotation).
+- Expiry warnings: the server logs `certificate expires soon` 30 days
+  before the internal CA, a CA being replaced or a server certificate
+  ends, and `/healthz` reports `"certificates":"ok"` or `"expiring"`.
+- Retention for every table that grows (migration 0015): finished jobs,
+  batch records, superseded attribute values (never the current value of
+  a key), old addresses and names of a device (never its latest of each
+  kind), interfaces, physical links, sessions, known browsers, enrolment
+  tokens, change expectations and ended one-off maintenance windows, each
+  a class with a default and an allowed range. Merge decisions about a
+  device that no longer exists go too. The task deletes in batches of
+  short transactions and records each class's last run.
+  `scanit-server admin retention list` and `admin retention set CLASS
+  PERIOD` (bounds per class, audit log at least 180 days, audited), a new
+  read-only `scanit.v1.RetentionService` (`proto/scanit/v1/retention.proto`,
+  admin, audited) and an Admin > Retention tab. Pruning the audit log
+  writes an audit row with the count.
+- Deletion commands, dry run unless `--yes`, batched under the site lock
+  and audited with their counts: `scanit-server admin purge collector
+  ID|NAME` removes everything only one (revoked) collector contributed,
+  including the devices left without other evidence, and derives the
+  remaining devices' facts and the shared edges' volumes again; `admin
+  purge device ID` erases one device with everything naming it (right to
+  erasure). Conversations and physical links now record the collectors
+  that reported them (`collectors`, backfilled for conversations from
+  their volume reports).
+- Map: zone groups. Above 16 zones the overview folds zones that belong
+  together into one node with a count and summed edges: by name pattern
+  (office-b001 … office-b049, detected), else by Purdue level or zone kind;
+  the Groups control on the map toolbar picks the grouping, lists every
+  group, opens or folds one, or all, and switches device clustering. A
+  folded group is a stacked box tagged with its zone count; an open group
+  keeps its zones in a dashed frame whose caption folds it again. Click,
+  Enter on the selected group or the list open it in place; actions are
+  announced; the state stays in the URL (`grp=`, `gx=`). The selection panel
+  of a group lists its zones and links to their devices. Numbered zone
+  titles keep their end when truncated (`offi…b012`), and a wall of small
+  zones keeps its headers without the per-zone kind breakdown.
+- Filter: `zone:none` selects the devices without a zone (device lists,
+  GetGraph, GetGraphSummary). The map's "No zone" node now opens into its
+  devices (click, Enter, the Groups list or the selection panel).
+- Change history, phase 1 (`docs/design/change-history.md`): migration 0011
+  (`change_events`, `device_history`, `device_coverage`, cursors, triage,
+  expectations, `sites.track_personal_history`, retention classes for change
+  events, device history, coverage and merge decisions);
+  `device.appeared`, `conversation.appeared` (with hourly digests; new
+  IT-to-internet conversations are digest-only), `external.appeared`,
+  `link.appeared` and `identity.merged|split|moved` events written in the
+  ingest transaction, with OT-aware severity rules
+  (`internal/server/changes`); `ChangeService` (`ListChanges`,
+  `CountChanges`, `MarkChangesSeen`, `TriageChanges`); the event backfill
+  (`scanit-server backfill-changes`, also run by `migrate` and
+  `serve --migrate`); demo events in `seed-demo`.
+- Changes page: operators and admins triage a change (acknowledged,
+  investigating, expected, clear) from its row.
+- Filter key `new:<7d` (first seen) for devices, the graph and the
+  conversation list. `ExternalEndpoint` carries `first_seen` and
+  `last_seen`.
+- The change filter takes a minus to exclude (`-kind:digest`), commas for
+  alternatives (`zone:cell-a,cell-b`) and quoted values, as the advice of
+  its errors says.
+- `CountChanges` gains `*_capped` flags and counts each severity on its own;
+  `ListChanges` gains `total_capped`.
+- `Conversation.remote_access_via_external_id`: a hop from a VPN-assigned
+  address is tied to its vendor by the server, in the lists and in
+  `GetConversation`, so viewers, who do not see the account, get the same
+  paths and vendor as operators; the conversation panel links to that
+  third party.
+- `MergeRecord.kept_device_name`, and merges record both devices' names in
+  their decision.
+- `ListJobsRequest.site_id` and `JobRecord.collector_name`.
+- Mock backend: a "Big Plant (55 zones)" site of about 10,000 devices with
+  49 numbered office zones and unzoned devices, to demo zone groups.
+- `scanit-server healthcheck`, used by the compose file and the server
+  image; the compose file can bind the collector port to one address
+  (`SCANIT_COLLECTOR_ADDR`).
 - API contract `proto/scanit/v1` (collector, query and admin services) and
   generated Go code; database schema from `db/migrations/0001_init.sql`,
   with a retention table and default retention periods per data class.
@@ -82,38 +223,6 @@ are marked **Upgrade**.
   packages of the web app) and fails on a licence outside the allow-list;
   the release ships it in every archive and both images next to `LICENSE`
   and `NOTICE`. `go-licenses` is in the dev shell.
-- Change history, phase 1 (`docs/design/change-history.md`): migration 0011
-  (`change_events`, `device_history`, `device_coverage`, cursors, triage,
-  expectations, `sites.track_personal_history`, retention classes for change
-  events, device history, coverage and merge decisions);
-  `device.appeared`, `conversation.appeared` (with hourly digests; new
-  IT-to-internet conversations are digest-only), `external.appeared`,
-  `link.appeared` and `identity.merged|split|moved` events written in the
-  ingest transaction, with OT-aware severity rules
-  (`internal/server/changes`); `ChangeService` (`ListChanges`,
-  `CountChanges`, `MarkChangesSeen`, `TriageChanges`); the event backfill
-  (`scanit-server backfill-changes`, also run by `migrate` and
-  `serve --migrate`); demo events in `seed-demo`.
-- Changes page: operators and admins triage a change (acknowledged,
-  investigating, expected, clear) from its row.
-- Filter key `new:<7d` (first seen) for devices, the graph and the
-  conversation list. `ExternalEndpoint` carries `first_seen` and
-  `last_seen`.
-- The change filter takes a minus to exclude (`-kind:digest`), commas for
-  alternatives (`zone:cell-a,cell-b`) and quoted values, as the advice of
-  its errors says.
-- `Conversation.remote_access_via_external_id`: a hop from a VPN-assigned
-  address is tied to its vendor by the server, in the lists and in
-  `GetConversation`, so viewers, who do not see the account, get the same
-  paths and vendor as operators; the conversation panel links to that
-  third party.
-- `MergeRecord.kept_device_name`, and merges record both devices' names in
-  their decision.
-- `CountChanges` gains `*_capped` flags and counts each severity on its own;
-  `ListChanges` gains `total_capped`.
-- `scanit-server healthcheck`, used by the compose file and the server
-  image; the compose file can bind the collector port to one address
-  (`SCANIT_COLLECTOR_ADDR`).
 - Documentation: architecture, threat model, OT safety, privacy (with a
   personal-data table and a reusable DPIA summary), deployment, licensing,
   `docs/collection.md` (each collection path, including the passive sensor,
@@ -122,110 +231,17 @@ are marked **Upgrade**.
   authority, revocation, certificates, retention, backup and restore,
   compromise), `docs/limitations.md`, `docs/release-checklist.md` and
   `docs/release-notes-draft.md`.
-- Map: zone groups. Above 16 zones the overview folds zones that belong
-  together into one node with a count and summed edges: by name pattern
-  (office-b001 … office-b049, detected), else by Purdue level or zone kind;
-  the Groups control on the map toolbar picks the grouping, lists every
-  group, opens or folds one, or all, and switches device clustering. A
-  folded group is a stacked box tagged with its zone count; an open group
-  keeps its zones in a dashed frame whose caption folds it again. Click,
-  Enter on the selected group or the list open it in place; actions are
-  announced; the state stays in the URL (`grp=`, `gx=`). The selection panel
-  of a group lists its zones and links to their devices. Numbered zone
-  titles keep their end when truncated (`offi…b012`), and a wall of small
-  zones keeps its headers without the per-zone kind breakdown.
-- Filter: `zone:none` selects the devices without a zone (device lists,
-  GetGraph, GetGraphSummary). The map's "No zone" node now opens into its
-  devices (click, Enter, the Groups list or the selection panel).
-- Mock backend: a "Big Plant (55 zones)" site of about 10,000 devices with
-  49 numbered office zones and unzoned devices, to demo zone groups.
-- Maintenance windows for active jobs (`docs/ot-safety.md`): weekly windows
-  in an explicit IANA time zone and one-off windows, per zone or for a
-  whole site, with a reason and their creator (migration 0012). In a zone
-  that requires one, the server refuses to create or hand out an nmap scan
-  or SNMP walk outside an open window; the collector refuses to start it
-  outside the windows it received and stops it at the window end, with a
-  two-minute margin for clock skew. The collector's local policy file can
-  list `active_windows`, which the server cannot widen. New
-  `scanit.v1.MaintenanceService` (list: viewer; writes: admin, audited),
-  `Policy.active_requires_window` and `Policy.active_windows` for
-  collectors, `scanit-server admin maintenance-window list|add|delete|require`,
-  and a Maintenance windows section in Administration; the job form says
-  whether the zone's window is open.
-- Retention for every table that grows (migration 0015): finished jobs,
-  batch records, superseded attribute values (never the current value of
-  a key), old addresses and names of a device (never its latest of each
-  kind), interfaces, physical links, sessions, known browsers, enrolment
-  tokens, change expectations and ended one-off maintenance windows, each
-  a class with a default and an allowed range. Merge decisions about a
-  device that no longer exists go too. The task deletes in batches of
-  short transactions and records each class's last run.
-  `scanit-server admin retention list` and `admin retention set CLASS
-  PERIOD` (bounds per class, audit log at least 180 days, audited), a new
-  read-only `scanit.v1.RetentionService` (`proto/scanit/v1/retention.proto`,
-  admin, audited) and an Admin > Retention tab. Pruning the audit log
-  writes an audit row with the count.
-- Deletion commands, dry run unless `--yes`, batched under the site lock
-  and audited with their counts: `scanit-server admin purge collector
-  ID|NAME` removes everything only one (revoked) collector contributed,
-  including the devices left without other evidence, and derives the
-  remaining devices' facts and the shared edges' volumes again; `admin
-  purge device ID` erases one device with everything naming it (right to
-  erasure). Conversations and physical links now record the collectors
-  that reported them (`collectors`, backfilled for conversations from
-  their volume reports).
 
 ### Changed
 
-- **Upgrade:** migration 0015 adds retention classes that start pruning at
-  the first hourly run after the upgrade: finished jobs older than 180
-  days, batch records older than 30 days, attribute values superseded for
-  180 days, addresses and names a device has not used for 180 days (its
-  latest of each kind stays), interfaces and links not seen for 180 days,
-  and merge decisions about deleted devices. Lengthen a class first with
-  `scanit-server admin retention set` if you need that data. A device
-  merged into a device deleted by `stale_devices` is deleted with it, and
-  a stale conversation takes its change events along.
-
-- **Upgrade:** migration 0014 adds `collectors.cert_ca_sha256` and
-  `trusted_ca_sha256`, written at each poll. The collector listener now
-  requests the client certificate in the TLS handshake and verifies it in
-  the handler against the CA set in force (so that a CA rotation needs no
-  restart and resumed sessions are checked too); a certificate from
-  another CA gets an `unauthenticated` error naming the reason instead of a
-  failed handshake. `admin create-token` prints the fingerprint of the CA
-  that signs the server certificate (the previous CA during a rotation).
-  Upgrade collectors before a planned CA rotation: older ones do not fetch
-  the new CA.
-- Self-issued server certificates are never valid beyond their CA.
-- **Upgrade:** migration 0013 adds account columns (display name,
-  disabled, pending password change, single sign-on identity). `GET
-  /auth/me` answers three more fields (`kind`, `display_name`,
-  `must_change_password`), and `POST /auth/logout` answers `200` with
-  `end_session_url` for a single sign-on session when the provider has
-  an end-session endpoint (`204` otherwise, as before).
 - `scanit-server admin create-user` on an existing account also enables
   it again and clears a pending one-time password; `admin set-password`
   clears a pending one-time password.
-- **Upgrade:** OT zones now require a maintenance window for active jobs
-  by default. An nmap scan or SNMP walk for a collector in a non-passive OT
-  zone is refused until a window is defined
-  (`admin maintenance-window add`) or the zone is exempted
-  (`admin maintenance-window require --requirement not-required`).
-  Passive collection is not affected.
-
-- **Upgrade:** the session cookie is now `__Host-scanit_session` (F-18);
-  the old cookie's session is revoked at the next sign-in or sign-out, so
-  everyone signs in again once.
-- **Upgrade:** `migrate` clears the remote-access accounts stored in every
-  zone where `collect_access_accounts` is off (the default), and switching
-  the switch off clears the zone's stored accounts (F-43). Switch it on
-  first where accounts are wanted.
-- **Upgrade:** `--modes` is required on `scanit-server admin create-token`
-  (and `CreateEnrolmentToken.modes`) and on `scanit-collector enroll`; an
-  enrolment that states no modes is refused (it used to get
-  {netgear, scan} whatever the token allowed), and refusals name the
-  token's modes and the `--modes` to give (F-44).
+- Self-issued server certificates are never valid beyond their CA.
+- `admin ca status` shows the site of each collector, and a certificate
+  whose expiry is unknown reads "pending, certificate expiry unknown"; such
+  a collector now holds `admin ca finish` back like one with a valid
+  certificate (`--force` overrides).
 - Filter language: `NOT`, `OR`, `AND`, `||` and parentheses are refused
   with the way to say it (`-kind:plc` to exclude, `kind:plc,hmi` for
   alternatives) instead of silently matching nothing, and a `zone:` value
@@ -289,6 +305,15 @@ are marked **Upgrade**.
 
 ### Fixed
 
+- The Jobs tab listed the jobs of every site; it now lists the current
+  site's (`ListJobsRequest.site_id`), and shows the collector's name, never
+  its id, when the collector is not in the current list.
+- `scanit-server` command line: `admin --help`, and `-h`, `--help` or
+  `help` after `maintenance-window`, `retention`, `ca` and `purge`, print
+  the usage and exit 0 instead of an "unknown subcommand" error; a missing
+  site or zone no longer suggests a `--create` flag to commands that have
+  none; a malformed device or window id is reported as such before the
+  database is queried (no `SQLSTATE 22P02`).
 - Web app accessibility (WCAG 2.2 AA audit in Chromium with axe-core, every
   route, light and dark, desktop and 375px): no page scrolls sideways on a
   phone (visually hidden table headers escaped their scroll box; the
@@ -346,15 +371,21 @@ are marked **Upgrade**.
 
 ### Security
 
+Findings are described in `docs/threat-model.md` ("Code review status").
+Every fix below made after the fifth review has regression tests but is
+not yet verified by the security team.
+
+- F-62 (medium: opt-in through an overlapping zone) fixed. For an active
+  job, the part of a target inside another zone's CIDRs must be inside
+  that zone's own allowed subnets, at `CreateJob`, at hand-out and on the
+  collector, which receives the overlapping zones with their opt-in
+  (`Policy.overlap_ranges`). See the upgrade note on older collectors.
 - F-55 (high: maintenance window bypassed through an overlapping zone)
   fixed. For an active job, the window rule of every zone whose CIDRs
   overlap a target applies, at `CreateJob`, at hand-out and on the
   collector, and the effective window is their intersection. The collector
   receives the windowed zones its opt-in reaches
   (`Policy.windowed_ranges`). Denied subnets of every zone apply as well.
-  **Upgrade**: a collector older than the server ignores
-  `windowed_ranges`; only the server enforces the rule for it until it is
-  upgraded.
 - F-56: concurrent wrong passwords (password change and sign-in) are
   counted before the slow hash, so a burst no longer bypasses the back-off.
   Waiting for a hashing slot respects the request deadline.
@@ -404,21 +435,25 @@ are marked **Upgrade**.
   logins and are dropped after three; at most ten per account.
 - F-43 fixed: a server-side `collect_access_accounts` switch per zone
   (migration 0010, default off), sent to collectors and applied on ingest
-  to every source (see **Upgrade** above).
+  to every source (see the upgrade notes).
+- F-44 fixed by making `--modes` required on both sides of enrolment (see
+  the upgrade notes).
 - F-45 fixed in the web app: when `/auth/me` answers with another subject or
   role, or with no session, every cached response is removed before the new
   identity is shown, so a viewer signing in on a shared browser never sees
   an operator's cached accounts or domains.
+- F-18 (in part): the session cookie has the `__Host-` prefix, and `jobs`,
+  `merge_decisions` and `attributes` have retention (see the upgrade
+  notes).
 - `GetConversation` computes the third-party attribution from the account
   before withholding the account from viewers; a viewer test checks that no
   account name reaches the response.
 - Release workflow (F-53): the `images` and `release` jobs run in the
   `release` environment; create it with required reviewers before the
   first release (`docs/release-checklist.md`).
-- Five internal security reviews, summarised in `docs/threat-model.md`
-  ("Code review status"): findings F-01 to F-54. The fixes made after the
-  fifth review (F-41 to F-45, F-49 to F-52) have regression tests but are
-  not yet verified by the security team. Accepted for now: F-46, F-47,
-  F-54.
-- No release exists. Nothing in this repository has had an independent
-  external security review; the internal reviews do not count as one.
+- Accepted for now and documented: F-46, F-47, F-54; F-48 narrowed, its
+  residual accepted.
+- Five internal security reviews and a review of the new features
+  (maintenance windows, single sign-on, user administration, CA rotation),
+  summarised in `docs/threat-model.md`: findings F-01 to F-61, and F-62
+  found afterwards. No independent external security review has been done.

@@ -86,6 +86,14 @@ PostgreSQL 18 database, `make lint-config`, and in `ui/`
 `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm test` and
 `pnpm build` were green locally.
 
+On 2026-12-07, after the last server and CLI fixes (F-62, the Jobs site
+filter, the CLI defects): `go build`, `go vet`, `golangci-lint`,
+`buf lint`, `govulncheck`, the whole Go test suite with a PostgreSQL 18
+database and `SCANIT_REQUIRE_DB=1`, `make lint-config`, and in `ui/`
+`pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm test`, `pnpm build`
+and `pnpm build:mock` were green locally, on that branch before merging
+with the parallel web app work.
+
 - [ ] Every job passes on the hosted runners, not only locally.
 
 ## 4. Security findings
@@ -97,16 +105,20 @@ PostgreSQL 18 database, `make lint-config`, and in `ui/`
       ones (F-43, F-49). On 2026-12-06 all three, and F-42, F-44, F-45,
       F-50, F-51 and F-52, are fixed by the teams with regression tests,
       but the security team has not verified the fixes yet: not ticked
-      until it has.
+      until it has. The same holds for the review of the new features:
+      F-55 (high) to F-61, and F-62, are fixed with regression tests and
+      not yet verified (2026-12-07).
 - [x] Each medium finding is fixed or listed in the release notes with its
       workaround. Done on 2026-12-06: the medium findings (F-43, F-49,
-      F-50) are fixed; the release notes draft
-      ([release-notes-draft.md](release-notes-draft.md)) lists what is
-      still accepted (F-46, F-48, F-54) and that the fixes await
-      verification.
+      F-50) are fixed; on 2026-12-07 so are F-56 and F-62. The release
+      notes draft ([release-notes-draft.md](release-notes-draft.md)) lists
+      what is still accepted (F-46, F-47, F-48, F-54) and that the fixes
+      await verification.
 - [x] The OT safety "Known gaps" table in [ot-safety.md](ot-safety.md) is
       current and repeated in the release notes. Done on 2026-12-06 in the
-      draft; check again on the release commit.
+      draft, updated on 2026-12-07 (overlapping-zone rules on older
+      collectors, maintenance-window gaps); check again on the release
+      commit.
 - [x] An independent review is either done or the release notes say plainly
       that there has been none. The draft says there has been none (the
       internal reviews do not count as one).
@@ -121,7 +133,9 @@ PostgreSQL 18 database, `make lint-config`, and in `ui/`
 - [x] `docs/limitations.md` is current and linked from the release notes.
       Updated on 2026-12-06 with the limits deferred at the release
       candidate (map grouping, Users page, enrolment address, "No zone"
-      node); linked from the draft.
+      node); linked from the draft. Updated again on 2026-12-07 ("Not
+      done": overlapping-zone rules on older collectors, maintenance-window
+      limits, the Jobs tab's 200 latest jobs).
 
 ## 5. Licences
 

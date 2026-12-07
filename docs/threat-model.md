@@ -397,6 +397,20 @@ open; P-13 matters now that any collector can rewrite shared enrichment
 
 ## Code review status
 
+**Summary for the release candidate (2026-12-07).** Five internal reviews
+and a review of the features added since (maintenance windows, single
+sign-on, user administration, CA rotation) produced findings F-01 to
+F-61; F-62 was found by the security fix team afterwards. No critical or high finding is known to be open:
+the two recent high ones, F-41 (host agent adopting another device) and
+F-55 (maintenance window bypassed through an overlapping zone), are fixed
+with regression tests. Every fix made after the fifth review (F-41 to
+F-45, F-49 to F-52, F-55 to F-62) awaits verification by the security
+team. F-53 is fixed in the workflow but takes effect only once a
+maintainer protects the `release` environment. Accepted and documented:
+F-46, F-47, F-54; F-48 is narrowed with an accepted residual. **There has
+been no independent external security review**; the internal reviews do
+not count as one. The detail follows.
+
 Fifth and closing review, of a snapshot of the tree taken on 2026-12-05 at
 15:07, when it compiled and passed `go vet` (the teams kept working during
 the review). Findings name the file and the function, not a line. Every
@@ -453,14 +467,15 @@ workstation or mobile conversation for a viewer, including when negated
 
 Severity is the security team's estimate for a deployment as documented.
 
-Where they stand for the first release candidate (2026-12-06):
+Where they stand for the first release candidate (2026-12-07):
 
 - **Fixed by the teams, with regression tests in the repository, not yet
   verified by the security team:** F-41 (high), F-42, F-43, F-44, F-45,
   F-49, F-50, F-51, F-52, and from the review of the new features
   (maintenance windows, single sign-on, user administration, CA rotation):
-  F-55 (high), F-56, F-57, F-58, F-59, F-60, F-61. The security team's
-  next review must confirm them before they count as closed.
+  F-55 (high), F-56, F-57, F-58, F-59, F-60, F-61, and F-62 (found by the
+  security fix team after F-55). The security team's next review must
+  confirm them before they count as closed.
 - **Fixed in the workflow, effective only once a maintainer acts:** F-53
   (the `release` environment and its reviewers, release checklist
   section 2).
@@ -495,6 +510,7 @@ that no account name reaches the response
 | F-59 | Low | `auth.LoginOIDC`, `api.UpdateUser`, `api.DeleteUser` | The SSO role refresh bypassed the last-admin rule: it took no user-administration lock and did not count admins. With `--local-login-admins-only`, the last local admin (the break-glass account) could be disabled or deleted, because SSO admins were counted. | **Fixed (not yet verified by the security team).** `LoginOIDC` takes `auth.UserAdminLock` before any row lock. Decision: the identity provider is authoritative, so a demotion of the last enabled admin applies. It is logged as a warning and audited as `oidc-last-admin-demoted`; recovery is `scanit-server admin create-user` on the server host. Keeping admin rights the provider withdrew was judged the greater risk. With `--local-login-admins-only`, `UpdateUser` and `DeleteUser` refuse to disable, demote or delete the last enabled local admin. Regression tests: `api.TestSSODemotionOfTheLastAdmin`, `api.TestLastLocalAdminKeptWithLocalAdminsOnly`. | Server |
 | F-60 | Low | `api.userService.userTx` callers | The acting admin was not re-checked inside the locked transaction: an admin disabled or demoted while its request waited for the lock could complete it, including enabling its own account. | **Fixed (not yet verified by the security team).** `userTx` reads the caller's role and `disabled_at` again under the lock and refuses with `PermissionDenied`. `UpdateUser` refuses to enable one's own account. Regression test: `api.TestActingAdminRecheckedUnderLock` (both cases, with the lock held while the caller changes). | Server |
 | F-61 | Note | `PollJobsResponse`, `UpsertMaintenanceWindow`, `--local-login-admins-only`, Users page | Four smaller items. (a) Clock skew between server and collector beyond the 2-minute window margin went undetected. (b) `MaxWindowsPerSite` was counted without a lock. (c) `--local-login-admins-only` left existing sessions of local non-admins alive. (d) Deleting an SSO account was not stated to be no ban: the next sign-in provisions it again. | **Fixed (not yet verified by the security team).** (a) `PollJobsResponse.server_time`: a collector whose clock differs by more than the margin refuses active jobs that a window applies to, and logs it. Tests: `policy.TestClockSkewRefusesWindowedJobs`, `agent.TestClockSkewRefusesWindowedJob`. (b) The count is taken under a row lock on the site. Test: `api.TestWindowLimitHoldsUnderConcurrency`. (c) Session lookup refuses sessions of local non-admins while the flag is set. Test: `api.TestLocalAdminsOnlyEndsLocalNonAdminSessions`. (d) The Users page and its SSO delete confirmation say that deleting is no ban and disabling is. Test: `users.test.tsx`. | Server, collector, UI |
+| F-62 | Medium | `jobsafety.CheckTargets`, `api.checkJob`, `PollJobs`, collector `policy.CheckActive` | Found by the security fix team after F-55. A zone's active-scanning opt-in (allowed subnets) could cover part of an overlapping zone's range that the overlapping zone had not opted in itself. Example: IT zone 10.0.0.0/8 opted in entirely, OT zone 10.1.0.0/16 with no opt-in: an nmap job to 10.1.2.3 for the IT collector passed the opt-in check on both sides (the window rule of F-55 still applied when the OT zone required one). | **Fixed (server and collector teams; not yet verified by the security team).** For an active job, the part of a target inside another zone's CIDRs must be inside that zone's own allowed subnets, checked at `CreateJob` and at hand-out. The collector receives, in `Policy.overlap_ranges`, every other zone (not passive only) whose CIDRs overlap its zone's opt-in, with that zone's allowed subnets, and refuses a target reaching outside them; an unreadable range or opt-in refuses every active job. Collectors older than this change do not receive or apply the rule; the server still refuses. Regression tests: `jobsafety.TestOverlappingZoneOptIn`, `api.TestNestedZoneOptInIsItsOwn`, collector `policy.TestOverlapRangeOptIn`. | Server, collector |
 | F-43 | Medium | `proto ZonePolicy.collect_access_accounts` (server: absent), `accesslog` | Accounts are gated on one side only: the contract has a zone switch, but the server neither stores nor applies it, and stores every account a collector sends. The collector's `--collect-access-accounts` is the only control. The product lead reports the field as being added in the closing round; it is not in the snapshot. **Fixed** after the snapshot: `zones.collect_access_accounts` (migration 0010, default off) is set by `UpsertZone` and `admin zone-policy --collect-access-accounts`, sent in `Policy`, honoured by the collector's access-log reader (both switches needed) and applied on ingest to every source before the evidence is stored; switching it off now also clears the zone's stored accounts (conversations and evidence, audited with the count), and `migrate` clears those of every zone that does not allow them. Tests: `ingest.TestF43AccountScrubbedFromEverySource`, `api.TestF43AccountSwitchThroughTheAPI`, `tasks.TestScrubPayloadsAccounts`, `TestAdminZonePolicy`, `accesslog` F-43 test. | As for domains (F-32): store the switch per zone, send it in `Policy`, scrub accounts on ingest when it is off. | Server, collector |
 | F-42 | Low | `api.knownDevice`, `rememberDevice`, `auth.CreateUser` | The known-device cookie survives a password change (tested) and a role change (same code path), and its holder bypasses the account-wide back-off entirely (30 of 30 guesses from 30 networks evaluated). A new row is stored at every login. Needs the cookie (HttpOnly, Secure, path `/auth/`). Tested. **Fixed** after the snapshot: `auth.RevokeUser` forgets known devices with the sessions on `create-user` (password or role) and `set-password` (and `revoke-sessions` unless `--keep-known-devices`); failed logins presented with the cookie are counted and it stops shortening the back-off and is deleted after 3; a known browser reuses its row; at most 10 rows per account. Test: `api.TestF42KnownDeviceCookie` (at most 3 of 10 guesses evaluated through the cookie). | Revoke known devices with the sessions on password or role change; count failures from a known device and drop it after a few; cap rows per user. | Server |
 | F-44 | Low | `ingest.DefaultModes`, collector `enroll --modes` default | A token without `--modes` allows {netgear, scan}; the collector enrols with `scan,netgear,import` by default, so the documented quick start failed ("this enrolment token does not allow mode import"). Fixed in the documentation; the defaults still disagree. Tested. **Fixed** after the snapshot by removing both defaults: `create-token --modes` / `CreateEnrolmentToken.modes` and the collector's `enroll --modes` are required; an enrolment that states no modes is refused (it used to get {netgear, scan} whatever the token allowed), and every refusal names the modes the token allows and the `--modes` to give. Tests: `api.TestF44EnrolErrorNamesTheModes`, `TestEnrolmentTokenModes`, `TestCreateTokenRequiresModes`, collector `TestCLIEnrolRefusedMode`. | Align the defaults, or make the error say which `--modes` to give on either side. | Server, collector |

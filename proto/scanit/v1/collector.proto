@@ -137,6 +137,19 @@ message Policy {
   // is a further layer intersected with active_windows), whatever
   // active_requires_window says for this zone.
   repeated WindowedRange windowed_ranges = 15;
+  // Other zones of the site (not passive only) whose ranges overlap this
+  // zone's allowed CIDRs, with their own opt-in. The part of an active
+  // target inside one of these ranges must also be inside that zone's
+  // allowed_cidrs (F-62): this zone cannot opt in for another.
+  repeated OverlapRange overlap_ranges = 16;
+}
+
+// The ranges of another zone and the subnets it opts in to active scanning
+// itself. An empty allowed_cidrs means no active job may touch the ranges.
+message OverlapRange {
+  string zone_name = 1;
+  repeated string cidrs = 2;
+  repeated string allowed_cidrs = 3;
 }
 
 // One occurrence of a maintenance window, [start, end).

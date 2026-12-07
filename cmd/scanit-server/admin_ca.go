@@ -30,6 +30,9 @@ func cmdCA(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return errors.New(caUsage)
 	}
+	if isHelp(args[0]) {
+		return showUsage(caUsage)
+	}
 	switch args[0] {
 	case "status":
 		return cmdCAStatus(ctx, args[1:])
@@ -94,19 +97,25 @@ func printCAStatus(ctx context.Context, out io.Writer, pool *pgxpool.Pool, set *
 	}
 	fmt.Fprintln(out)
 	tw = tabwriter.NewWriter(out, 2, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "COLLECTOR\tID\tLAST SEEN\tVERSION\tCERTIFICATE FROM\tTRUSTS ACTIVE CA\tCERT EXPIRES\tSTATE")
+	fmt.Fprintln(tw, "COLLECTOR\tSITE\tID\tLAST SEEN\tVERSION\tCERTIFICATE FROM\tTRUSTS ACTIVE CA\tCERT EXPIRES\tSTATE")
 	blocking := 0
 	for _, col := range list {
 		state := "moved"
 		switch {
 		case col.Moved():
+		case col.Blocks(now) && col.CertNotAfter == nil:
+			state, blocking = "pending, certificate expiry unknown", blocking+1
 		case col.Blocks(now):
 			state, blocking = "pending", blocking+1
 		default:
 			state = "pending, certificate expired"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", col.Name, col.ID, when(col.LastSeen), dash(col.Version),
-			caRole(set, col.CertCA), trustText(col), when(col.CertNotAfter), state)
+		expires := "unknown"
+		if col.CertNotAfter != nil {
+			expires = when(col.CertNotAfter)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", col.Name, col.Site, col.ID, when(col.LastSeen), dash(col.Version),
+			caRole(set, col.CertCA), trustText(col), expires, state)
 	}
 	if err := tw.Flush(); err != nil {
 		return err
@@ -249,7 +258,7 @@ func cmdCAFinish(ctx context.Context, args []string) error {
 	var blocking []string
 	for _, col := range list {
 		if col.Blocks(time.Now()) {
-			blocking = append(blocking, col.Name+" ("+col.ID+")")
+			blocking = append(blocking, col.Name+" in "+col.Site+" ("+col.ID+")")
 		}
 	}
 	if len(blocking) > 0 && !*force {
