@@ -339,7 +339,11 @@ func checkJob(job *scanitv1.Job, zoneID string, zones []zonePolicy) error {
 	if !jobsafety.Active(job.GetKind()) {
 		return nil
 	}
-	return jobsafety.CheckWindow(own, time.Now())
+	targets, err := jobsafety.ValidateSpec(job)
+	if err != nil {
+		return err
+	}
+	return jobsafety.CheckWindow(targets, own, site, time.Now())
 }
 
 func prefixStrings(in []netip.Prefix) []string {
@@ -368,6 +372,8 @@ func (s collectorService) PollJobs(ctx context.Context, req *connect.Request[sca
 		// rotation before the server certificate moves to it at finish.
 		CaBundlePem:      col.set.BundlePEM(),
 		RenewCertificate: !col.onActiveCA(),
+		// The collector compares it with its own clock (window margin).
+		ServerTime: ts(time.Now()),
 		// Without a zone there is no policy to scan under: passive only.
 		Policy: &scanitv1.Policy{PassiveOnly: true},
 	}
@@ -383,9 +389,22 @@ func (s collectorService) PollJobs(ctx context.Context, req *connect.Request[sca
 		if err != nil {
 			return err
 		}
-		for _, z := range zones {
+		site := make([]jobsafety.Zone, len(zones))
+		for i := range zones {
+			site[i] = zones[i].Zone
+		}
+		for i, z := range zones {
 			if z.ID == col.zone {
+				// Other zones that need a window and that this zone's
+				// opt-in reaches: the collector applies their windows too.
+				var windowed []*scanitv1.WindowedRange
+				for _, wz := range jobsafety.WindowedZones(&site[i], site) {
+					windowed = append(windowed, &scanitv1.WindowedRange{
+						ZoneName: wz.Name, Cidrs: prefixStrings(wz.CIDRs), ActiveWindows: activeWindows(wz.Windows, time.Now()),
+					})
+				}
 				resp.Policy = &scanitv1.Policy{
+					WindowedRanges: windowed,
 					PassiveOnly: z.PassiveOnly, AllowedCidrs: prefixStrings(z.Allowed), DeniedCidrs: prefixStrings(z.Denied),
 					MaxPacketsPerSecond: z.maxPPS, CollectProcessArgs: z.processArgs, CollectUsernames: z.collectUsers,
 					MaxNmapTiming: z.MaxTiming, CollectSnmpContact: z.snmpContact,
@@ -398,6 +417,10 @@ func (s collectorService) PollJobs(ctx context.Context, req *connect.Request[sca
 			// Passive-only ranges of the whole site are denied to everyone.
 			if z.PassiveOnly && z.ID != col.zone {
 				resp.Policy.DeniedCidrs = append(resp.Policy.DeniedCidrs, prefixStrings(z.CIDRs)...)
+			}
+			// So are the denied subnets of every other zone (F-55).
+			if z.ID != col.zone && col.zone != "" {
+				resp.Policy.DeniedCidrs = append(resp.Policy.DeniedCidrs, prefixStrings(z.Denied)...)
 			}
 		}
 		// Jobs the server believes are running here but the collector no

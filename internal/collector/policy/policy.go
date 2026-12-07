@@ -178,6 +178,20 @@ type Effective struct {
 	serverWindows  []window.Interval
 	localWindowed  bool
 	localWindows   []window.Window
+	// Ranges of other zones that require a window (F-55): a target
+	// touching one also needs that zone's window open.
+	windowedRanges []windowedRange
+
+	// ClockSkew is this collector's clock minus the server's, measured at
+	// the last poll. Beyond window.Margin, active jobs a window applies to
+	// are refused: the margin is what absorbs skew.
+	ClockSkew time.Duration
+}
+
+type windowedRange struct {
+	zone    string
+	ranges  []Range
+	windows []window.Interval
 }
 
 // Combine merges the server policy (nil when the server sent none) with the
@@ -211,6 +225,21 @@ func Combine(server *scanitv1.Policy, local *Local) *Effective {
 	if server.GetActiveRequiresWindow() {
 		e.serverWindowed = true
 		e.serverWindows = windowsFromServer(server)
+	}
+	for i, wr := range server.GetWindowedRanges() {
+		if i >= maxWindowedRanges {
+			e.invalid = "server policy has too many windowed ranges"
+			break
+		}
+		rs, err := parseCIDRList(wr.GetCidrs())
+		if err != nil {
+			// A range we cannot read might have covered anything.
+			e.invalid = "server policy has an unreadable windowed range: " + err.Error()
+			continue
+		}
+		e.windowedRanges = append(e.windowedRanges, windowedRange{
+			zone: clip(wr.GetZoneName(), 64), ranges: rs, windows: intervalsFromServer(wr.GetActiveWindows()),
+		})
 	}
 
 	// Numeric limits. Each side's value defaults to the collector default
@@ -373,10 +402,6 @@ func (e *Effective) CheckActive(rawTargets []string, maxAddrs uint64) Decision {
 	if e.invalid != "" {
 		return reject("policy cannot be enforced safely: %s", e.invalid)
 	}
-	windowEnd, reason := e.checkWindow(now())
-	if reason != "" {
-		return reject("%s", reason)
-	}
 	if len(rawTargets) == 0 {
 		return reject("job has no targets")
 	}
@@ -390,6 +415,10 @@ func (e *Effective) CheckActive(rawTargets []string, maxAddrs uint64) Decision {
 			return reject("%v", err)
 		}
 		ranges = append(ranges, r)
+	}
+	windowEnd, reason := e.checkWindow(now(), ranges)
+	if reason != "" {
+		return reject("%s", reason)
 	}
 	for _, r := range ranges {
 		for _, d := range e.denied {
