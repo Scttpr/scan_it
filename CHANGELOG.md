@@ -91,10 +91,15 @@ server.
   there like a local one's and never overwritten at sign-in. Optional
   entry gate `--oidc-allowed-groups`: outsiders are refused with no account
   created, and a member who leaves loses their sessions at the next sign-in.
-  At most 500 requests wait at once. `scanit-server admin set-role SUBJECT
-  ROLE` approves or changes a role from the server host (recovery).
-  `UserAccount.pending` and `ListUsersResponse.oidc_role_source` are new;
-  `/auth/config` adds `sso_pending` for a browser waiting for approval.
+  At most `--oidc-max-pending` requests (default 500) wait at once;
+  rejected ones do not count, and several can be rejected at once.
+  Making anyone admin needs an explicit confirmation in the web app.
+  `scanit-server admin set-role SUBJECT ROLE` approves or changes a role
+  from the server host (recovery). `UserAccount.pending` and
+  `ListUsersResponse.oidc_role_source` are new; `/auth/config` adds
+  `sso_pending` for a browser waiting for approval.
+- A single sign-on refused or waiting for approval ends the session the
+  browser still held (another person's, on a shared machine).
 
 - Maintenance windows for active jobs (`docs/ot-safety.md`): weekly windows
   in an explicit IANA time zone and one-off windows, per zone or for a
@@ -263,6 +268,10 @@ server.
 
 ### Changed
 
+- Single sign-on, claim mode: a role the provider withdraws is now cleared
+  on the account (it shows without a role) rather than kept, so a later
+  switch to app mode cannot give it back. The next sign-in still maps the
+  claim.
 - `scanit-server admin create-user` on an existing account also enables
   it again and clears a pending one-time password; `admin set-password`
   clears a pending one-time password.
