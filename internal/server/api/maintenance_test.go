@@ -324,7 +324,8 @@ func TestNestedWindowedZoneCannotBeScannedThroughOuterZone(t *testing.T) {
 		t.Fatal(err)
 	}
 	ot := z.Msg.GetZone().GetId()
-	h.exec("update zones set denied_cidrs = '{10.10.2.128/25}' where id = $1", ot)
+	// The OT zone opts its range in itself (F-62), so the window is what decides.
+	h.exec("update zones set denied_cidrs = '{10.10.2.128/25}', allowed_cidrs = '{10.10.2.0/24}' where id = $1", ot)
 	office := h.enrol(admin, s.id, s.office, "it-scanner")
 	create := func(target string) (string, error) {
 		r, err := operator.Admin.CreateJob(ctx, connect.NewRequest(&scanitv1.CreateJobRequest{CollectorId: office.id, Job: nmapJob(target)}))
@@ -387,5 +388,59 @@ func TestNestedWindowedZoneCannotBeScannedThroughOuterZone(t *testing.T) {
 	}
 	if st := r.Msg.GetServerTime(); st == nil || st.AsTime().Sub(now).Abs() > time.Minute {
 		t.Fatalf("server_time %v", st)
+	}
+}
+
+// F-62: a zone nested in the IT zone's opt-in is only scannable where it
+// opts in itself: refused at CreateJob, refused again at hand-out when the
+// nested zone withdraws its opt-in, and the collector receives the nested
+// zone's range and opt-in to enforce the rule on its side.
+func TestNestedZoneOptInIsItsOwn(t *testing.T) {
+	h := newHarness(t, Config{})
+	ctx := context.Background()
+	admin, operator := h.as("admin"), h.as("operator")
+	s := h.site(admin) // office: 10.10.0.0/16, opted in 10.10.0.0/20
+	z, err := admin.Admin.UpsertZone(ctx, connect.NewRequest(&scanitv1.UpsertZoneRequest{Zone: &scanitv1.Zone{
+		SiteId: s.id, Name: "lab", Kind: scanitv1.ZoneKind_ZONE_KIND_IT, PurdueLevel: -1, Cidrs: []string{"10.10.3.0/24"},
+	}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lab := z.Msg.GetZone().GetId()
+	h.exec("update zones set allowed_cidrs = '{10.10.3.0/25}' where id = $1", lab)
+	office := h.enrol(admin, s.id, s.office, "it-scanner")
+	create := func(target string) (string, error) {
+		r, err := operator.Admin.CreateJob(ctx, connect.NewRequest(&scanitv1.CreateJobRequest{CollectorId: office.id, Job: nmapJob(target)}))
+		if err != nil {
+			return "", err
+		}
+		return r.Msg.GetJobId(), nil
+	}
+	if _, err := create("10.10.3.200"); code(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), `opted in to active scanning by zone "lab"`) {
+		t.Fatalf("lab target outside the lab opt-in: %v", err)
+	}
+	if _, err := create("10.10.0.0/22"); code(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("wide target covering the lab range: %v", err)
+	}
+	job, err := create("10.10.3.5")
+	if err != nil {
+		t.Fatalf("inside the lab opt-in: %v", err)
+	}
+	h.exec("update zones set allowed_cidrs = '{}' where id = $1", lab)
+	r, err := office.rpc.PollJobs(ctx, connect.NewRequest(&scanitv1.PollJobsRequest{Version: "test"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, j := range r.Msg.GetJobs() {
+		if j.GetId() == job {
+			t.Fatal("job handed out after the lab zone withdrew its opt-in")
+		}
+	}
+	if st := h.str("select status from jobs where id = $1", job); st != "rejected" {
+		t.Fatalf("status %s", st)
+	}
+	or := r.Msg.GetPolicy().GetOverlapRanges()
+	if len(or) != 1 || or[0].GetZoneName() != "lab" || !slices.Equal(or[0].GetCidrs(), []string{"10.10.3.0/24"}) || len(or[0].GetAllowedCidrs()) != 0 {
+		t.Fatalf("overlap ranges %v", or)
 	}
 }

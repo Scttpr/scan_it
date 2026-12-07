@@ -844,3 +844,45 @@ func TestSpecialPurposeTargetsRefused(t *testing.T) {
 		}
 	}
 }
+
+// F-62: another zone overlapping this zone's opt-in arrives as an overlap
+// range with its own opt-in; the part of a target inside it must be inside
+// that opt-in too.
+func TestOverlapRangeOptIn(t *testing.T) {
+	server := func(cidr string, allowed ...string) *scanitv1.Policy {
+		return &scanitv1.Policy{
+			AllowedCidrs:  []string{"10.0.0.0/8"},
+			OverlapRanges: []*scanitv1.OverlapRange{{ZoneName: "lab", Cidrs: []string{cidr}, AllowedCidrs: allowed}},
+		}
+	}
+	cases := []struct {
+		name   string
+		server *scanitv1.Policy
+		target string
+		want   string
+	}{
+		{"target outside the range", server("10.1.0.0/16"), "10.2.0.1", ""},
+		{"no opt-in in the range", server("10.1.0.0/16"), "10.1.2.3", `zone "lab"`},
+		{"inside the range's opt-in", server("10.1.0.0/16", "10.1.2.0/24"), "10.1.2.3", ""},
+		{"outside the range's opt-in", server("10.1.0.0/16", "10.1.2.0/24"), "10.1.3.3", `zone "lab"`},
+		{"wide target covering a small range", server("10.3.4.0/28"), "10.3.0.0/21", `zone "lab"`},
+		{"wide target covering an opted-in range", server("10.3.4.0/28", "10.3.4.0/28"), "10.3.4.0/24", ""},
+		{"opt-in split in two still covers", server("10.1.2.0/24", "10.1.2.0/25", "10.1.2.128/25"), "10.1.2.0/24", ""},
+		{"unreadable range refuses everything", server("10.1.0.0/99"), "10.2.0.1", "cannot be enforced"},
+		{"unreadable opt-in refuses everything", server("10.1.0.0/16", "nope"), "10.2.0.1", "cannot be enforced"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := Combine(tc.server, openLocal).CheckJob(nmapJob(tc.target))
+			if tc.want == "" {
+				if !d.Allowed {
+					t.Fatalf("refused: %s", d.Reason)
+				}
+				return
+			}
+			if d.Allowed || !strings.Contains(d.Reason, tc.want) {
+				t.Fatalf("got allowed=%v %q, want a refusal with %q", d.Allowed, d.Reason, tc.want)
+			}
+		})
+	}
+}

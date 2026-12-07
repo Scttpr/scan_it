@@ -403,8 +403,17 @@ func (s collectorService) PollJobs(ctx context.Context, req *connect.Request[sca
 						ZoneName: wz.Name, Cidrs: prefixStrings(wz.CIDRs), ActiveWindows: activeWindows(wz.Windows, time.Now()),
 					})
 				}
+				// Other zones this zone's opt-in reaches: their own opt-in
+				// applies too (F-62).
+				var overlap []*scanitv1.OverlapRange
+				for _, oz := range jobsafety.OverlappingZones(&site[i], site) {
+					overlap = append(overlap, &scanitv1.OverlapRange{
+						ZoneName: oz.Name, Cidrs: prefixStrings(oz.CIDRs), AllowedCidrs: prefixStrings(oz.Allowed),
+					})
+				}
 				resp.Policy = &scanitv1.Policy{
 					WindowedRanges: windowed,
+					OverlapRanges:  overlap,
 					PassiveOnly:    z.PassiveOnly, AllowedCidrs: prefixStrings(z.Allowed), DeniedCidrs: prefixStrings(z.Denied),
 					MaxPacketsPerSecond: z.maxPPS, CollectProcessArgs: z.processArgs, CollectUsernames: z.collectUsers,
 					MaxNmapTiming: z.MaxTiming, CollectSnmpContact: z.snmpContact,

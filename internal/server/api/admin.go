@@ -360,18 +360,25 @@ func (s adminService) ListJobs(ctx context.Context, req *connect.Request[scanitv
 	if err != nil {
 		return nil, err
 	}
+	site, err := optionalID("site_id", m.GetSiteId())
+	if err != nil {
+		return nil, err
+	}
 	size := int(m.GetPageSize())
 	if size == 0 || size > 500 {
 		size = 100
 	}
-	hash := queryHash("jobs", collector)
+	hash := queryHash("jobs", collector, site)
 	offset, err := decodePageToken(m.GetPageToken(), hash)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.a.pool.Query(ctx, `select id, collector_id, spec, status, error, created_at, started_at, finished_at, observations
-		from jobs where ($1 = '' or collector_id = nullif($1, '')::uuid)
-		order by created_at desc, id limit $2 offset $3`, collector, size+1, offset)
+	rows, err := s.a.pool.Query(ctx, `select j.id, j.collector_id, j.spec, j.status, j.error, j.created_at, j.started_at, j.finished_at,
+			j.observations, c.name
+		from jobs j join collectors c on c.id = j.collector_id
+		where ($1 = '' or j.collector_id = nullif($1, '')::uuid)
+		and ($4 = '' or c.site_id = nullif($4, '')::uuid)
+		order by j.created_at desc, j.id limit $2 offset $3`, collector, size+1, offset, site)
 	if err != nil {
 		return nil, s.a.internal(ctx, "list jobs", err)
 	}
@@ -382,7 +389,7 @@ func (s adminService) ListJobs(ctx context.Context, req *connect.Request[scanitv
 		var created time.Time
 		var started, finished *time.Time
 		var observations int64
-		if err := r.Scan(&id, &j.CollectorId, &spec, &status, &j.Error, &created, &started, &finished, &observations); err != nil {
+		if err := r.Scan(&id, &j.CollectorId, &spec, &status, &j.Error, &created, &started, &finished, &observations, &j.CollectorName); err != nil {
 			return nil, err
 		}
 		_ = protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(spec, j.Job)

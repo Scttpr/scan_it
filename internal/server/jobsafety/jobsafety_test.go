@@ -384,3 +384,53 @@ func TestDeniedSubnetsOfOverlappingZones(t *testing.T) {
 		t.Fatalf("outside the denied subnet: %v", err)
 	}
 }
+
+// F-62: an active target inside another zone's ranges must also be inside
+// that zone's own opt-in; the collector's zone cannot opt in for it.
+func TestOverlappingZoneOptIn(t *testing.T) {
+	it := Zone{ID: "it", Name: "it", CIDRs: pfx("10.0.0.0/8"), Allowed: pfx("10.0.0.0/8")}
+	otNone := Zone{ID: "ot", Name: "ot", CIDRs: pfx("10.1.0.0/16")}
+	otPart := Zone{ID: "ot", Name: "ot", CIDRs: pfx("10.1.0.0/16"), Allowed: pfx("10.1.2.0/24")}
+	tests := []struct {
+		name   string
+		ot     Zone
+		target string
+		want   string
+	}{
+		{"outside the OT range", otNone, "10.2.0.1", ""},
+		{"inside an OT range with no opt-in", otNone, "10.1.2.3", `not opted in to active scanning by zone "ot"`},
+		{"target equal to an OT range with no opt-in", otNone, "10.1.0.0/16", `zone "ot"`},
+		{"wide target swallowing a small OT range", Zone{ID: "ot", Name: "ot", CIDRs: pfx("10.3.4.0/28")}, "10.3.0.0/16", `reaches 10.3.4.0/28`},
+		{"inside the OT opt-in", otPart, "10.1.2.3", ""},
+		{"inside the OT range, outside its opt-in", otPart, "10.1.3.3", `zone "ot"`},
+		{"OT range partly opted in, target covers all of it", otPart, "10.1.0.0/16", `zone "ot"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			site := []Zone{it, tc.ot}
+			err := Check(nmapJob(tc.target), &site[0], site)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("refused: %v", err)
+				}
+				return
+			}
+			var se *Error
+			if !errors.As(err, &se) || !se.Safety || !strings.Contains(se.Msg, tc.want) {
+				t.Fatalf("got %v, want a safety refusal containing %q", err, tc.want)
+			}
+		})
+	}
+
+	// The collector receives the overlapping zones with their opt-in.
+	far := Zone{ID: "far", Name: "far", CIDRs: pfx("172.16.0.0/16")}
+	passive := Zone{ID: "p", Name: "p", PassiveOnly: true, CIDRs: pfx("10.9.0.0/16")}
+	site := []Zone{it, otPart, far, passive}
+	got := OverlappingZones(&site[0], site)
+	if len(got) != 1 || got[0].ID != "ot" {
+		t.Fatalf("overlapping zones %v", got)
+	}
+	if got := OverlappingZones(nil, site); got != nil {
+		t.Fatalf("no zone: %v", got)
+	}
+}

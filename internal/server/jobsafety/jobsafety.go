@@ -269,8 +269,48 @@ func CheckTargets(targets []netip.Prefix, own *Zone, site []Zone) error {
 		if !within(t, own.Allowed) {
 			return unsafe("target %s is not inside a subnet opted in to active scanning in zone %q", t, own.Name)
 		}
+		// Another zone's range is opted in by that zone only (F-62): the
+		// part of the target inside it must be inside its own opt-in.
+		for _, z := range site {
+			if z.ID == own.ID {
+				continue
+			}
+			for _, c := range z.CIDRs {
+				if !c.Overlaps(t) {
+					continue
+				}
+				inter := t
+				if c.Bits() > t.Bits() {
+					inter = c
+				}
+				if !within(inter, z.Allowed) {
+					return unsafe("target %s reaches %s, which is not opted in to active scanning by zone %q", t, inter, z.Name)
+				}
+			}
+		}
 	}
 	return nil
+}
+
+// OverlappingZones lists the other zones of the site, not passive only,
+// whose ranges overlap the subnets own opts in to active scanning: the
+// collector receives them with their own opt-in and applies the same rule
+// (F-62). Passive-only zones already reach it as denied ranges.
+func OverlappingZones(own *Zone, site []Zone) []*Zone {
+	if own == nil {
+		return nil
+	}
+	var out []*Zone
+	for i := range site {
+		z := &site[i]
+		if z.ID == own.ID || z.PassiveOnly {
+			continue
+		}
+		if overlapsAny(z.CIDRs, own.Allowed) {
+			out = append(out, z)
+		}
+	}
+	return out
 }
 
 // Check validates a job and, when it is active, applies the safety rule.

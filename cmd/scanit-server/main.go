@@ -54,7 +54,23 @@ const usage = `scanit-server ` + "%s" + `
 Usage:
   scanit-server serve          run the collector API and the user API
   scanit-server migrate        apply database migrations
-  scanit-server admin create-user   create or update a local account
+` + adminCommands + `  scanit-server seed-demo      generate a demo site through the ingest path
+  scanit-server backfill-changes  write the change-history backfill of sites not yet done
+                               (also run by migrate and serve --migrate)
+  scanit-server healthcheck    exit 0 when the listeners and the database are healthy
+  scanit-server version        print the version and build information
+
+Run a command with -h for its flags. Every flag can also be set through
+the environment as SCANIT_<FLAG> (--database-url is SCANIT_DATABASE_URL,
+--user-listen is SCANIT_USER_LISTEN); a flag on the command line wins.
+The database URL is also read from DATABASE_URL when nothing else sets it.
+`
+
+const adminUsage = `Usage:
+` + adminCommands + `
+Run an admin command with -h for its flags.`
+
+const adminCommands = `  scanit-server admin create-user   create or update a local account
   scanit-server admin set-password  replace the password of a local account
   scanit-server admin list-sessions list user sessions
   scanit-server admin revoke-sessions  end sessions (one, a user's, everyone's)
@@ -67,16 +83,6 @@ Usage:
   scanit-server admin purge         delete what one collector contributed, or one device
                                     with its evidence (dry run unless --yes)
   scanit-server admin zone-summary  aggregated zone-to-zone flow summary (prototype, with timing)
-  scanit-server seed-demo      generate a demo site through the ingest path
-  scanit-server backfill-changes  write the change-history backfill of sites not yet done
-                               (also run by migrate and serve --migrate)
-  scanit-server healthcheck    exit 0 when the listeners and the database are healthy
-  scanit-server version        print the version and build information
-
-Run a command with -h for its flags. Every flag can also be set through
-the environment as SCANIT_<FLAG> (--database-url is SCANIT_DATABASE_URL,
---user-listen is SCANIT_USER_LISTEN); a flag on the command line wins.
-The database URL is also read from DATABASE_URL when nothing else sets it.
 `
 
 func main() {
@@ -107,8 +113,11 @@ func run(args []string) error {
 		return cmdBackfillChanges(ctx, args[1:])
 	case "admin":
 		if len(args) < 2 {
-			fmt.Fprintf(os.Stderr, usage, version.Version)
+			fmt.Fprintln(os.Stderr, adminUsage)
 			return errors.New("admin needs a subcommand")
+		}
+		if isHelp(args[1]) {
+			return showUsage(adminUsage)
 		}
 		switch args[1] {
 		case "create-user":
@@ -136,14 +145,14 @@ func run(args []string) error {
 		case "ca":
 			return cmdCA(ctx, args[2:])
 		}
-		return fmt.Errorf("unknown admin subcommand %q", args[1])
+		return fmt.Errorf("unknown admin subcommand %q\n%s", args[1], adminUsage)
 	case "healthcheck":
 		return cmdHealthcheck(ctx, args[1:])
 	case "version", "--version":
 		printVersion()
 		return nil
-	case "help", "-h", "--help":
-		fmt.Printf(usage, version.Version)
+	case "help", "-h", "-help", "--help":
+		fmt.Fprintf(helpOut, usage, version.Version)
 		return nil
 	}
 	return fmt.Errorf("unknown command %q", args[0])
@@ -597,8 +606,13 @@ func cmdCreateUser(ctx context.Context, args []string) error {
 	return nil
 }
 
-// siteAndZone resolves names to ids, optionally creating them.
-func siteAndZone(ctx context.Context, tx pgx.Tx, site, zone string, create bool) (siteID string, zoneID *string, err error) {
+// createElsewhere tells how to create a missing site or zone, for commands
+// that have no --create.
+const createElsewhere = "check the name, or create it under Administration, Sites and zones in the web app"
+
+// siteAndZone resolves names to ids, optionally creating them. hint is
+// appended to the error when one does not exist.
+func siteAndZone(ctx context.Context, tx pgx.Tx, site, zone string, create bool, hint string) (siteID string, zoneID *string, err error) {
 	if site == "" {
 		return "", nil, errors.New("--site is required")
 	}
@@ -607,7 +621,7 @@ func siteAndZone(ctx context.Context, tx pgx.Tx, site, zone string, create bool)
 		err = tx.QueryRow(ctx, "insert into sites (name) values ($1) returning id", site).Scan(&siteID)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil, fmt.Errorf("site %q does not exist (use --create)", site)
+		return "", nil, fmt.Errorf("site %q does not exist (%s)", site, hint)
 	}
 	if err != nil {
 		return "", nil, err
@@ -621,7 +635,7 @@ func siteAndZone(ctx context.Context, tx pgx.Tx, site, zone string, create bool)
 		err = tx.QueryRow(ctx, "insert into zones (site_id, name) values ($1, $2) returning id", siteID, zone).Scan(&id)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil, fmt.Errorf("zone %q does not exist in site %q (use --create)", zone, site)
+		return "", nil, fmt.Errorf("zone %q does not exist in site %q (%s)", zone, site, hint)
 	}
 	if err != nil {
 		return "", nil, err
@@ -674,7 +688,7 @@ func cmdCreateToken(ctx context.Context, args []string) error {
 	}
 	expires := time.Now().Add(*ttl)
 	err = store.InTx(ctx, pool, func(tx pgx.Tx) error {
-		siteID, zoneID, err := siteAndZone(ctx, tx, *site, *zone, *create)
+		siteID, zoneID, err := siteAndZone(ctx, tx, *site, *zone, *create, "use --create")
 		if err != nil {
 			return err
 		}
@@ -759,7 +773,7 @@ func cmdZonePolicy(ctx context.Context, args []string) error {
 	}
 	defer pool.Close()
 	return store.InTx(ctx, pool, func(tx pgx.Tx) error {
-		siteID, zoneID, err := siteAndZone(ctx, tx, *site, *zone, false)
+		siteID, zoneID, err := siteAndZone(ctx, tx, *site, *zone, false, createElsewhere)
 		if err != nil {
 			return err
 		}
