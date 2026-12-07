@@ -249,14 +249,30 @@ PKCE; any provider that implements OpenID Connect discovery fits (Keycloak,
 Microsoft Entra ID, Okta, Authentik, Dex, ...). The names and URLs below are
 examples: use your own.
 
+The provider always authenticates. Who decides the **role** is set by
+`--oidc-role-source`:
+
+- `app` (the default): scanit decides. A person's first sign-in creates
+  their account with no role, waiting for an administrator, who approves it
+  with a role (or rejects it) on Admin > Users. Roles of single sign-on
+  accounts are then changed there like those of local accounts, and the
+  provider never overwrites them. `--oidc-allowed-groups` optionally limits
+  who may ask for access.
+- `claim`: the provider decides. `--oidc-role-map` maps values of a claim
+  (groups, roles) to scanit roles at every sign-in; a change at the provider
+  applies at the next sign-in. This was the only behaviour before the role
+  source existed.
+
 1. At the identity provider, register a confidential web application:
    - redirect (callback) URL: `https://scanit.example.com/auth/oidc/callback`,
      the exact address browsers use to reach scanit;
    - grant type: authorization code (PKCE S256 is always sent);
    - scopes: `openid`, plus `profile` and `email` for a readable name;
-   - make the provider put the claim used for roles in the **ID token**
+   - for `--oidc-allowed-groups` (app) or `--oidc-role-map` (claim), make
+     the provider put the claim with the groups or roles in the **ID token**
      (scanit does not call the userinfo endpoint), for example a `groups`
-     claim with the user's group names;
+     claim with the user's group names. App mode without an entry gate needs
+     no such claim;
    - optionally, a post-logout redirect URL such as `https://scanit.example.com/`.
 2. Store the client secret as a file only root can read, and hand it to the
    unit as a credential with a drop-in (`systemctl edit scanit-server`):
@@ -271,43 +287,79 @@ examples: use your own.
    Environment=SCANIT_OIDC_CLIENT_SECRET_FILE=%d/oidc-client-secret
    ```
 
-3. Set the rest in `/etc/scanit/server.env`:
+3. Set the rest in `/etc/scanit/server.env`. With roles managed in scanit
+   (the default):
 
    ```sh
    SCANIT_OIDC_ISSUER=https://idp.example.com/realms/example
    SCANIT_OIDC_CLIENT_ID=scanit
    SCANIT_OIDC_REDIRECT_URL=https://scanit.example.com/auth/oidc/callback
    SCANIT_OIDC_NAME=Example SSO
-   SCANIT_OIDC_ROLE_CLAIM=groups
-   SCANIT_OIDC_ROLE_MAP=scanit-admins=admin,scanit-operators=operator,scanit-viewers=viewer
-   #SCANIT_OIDC_DEFAULT_ROLE=none
+   #SCANIT_OIDC_ROLE_SOURCE=app
+   # Optional entry gate: only members of these groups may ask for access.
+   #SCANIT_OIDC_ROLE_CLAIM=groups
+   #SCANIT_OIDC_ALLOWED_GROUPS=scanit-users
    #SCANIT_OIDC_SCOPES=openid,profile,email
    #SCANIT_OIDC_POST_LOGOUT_REDIRECT_URL=https://scanit.example.com/
    #SCANIT_LOCAL_LOGIN_ADMINS_ONLY=true
    ```
 
-   Restart the service. The log says `single sign-on ready`, or that the
-   provider is not reachable yet (discovery is retried at each sign-in).
+   With roles from the provider instead:
+
+   ```sh
+   SCANIT_OIDC_ROLE_SOURCE=claim
+   SCANIT_OIDC_ROLE_CLAIM=groups
+   SCANIT_OIDC_ROLE_MAP=scanit-admins=admin,scanit-operators=operator,scanit-viewers=viewer
+   #SCANIT_OIDC_DEFAULT_ROLE=none
+   ```
+
+   Restart the service. The log says `single sign-on ready` with the
+   `role_source`, or that the provider is not reachable yet (discovery is
+   retried at each sign-in). A setting given for the other role source
+   (`--oidc-role-map` or `--oidc-default-role` in app mode,
+   `--oidc-allowed-groups` in claim mode) stops the server at start with a
+   message saying so: a role map left in place would otherwise look as if it
+   still granted roles.
+4. App mode: sign in once with single sign-on yourself, then approve your
+   own account from the local admin (Admin > Users > Waiting for approval),
+   or on the server host with `scanit-server admin set-role oidc:<name>
+   admin` (see [operations.md](operations.md#approving-single-sign-on-accounts)).
 
 | Setting | Meaning |
 |---|---|
 | `--oidc-issuer` | The issuer exactly as the provider's discovery document states it (`https` only) |
 | `--oidc-client-id`, `--oidc-client-secret-file` | The registered client; the secret is read from a file, never a flag |
 | `--oidc-redirect-url` | `https://<scanit host>/auth/oidc/callback`, as registered |
-| `--oidc-role-claim` | The ID token claim holding group or role names (default `groups`); a dotted name reaches into objects, such as `realm_access.roles` |
-| `--oidc-role-map` | `<claim value>=<role>,...`; the highest role matched wins |
-| `--oidc-default-role` | Role when nothing matches: `none` (default, sign-in refused), `viewer` or `operator`. `admin` is refused: admins are always granted by an explicit rule |
+| `--oidc-role-source` | `app` (default): roles are given on Admin > Users and a first sign-in waits for approval. `claim`: roles come from `--oidc-role-map` at every sign-in |
+| `--oidc-role-claim` | The ID token claim holding group or role names (default `groups`); a dotted name reaches into objects, such as `realm_access.roles`. Read by `--oidc-allowed-groups` (app) or `--oidc-role-map` (claim) |
+| `--oidc-allowed-groups` | App only. `<claim value>,...`: who may ask for access. Anyone else is refused at sign-in ("not given access") and no account is created. Empty (default): anyone the provider authenticates may ask |
+| `--oidc-role-map` | Claim only. `<claim value>=<role>,...`; the highest role matched wins |
+| `--oidc-default-role` | Claim only. Role when nothing matches: `none` (default, sign-in refused), `viewer` or `operator`. `admin` is refused: admins are always granted by an explicit rule |
 | `--oidc-name` | Name on the sign-in button ("Sign in with Example SSO") |
 | `--oidc-post-logout-redirect-url` | Sent with RP-initiated logout when the provider advertises an `end_session_endpoint` |
 | `--local-login-admins-only` | Password sign-in only for local admins: everyone else uses single sign-on, a local admin stays the break-glass account for when the provider is down |
 
 Notes:
 
-- The role is evaluated again at every sign-in; a change at the provider
-  takes effect at the user's next sign-in and ends their other sessions. A
-  person removed at the provider keeps an open scanit session until it
-  expires (`--session-ttl`, default 12 hours) or an admin disables the
-  account or signs it out (Admin > Users).
+- App mode: a person waiting for approval has no session at all, so they
+  reach nothing. Their browser shows a page saying their account waits for
+  an administrator, with their name and the provider, and a sign-out. With
+  a provider that lets anyone register (a public social login), set
+  `--oidc-allowed-groups` or restrict the application at the provider: at
+  most 500 requests wait at once, then new ones are refused until some are
+  approved, rejected or deleted.
+- App mode: the entry gate is checked at every sign-in. A person who leaves
+  the allowed groups is refused at their next sign-in, and their open
+  sessions and remembered browsers end then (their account and role stay
+  for when they come back). Until they sign in again, an open session lasts
+  until it expires: disable the account to end it at once.
+- Claim mode: the role is evaluated again at every sign-in; a change at the
+  provider takes effect at the user's next sign-in and ends their other
+  sessions. A person removed at the provider keeps an open scanit session
+  until it expires (`--session-ttl`, default 12 hours) or an admin disables
+  the account or signs it out (Admin > Users).
+- Switching an existing deployment between role sources is described in
+  [operations.md](operations.md#switching-the-role-source).
 - Accounts are created at their first sign-in (`oidc:<preferred_username>`,
   else the e-mail, else the `sub`). They are matched by issuer and `sub`
   only: a renamed account at the provider stays the same scanit account.
@@ -316,7 +368,8 @@ Notes:
   (for example in a drop-in).
 - The server's clock must be right: ID tokens are short-lived.
 - Keep at least one local admin (`admin create-user --role admin`) for when
-  the provider is unavailable or misconfigured.
+  the provider is unavailable or misconfigured. In app mode it is also how
+  the first single sign-on admin gets approved.
 
 ### Zones, scan policy and enrolment tokens
 

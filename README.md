@@ -96,7 +96,7 @@ Delivered across phases for the release candidate, with the same caveats
 | Feature | Status |
 |---|---|
 | Maintenance windows for active jobs | Implemented: weekly and one-off windows per zone or site; OT zones require one by default; enforced by the server and the collector, including through overlapping zones; CLI and web app |
-| Single sign-on (OpenID Connect) | Implemented beside local accounts, off by default; one identity provider, role from an ID token claim; limits in [docs/limitations.md](docs/limitations.md#not-done) |
+| Single sign-on (OpenID Connect) | Implemented beside local accounts, off by default; one identity provider; roles given in scanit after approval of a first sign-in (default) or taken from an ID token claim; limits in [docs/limitations.md](docs/limitations.md#not-done) |
 | User administration | Implemented: Admin > Users and `UserService` (create, roles, reset, disable, delete, sign out everywhere); audited |
 | Internal CA rotation | Implemented: planned and emergency rotation from the CLI (`admin ca`); needs upgraded collectors; no web app view |
 | Retention and purge | Implemented: a retention class for every growing table, set from the CLI and shown read-only in the web app; `admin purge collector` and `admin purge device` (dry run first, audited) |

@@ -28,7 +28,9 @@ the admin who made it.
 | Task | Web app (Admin > Users, row actions) | Server host |
 |---|---|---|
 | Create a local account | **New local user**: name, optional display name and e-mail, role. scanit shows a one-time password once | `admin create-user` (you choose the password) |
-| Change a role | **Change role…** (local accounts) | `admin create-user` again with `--role` |
+| Approve a single sign-on account (app mode) | **Waiting for approval > Approve…**: pick a role; admin needs an explicit confirmation | `admin set-role oidc:<name> <role>` |
+| Reject a request (app mode) | **Waiting for approval > Reject…**: the account is kept, disabled | none (`admin set-role` approves even a rejected account) |
+| Change a role | **Change role…** (local accounts, and single sign-on accounts in app mode) | `admin set-role <subject> <role>`, or `admin create-user` again with `--role` (local) |
 | Reset a forgotten password | **Reset password…**: a new one-time password, shown once | `admin set-password` |
 | End every session of an account | **Sign out everywhere…** | `admin revoke-sessions --username` |
 | Keep someone out | **Disable…**; **Enable** lets them back in | `admin create-user` enables a disabled account again |
@@ -51,19 +53,80 @@ the admin who made it.
   admins exist. An admin disabled or demoted while a change of theirs is
   in progress cannot complete it.
 - **Single sign-on accounts** are created at their first sign-in. Their
-  role, name and e-mail come from the identity provider at every sign-in,
-  so they cannot be edited here, and they have no scanit password. Disable
-  such an account to keep its owner out whatever the provider says.
-  Deleting it is no ban: the next sign-in creates it again. Removing
-  someone at the provider does not end a scanit session already open:
-  disable the account or sign it out everywhere as well. When the provider
-  still authenticates the person but no rule grants a role any more, their
-  next sign-in attempt is refused and ends the sessions of the existing
-  account (audit `oidc-role-withdrawn`).
-- **The provider demotes the last admin.** The provider is authoritative:
-  the demotion applies even when it leaves no enabled admin. The server
-  logs a warning and audits `oidc-last-admin-demoted`. Recover with
-  `admin create-user` on the server host (below).
+  name and e-mail come from the identity provider at every sign-in, so they
+  cannot be edited here, and they have no scanit password. Where their role
+  comes from depends on `--oidc-role-source` (below). Disable such an
+  account to keep its owner out whatever the provider says. Deleting it is
+  no ban: the next sign-in creates it again. Removing someone at the
+  provider does not end a scanit session already open: disable the account
+  or sign it out everywhere as well. When the provider still authenticates
+  the person but they lose access (claim mode: no rule grants a role any
+  more; app mode: they left `--oidc-allowed-groups`), their next sign-in
+  attempt is refused and ends the sessions of the existing account (audit
+  `oidc-role-withdrawn`).
+- **The provider demotes the last admin** (claim mode only). The provider
+  is authoritative: the demotion applies even when it leaves no enabled
+  admin. The server logs a warning and audits `oidc-last-admin-demoted`.
+  Recover with `admin create-user` or `admin set-role` on the server host
+  (below). In app mode the provider never changes a role.
+
+### Approving single sign-on accounts
+
+With `--oidc-role-source=app` (the default), a person's first single
+sign-on creates their account **with no role**. They get no session, so they
+can reach nothing; their browser shows that the account waits for an
+administrator, with their name and the provider. The Users tab shows how
+many requests wait, and lists them under **Waiting for approval**.
+
+- **Approve…** gives a role (viewer by default; admin only after ticking an
+  explicit confirmation). The person signs in again and has that role from
+  then on: the provider never changes it, an admin does (**Change role…**,
+  which ends their sessions like for a local account). Audit `UpdateUser`
+  with `approved: true`.
+- **Reject…** disables the account. It is kept on purpose: the person
+  cannot sign in, and signing in again does not put them back in the queue
+  (they see "your scanit account is disabled"). To change your mind,
+  **Enable** it (the request comes back to Waiting for approval, still with
+  no role) or **Delete…** it (their next sign-in asks again). Audit
+  `UpdateUser` with `rejected: true`.
+- **Entry gate.** With `--oidc-allowed-groups`, only members of those groups
+  can ask; others are refused at sign-in ("not given access") and get no
+  account. A member who leaves the groups is refused at their next sign-in,
+  which also ends their sessions (their role is kept for when they return).
+- **Bound.** At most 500 requests wait at once; past that, new first
+  sign-ins are refused ("cannot take new access requests", audit `login`
+  with reason `queue-full`, and a server log warning) until some are approved, rejected or deleted.
+- **No admin yet.** A new installation in app mode is administered through
+  the local admin made with `admin create-user`: sign in with single
+  sign-on once, then approve your own account from the local admin, or on
+  the server host:
+
+  ```sh
+  scanit-server admin set-role oidc:alice admin
+  ```
+
+  `admin set-role SUBJECT ROLE` approves a waiting account or changes any
+  account's role, enables it again (break-glass, like `create-user`), ends
+  its sessions and forgets its known browsers, refuses to demote the last
+  enabled admin, and is audited (actor `cli`, action `set-role`). The
+  subjects are shown on the Users page (`oidc:<name>`, `local:<name>`).
+
+### Switching the role source
+
+- **From claim to app.** Every existing single sign-on account keeps the
+  role it has now; from then on it is managed on the Users page and no
+  sign-in changes it. Remove `--oidc-role-map` and `--oidc-default-role`
+  (the server refuses to start with them in app mode), and consider
+  `--oidc-allowed-groups` with the groups the role map used, so that the
+  same people may still ask. People who never signed in yet will wait for
+  approval at their first sign-in.
+- **From app to claim.** Roles come from the provider again: each account's
+  role is overwritten at its next sign-in by what `--oidc-role-map` gives
+  (and the sessions of a changed role end), or the sign-in is refused when
+  nothing matches. Accounts still waiting for approval get their role the
+  same way at their next sign-in; on the Users page they can only be
+  rejected. Remove `--oidc-allowed-groups`.
+- Either way, check the Users page after the switch, and keep a local admin.
 - **`--local-login-admins-only`** also ends sessions that local accounts
   other than admins opened before the flag was set: they stop working at
   their next request.
@@ -71,7 +134,8 @@ the admin who made it.
   down with `--local-login-admins-only`), run
   `scanit-server admin create-user --username <admin> --role admin` on the
   server host: it sets a new password, enables the account and clears a
-  pending one-time password.
+  pending one-time password. For a single sign-on admin (app mode), run
+  `scanit-server admin set-role oidc:<name> admin` instead.
 
 ## Review queues
 

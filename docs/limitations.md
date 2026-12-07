@@ -98,10 +98,15 @@ long-running installation has been measured.
 
 ## Not done
 
-- Single sign-on limits: one identity provider; the role claim must be in
-  the ID token (the userinfo endpoint is not read); no back-channel logout,
-  so a person removed at the provider keeps an open scanit session until it
-  expires or an admin disables the account; no SAML.
+- Single sign-on limits: one identity provider; the role or group claim
+  must be in the ID token (the userinfo endpoint is not read); no
+  back-channel logout, so a person removed at the provider (or from
+  `--oidc-allowed-groups`) keeps an open scanit session until it expires,
+  their next sign-in attempt, or an admin disables the account; no SAML.
+- App-managed roles: a person waiting for approval is not told when they
+  are approved (no e-mail or notification); they sign in again. Admins are
+  not notified of new requests either, beyond the count on the Users tab.
+  The approval queue holds at most 500 requests. There is no bulk approval.
 - The audit log, including user administration, is read in the database
   only: there is no audit page.
 - Vulnerability matching (roadmap "later").

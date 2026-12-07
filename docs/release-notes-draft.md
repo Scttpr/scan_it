@@ -53,8 +53,11 @@ the features added since) do not count as one.
   Chromium, desktop and 375px.
 - **Accounts**: local accounts with argon2id passwords and a sign-in
   back-off; **single sign-on with OpenID Connect** (off by default, one
-  identity provider, role mapped from an ID token claim and evaluated at
-  every sign-in, a local break-glass admin can be kept); **user
+  identity provider, a local break-glass admin can be kept). By default
+  scanit decides the roles: a first sign-in waits for an admin to approve
+  it with a role on Admin > Users, with no access meanwhile, and an
+  optional group gate decides who may ask; `--oidc-role-source=claim`
+  maps the role from an ID token claim at every sign-in instead; **user
   administration** in Admin > Users (create with a one-time password,
   roles, reset, disable, delete, sign out everywhere; the last admin is
   protected; audited).
@@ -78,6 +81,13 @@ The full list is in [CHANGELOG.md](../CHANGELOG.md).
 ## Upgrade notes
 
 For installations built from an earlier commit of the repository:
+
+- **Single sign-on roles are now given in scanit by default.** A
+  deployment that maps roles from the provider must set
+  `--oidc-role-source=claim` (`SCANIT_OIDC_ROLE_SOURCE=claim`) to keep its
+  behaviour; the server refuses to start with `--oidc-role-map` in the
+  default `app` mode and says so. Switching to `app` keeps every existing
+  account's role (docs/operations.md, "Switching the role source").
 
 - **OT zones need a maintenance window for active jobs.** An nmap scan or
   SNMP walk for a collector in a non-passive OT zone is refused until a
