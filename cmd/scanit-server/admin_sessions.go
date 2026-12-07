@@ -64,7 +64,9 @@ func helpRequested(err error) bool { return errors.Is(err, flag.ErrHelp) }
 var helpOut io.Writer = os.Stdout
 
 // isHelp reports whether a subcommand argument asks for the usage.
-func isHelp(arg string) bool { return arg == "-h" || arg == "--help" || arg == "-help" || arg == "help" }
+func isHelp(arg string) bool {
+	return arg == "-h" || arg == "--help" || arg == "-help" || arg == "help"
+}
 
 // showUsage prints a usage text for an explicit help request; main then
 // exits 0 without an error message.
