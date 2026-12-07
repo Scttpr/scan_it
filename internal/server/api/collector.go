@@ -405,7 +405,7 @@ func (s collectorService) PollJobs(ctx context.Context, req *connect.Request[sca
 				}
 				resp.Policy = &scanitv1.Policy{
 					WindowedRanges: windowed,
-					PassiveOnly: z.PassiveOnly, AllowedCidrs: prefixStrings(z.Allowed), DeniedCidrs: prefixStrings(z.Denied),
+					PassiveOnly:    z.PassiveOnly, AllowedCidrs: prefixStrings(z.Allowed), DeniedCidrs: prefixStrings(z.Denied),
 					MaxPacketsPerSecond: z.maxPPS, CollectProcessArgs: z.processArgs, CollectUsernames: z.collectUsers,
 					MaxNmapTiming: z.MaxTiming, CollectSnmpContact: z.snmpContact,
 					AllowServiceDetection: z.AllowServiceDetection, AllowOsDetection: z.AllowOSDetection, CollectDomains: z.domains, CollectAccessAccounts: z.accounts,
