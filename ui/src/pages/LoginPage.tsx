@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { LogIn, Network } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useApi } from '@/api/context';
 import { useAuthConfig } from '@/api/users';
@@ -30,16 +30,18 @@ export function ssoErrorMessage(code: string, provider: string): string {
   }
 }
 
-/** Reads `?sso_error=` once and removes it from the address bar, so a reload does not repeat it. */
-function takeSsoError(): string {
+/** The `?sso_error=` code of the address, if any. */
+function readSsoError(): string {
+  return new URLSearchParams(window.location.search).get('sso_error') ?? '';
+}
+
+/** Removes `?sso_error=` from the address bar, so a reload or a shared link does not repeat it. */
+function dropSsoErrorParam() {
   const params = new URLSearchParams(window.location.search);
-  const code = params.get('sso_error') ?? '';
-  if (code) {
-    params.delete('sso_error');
-    const q = params.toString();
-    window.history.replaceState(window.history.state, '', window.location.pathname + (q ? `?${q}` : ''));
-  }
-  return code;
+  if (!params.has('sso_error')) return;
+  params.delete('sso_error');
+  const q = params.toString();
+  window.history.replaceState(window.history.state, '', window.location.pathname + (q ? `?${q}` : ''));
 }
 
 /** `signedOut`: a session of this tab ended (expired, the URL still names the page; or signed out, at /). */
@@ -52,7 +54,9 @@ export function LoginPage({ signedOut = false }: { signedOut?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState('');
-  const [ssoCode] = useState(takeSsoError);
+  // Shown until the next attempt, password or single sign-on (it is about the previous one).
+  const [ssoCode, setSsoCode] = useState(readSsoError);
+  useEffect(dropSsoErrorParam, []);
   useDocumentTitle('Sign in');
   const sso = config.data?.sso && backend.auth.startSso ? config.data : undefined;
   const provider = sso?.ssoName || 'the identity provider';
@@ -87,6 +91,7 @@ export function LoginPage({ signedOut = false }: { signedOut?: boolean }) {
               onClick={() => {
                 setLeaving(true);
                 setError('');
+                setSsoCode('');
                 // Come back to the page in the address bar (an expired session keeps it there).
                 backend.auth.startSso!(window.location.pathname + window.location.search)
                   .then(() => qc.invalidateQueries({ queryKey: ['me'] }))
@@ -112,6 +117,7 @@ export function LoginPage({ signedOut = false }: { signedOut?: boolean }) {
             e.preventDefault();
             setBusy(true);
             setError('');
+            setSsoCode('');
             backend.auth
               .login(username, password)
               .then(() => qc.invalidateQueries({ queryKey: ['me'] }))
