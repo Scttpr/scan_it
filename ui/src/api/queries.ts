@@ -470,12 +470,14 @@ export function useCollectors(siteId: string | undefined, enabled = true) {
   });
 }
 
-export function useJobs(enabled = true) {
+// The jobs of the collectors of one site.
+export function useJobs(siteId: string | undefined, enabled = true) {
   const { admin } = useApi();
   return useQuery({
-    queryKey: ['jobs'],
-    queryFn: async () => (await admin.listJobs({ collectorId: '', pageSize: 200, pageToken: '' })).jobs,
-    enabled,
+    queryKey: ['jobs', siteId],
+    queryFn: async () =>
+      (await admin.listJobs({ collectorId: '', siteId: siteId!, pageSize: 200, pageToken: '' })).jobs,
+    enabled: !!siteId && enabled,
     refetchInterval: 15_000,
   });
 }

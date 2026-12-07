@@ -860,7 +860,15 @@ export function createMockServer(
       await sleep(100);
       authed();
       return {
-        jobs: ds.jobs.filter((j) => !req.collectorId || j.collectorId === req.collectorId),
+        jobs: ds.jobs
+          .filter((j) => !req.collectorId || j.collectorId === req.collectorId)
+          .filter(
+            (j) => !req.siteId || ds.collectors.find((c) => c.id === j.collectorId)?.siteId === req.siteId,
+          )
+          .map((j) => ({
+            ...j,
+            collectorName: ds.collectors.find((c) => c.id === j.collectorId)?.name ?? '',
+          })),
         nextPageToken: '',
       };
     },
