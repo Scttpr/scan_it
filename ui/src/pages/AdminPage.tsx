@@ -1029,7 +1029,7 @@ function jobTargets(j: JobRecord): string {
 function JobsTab({ canCreate }: { canCreate: boolean }) {
   const { siteId } = useSite();
   const zones = useZones(siteId);
-  const jobs = useJobs();
+  const jobs = useJobs(siteId);
   const collectors = useCollectors(siteId);
   const [open, setOpen] = useState(false);
   const names = new Map(collectors.data?.map((c) => [c.id, c.name]));
@@ -1067,7 +1067,7 @@ function JobsTab({ canCreate }: { canCreate: boolean }) {
                 <Mono>{j.job?.id}</Mono>
               </td>
               <td>{jobKindLabel(j.job?.kind ?? 0)}</td>
-              <td>{names.get(j.collectorId) ?? j.collectorId}</td>
+              <td>{names.get(j.collectorId) ?? (j.collectorName || 'Unknown collector')}</td>
               <td>
                 <Mono className="break-all">{jobTargets(j)}</Mono>
               </td>
