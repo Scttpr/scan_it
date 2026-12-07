@@ -29,7 +29,8 @@ func TestChangeMyPasswordConcurrentGuessesAreThrottled(t *testing.T) {
 		wg.Go(func() {
 			<-start
 			_, err := v.Users.ChangeMyPassword(ctx, connect.NewRequest(&scanitv1.ChangeMyPasswordRequest{
-				CurrentPassword: "wrong guess 123456", NewPassword: "a brand new password"}))
+				CurrentPassword: "wrong guess 123456", NewPassword: "a brand new password",
+			}))
 			switch code(err) {
 			case connect.CodeInvalidArgument:
 				evaluated.Add(1)
@@ -53,7 +54,8 @@ func TestChangeMyPasswordConcurrentGuessesAreThrottled(t *testing.T) {
 	// the history.
 	h.api.passwordBackoff.Success(auth.Subject("test-viewer"))
 	if _, err := v.Users.ChangeMyPassword(ctx, connect.NewRequest(&scanitv1.ChangeMyPasswordRequest{
-		CurrentPassword: testPassword, NewPassword: "a brand new password"})); err != nil {
+		CurrentPassword: testPassword, NewPassword: "a brand new password",
+	})); err != nil {
 		t.Fatalf("right password: %v", err)
 	}
 }

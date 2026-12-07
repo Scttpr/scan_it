@@ -25,7 +25,7 @@ const (
 	// recovery of an interrupted one then retires the old CA too, instead
 	// of leaving a planned rotation. Its content is "archive" or "delete".
 	emergencyFile = "ca-emergency"
-	maxRetired   = 64
+	maxRetired    = 64
 )
 
 // ErrRetiredCA is returned by VerifyClient for a certificate issued by a CA
