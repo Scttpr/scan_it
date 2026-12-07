@@ -358,18 +358,27 @@ func (s userService) ChangeMyPassword(ctx context.Context, req *connect.Request[
 	if me.Kind != auth.KindLocal {
 		return nil, failedPrecondition("a single sign-on account changes its password at the identity provider")
 	}
-	if wait := s.a.passwordBackoff.Wait(me.Subject); wait > 0 {
+	// The attempt is counted as a failure before the slow hash and cleared
+	// once the current password is right: concurrent guesses cannot all be
+	// evaluated before the first one is counted (F-56).
+	if wait := s.a.passwordBackoff.Begin(me.Subject); wait > 0 {
 		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("too many attempts, try again later"))
 	}
 	cur, next := req.Msg.GetCurrentPassword(), req.Msg.GetNewPassword()
 	var hash string
 	if err := s.a.pool.QueryRow(ctx, "select coalesce(password_hash, '') from users where id = $1", me.ID).Scan(&hash); err != nil {
+		s.a.passwordBackoff.Undo(me.Subject)
 		return nil, s.a.internal(ctx, "change password", err)
 	}
-	if hash == "" || !auth.VerifyPassword(hash, cur) {
-		s.a.passwordBackoff.Fail(me.Subject)
+	ok, err := auth.VerifyPasswordContext(ctx, hash, cur)
+	if err != nil {
+		s.a.passwordBackoff.Undo(me.Subject)
+		return nil, connect.NewError(connect.CodeResourceExhausted, err)
+	}
+	if hash == "" || !ok {
 		return nil, invalidArg("the current password is wrong")
 	}
+	s.a.passwordBackoff.Success(me.Subject)
 	if err := auth.CheckPassword(next); err != nil {
 		return nil, invalidArg("the new %s", err.Error())
 	}
@@ -402,6 +411,5 @@ func (s userService) ChangeMyPassword(ctx context.Context, req *connect.Request[
 	if err != nil {
 		return nil, s.a.internal(ctx, "change password", err)
 	}
-	s.a.passwordBackoff.Success(me.Subject)
 	return connect.NewResponse(&scanitv1.ChangeMyPasswordResponse{}), nil
 }
