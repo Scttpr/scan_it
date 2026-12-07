@@ -74,21 +74,21 @@ export function createUserService(
       lastLogin: msToTs(now - 60 * 24 * HOUR),
     }),
   ];
-  if (appRoles)
-    // A first single sign-on, waiting for an admin (no role, no session).
-    users.push(
-      user({
-        subject: 'oidc:erin',
-        role: '',
-        pending: true,
-        kind: UserKind.OIDC,
-        displayName: 'Erin New',
-        email: 'erin@example.com',
-        issuer: 'https://idp.example.com',
-        createdAt: msToTs(now - 2 * HOUR),
-        lastLogin: msToTs(now - 2 * HOUR),
-      }),
-    );
+  // A first single sign-on, waiting for an admin (no role, no session); in claim mode, a request
+  // left over from app mode.
+  users.push(
+    user({
+      subject: 'oidc:erin',
+      role: '',
+      pending: true,
+      kind: UserKind.OIDC,
+      displayName: 'Erin New',
+      email: 'erin@example.com',
+      issuer: 'https://idp.example.com',
+      createdAt: msToTs(now - 2 * HOUR),
+      lastLogin: msToTs(now - 2 * HOUR),
+    }),
+  );
 
   const admin = () => {
     if (!getSubject()) throw fail('sign in first', Code.Unauthenticated);
@@ -144,6 +144,8 @@ export function createUserService(
         throw pre('the role of a single sign-on account comes from the identity provider at each sign-in');
       if (req.role !== undefined && !ROLES.includes(req.role))
         throw fail('role must be viewer, operator or admin', Code.InvalidArgument);
+      if (u.pending && u.disabled && req.role !== undefined)
+        throw pre('this request was rejected: enable the account first, then approve it');
       const roleChange = req.role !== undefined && req.role !== u.role;
       const disable = req.disabled === true && !u.disabled;
       if (isSelf(u) && roleChange) throw pre('you cannot change your own role: ask another admin');
