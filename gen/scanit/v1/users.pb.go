@@ -81,7 +81,7 @@ type UserAccount struct {
 	Kind        UserKind `protobuf:"varint,3,opt,name=kind,proto3,enum=scanit.v1.UserKind" json:"kind,omitempty"`
 	DisplayName string   `protobuf:"bytes,4,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	Email       string   `protobuf:"bytes,5,opt,name=email,proto3" json:"email,omitempty"`
-	// viewer, operator or admin.
+	// viewer, operator or admin; empty while pending.
 	Role     string `protobuf:"bytes,6,opt,name=role,proto3" json:"role,omitempty"`
 	Disabled bool   `protobuf:"varint,7,opt,name=disabled,proto3" json:"disabled,omitempty"`
 	// A one-time password is pending: the user must choose a new one.
@@ -92,7 +92,10 @@ type UserAccount struct {
 	// Sessions neither expired, idle too long nor revoked.
 	ActiveSessions int32 `protobuf:"varint,11,opt,name=active_sessions,json=activeSessions,proto3" json:"active_sessions,omitempty"`
 	// The identity provider of a single sign-on account.
-	Issuer        string `protobuf:"bytes,12,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	Issuer string `protobuf:"bytes,12,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	// A single sign-on account waiting for an administrator's approval: it
+	// has no role and gets no session. Disabled as well: rejected.
+	Pending       bool `protobuf:"varint,13,opt,name=pending,proto3" json:"pending,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -211,6 +214,13 @@ func (x *UserAccount) GetIssuer() string {
 	return ""
 }
 
+func (x *UserAccount) GetPending() bool {
+	if x != nil {
+		return x.Pending
+	}
+	return false
+}
+
 type ListUsersRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -248,10 +258,14 @@ func (*ListUsersRequest) Descriptor() ([]byte, []int) {
 }
 
 type ListUsersResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Users         []*UserAccount         `protobuf:"bytes,1,rep,name=users,proto3" json:"users,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Users []*UserAccount         `protobuf:"bytes,1,rep,name=users,proto3" json:"users,omitempty"`
+	// Who gives single sign-on accounts their role: "app" (an admin, here),
+	// "claim" (the identity provider, at each sign-in), or empty when single
+	// sign-on is off.
+	OidcRoleSource string `protobuf:"bytes,2,opt,name=oidc_role_source,json=oidcRoleSource,proto3" json:"oidc_role_source,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ListUsersResponse) Reset() {
@@ -289,6 +303,13 @@ func (x *ListUsersResponse) GetUsers() []*UserAccount {
 		return x.Users
 	}
 	return nil
+}
+
+func (x *ListUsersResponse) GetOidcRoleSource() string {
+	if x != nil {
+		return x.OidcRoleSource
+	}
+	return ""
 }
 
 type CreateUserRequest struct {
@@ -882,7 +903,7 @@ var File_scanit_v1_users_proto protoreflect.FileDescriptor
 
 const file_scanit_v1_users_proto_rawDesc = "" +
 	"\n" +
-	"\x15scanit/v1/users.proto\x12\tscanit.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb2\x03\n" +
+	"\x15scanit/v1/users.proto\x12\tscanit.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xcc\x03\n" +
 	"\vUserAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\asubject\x18\x02 \x01(\tR\asubject\x12'\n" +
@@ -898,10 +919,12 @@ const file_scanit_v1_users_proto_rawDesc = "" +
 	"last_login\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\tlastLogin\x12'\n" +
 	"\x0factive_sessions\x18\v \x01(\x05R\x0eactiveSessions\x12\x16\n" +
-	"\x06issuer\x18\f \x01(\tR\x06issuer\"\x12\n" +
-	"\x10ListUsersRequest\"A\n" +
+	"\x06issuer\x18\f \x01(\tR\x06issuer\x12\x18\n" +
+	"\apending\x18\r \x01(\bR\apending\"\x12\n" +
+	"\x10ListUsersRequest\"k\n" +
 	"\x11ListUsersResponse\x12,\n" +
-	"\x05users\x18\x01 \x03(\v2\x16.scanit.v1.UserAccountR\x05users\"|\n" +
+	"\x05users\x18\x01 \x03(\v2\x16.scanit.v1.UserAccountR\x05users\x12(\n" +
+	"\x10oidc_role_source\x18\x02 \x01(\tR\x0eoidcRoleSource\"|\n" +
 	"\x11CreateUserRequest\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12\x14\n" +

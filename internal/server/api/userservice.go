@@ -36,7 +36,7 @@ func (s userService) userTx(ctx context.Context, fn func(pgx.Tx) error) error {
 		}
 		var role string
 		var disabled bool
-		err := tx.QueryRow(ctx, "select role, disabled_at is not null from users where id = $1", userFrom(ctx).ID).Scan(&role, &disabled)
+		err := tx.QueryRow(ctx, "select coalesce(role, ''), disabled_at is not null from users where id = $1", userFrom(ctx).ID).Scan(&role, &disabled)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (disabled || role != auth.RoleAdmin)) {
 			return connect.NewError(connect.CodePermissionDenied, errors.New("your role does not allow this"))
 		}
@@ -47,7 +47,7 @@ func (s userService) userTx(ctx context.Context, fn func(pgx.Tx) error) error {
 	})
 }
 
-const userSelect = `select u.id, u.subject, u.issuer is not null, u.display_name, u.email, u.role, u.disabled_at is not null,
+const userSelect = `select u.id, u.subject, u.issuer is not null, u.display_name, u.email, coalesce(u.role, ''), u.disabled_at is not null,
 		u.must_change_password, u.created_at, u.last_login, coalesce(u.issuer, ''),
 		(select count(*) from sessions s where s.user_id = u.id and s.revoked_at is null and s.expires_at > now()
 			and s.last_used > now() - $1::interval)
@@ -66,6 +66,7 @@ func scanUser(row pgx.Row) (*scanitv1.UserAccount, error) {
 	u.Kind = scanitv1.UserKind_USER_KIND_LOCAL
 	if oidc {
 		u.Kind = scanitv1.UserKind_USER_KIND_OIDC
+		u.Pending = u.Role == "" // no role: waiting for approval (only SSO accounts can be)
 	}
 	u.CreatedAt = timestamppb.New(created)
 	if last != nil {
@@ -90,6 +91,9 @@ func (s userService) ListUsers(ctx context.Context, _ *connect.Request[scanitv1.
 	}
 	defer rows.Close()
 	out := &scanitv1.ListUsersResponse{}
+	if s.a.cfg.SSO != nil {
+		out.OidcRoleSource = s.a.cfg.SSO.RoleSource()
+	}
 	for rows.Next() {
 		u, err := scanUser(rows)
 		if err != nil {
@@ -166,7 +170,7 @@ func (s userService) lockTarget(ctx context.Context, tx pgx.Tx, rawID string) (t
 		return target{}, err
 	}
 	t := target{id: id}
-	err = tx.QueryRow(ctx, "select subject, role, disabled_at is not null, issuer is not null from users where id = $1 for update", id).
+	err = tx.QueryRow(ctx, "select subject, coalesce(role, ''), disabled_at is not null, issuer is not null from users where id = $1 for update", id).
 		Scan(&t.subject, &t.role, &t.disabled, &t.oidc)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return target{}, notFound("user")
@@ -214,8 +218,11 @@ func (s userService) UpdateUser(ctx context.Context, req *connect.Request[scanit
 			return err
 		}
 		self := t.id == me.ID
-		if t.oidc && (m.Role != nil || m.DisplayName != nil || m.Email != nil) {
-			return failedPrecondition("the role, name and e-mail of a single sign-on account come from the identity provider at each sign-in; only disabling applies")
+		if t.oidc && (m.DisplayName != nil || m.Email != nil) {
+			return failedPrecondition("the name and e-mail of a single sign-on account come from the identity provider at each sign-in")
+		}
+		if t.oidc && m.Role != nil && !s.a.appManagedRoles() {
+			return failedPrecondition("the role of a single sign-on account comes from the identity provider at each sign-in (--oidc-role-source=claim); only disabling applies")
 		}
 		roleChange := m.Role != nil && m.GetRole() != t.role
 		disable := m.Disabled != nil && m.GetDisabled() && !t.disabled
@@ -240,6 +247,9 @@ func (s userService) UpdateUser(ctx context.Context, req *connect.Request[scanit
 				return err
 			}
 			detail["role"] = map[string]string{"from": t.role, "to": m.GetRole()}
+			if t.role == "" {
+				detail["approved"] = true
+			}
 		}
 		if m.DisplayName != nil || m.Email != nil {
 			var oldName, oldEmail string
@@ -267,6 +277,9 @@ func (s userService) UpdateUser(ctx context.Context, req *connect.Request[scanit
 				return err
 			}
 			detail["disabled"] = true
+			if t.role == "" && !roleChange {
+				detail["rejected"] = true
+			}
 		case enable:
 			if _, err := tx.Exec(ctx, "update users set disabled_at = null where id = $1", t.id); err != nil {
 				return err

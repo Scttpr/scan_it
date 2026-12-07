@@ -255,7 +255,7 @@ func (s Sessions) Login(ctx context.Context, pool *pgxpool.Pool, username, passw
 	var id, subject, role string
 	var hash *string
 	var disabled bool
-	err := pool.QueryRow(ctx, "select id, subject, role, password_hash, disabled_at is not null from users where subject = $1",
+	err := pool.QueryRow(ctx, "select id, subject, coalesce(role, ''), password_hash, disabled_at is not null from users where subject = $1",
 		Subject(username)).Scan(&id, &subject, &role, &hash, &disabled)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows) ||
@@ -320,7 +320,7 @@ func (s Sessions) issue(ctx context.Context, tx pgx.Tx, userID, subject, oldToke
 }
 
 // ErrNoSession means the token is unknown, expired, idle for too long or
-// revoked, or its account is disabled.
+// revoked, or its account is disabled or waiting for approval.
 var ErrNoSession = errors.New("no valid session")
 
 // Lookup returns the user of a session token.
@@ -335,6 +335,7 @@ func (s Sessions) Lookup(ctx context.Context, pool *pgxpool.Pool, token string) 
 		from sessions s join users u on u.id = s.user_id
 		where s.id_hash = $1 and s.revoked_at is null and s.expires_at > now() and s.last_used > now() - $2::interval
 			and u.disabled_at is null
+			and u.role is not null -- an account waiting for approval never has a session (defence in depth)
 			and (not $3 or u.issuer is not null or u.role = 'admin')`, // LocalAdminsOnly also ends sessions opened before it
 		hashToken(token), s.Idle, s.LocalAdminsOnly).Scan(&u.ID, &u.Subject, &u.Email, &u.Role, &u.DisplayName, &u.MustChangePassword, &u.Kind, &lastUsed)
 	if errors.Is(err, pgx.ErrNoRows) {

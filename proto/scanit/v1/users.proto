@@ -18,9 +18,13 @@ service UserService {
   rpc ListUsers(ListUsersRequest) returns (ListUsersResponse);
   // Creates a local account with a one-time password. admin.
   rpc CreateUser(CreateUserRequest) returns (CreateUserResponse);
-  // Changes the role, display name, e-mail or disabled state. Only the
-  // disabled state of a single sign-on account can change: the rest comes
-  // from the identity provider at each sign-in. admin.
+  // Changes the role, display name, e-mail or disabled state. The name and
+  // e-mail of a single sign-on account come from the identity provider at
+  // each sign-in. Its role is set here when roles are managed in scanit
+  // (oidc_role_source "app"): giving a role to a pending account approves
+  // it, disabling a pending account rejects it (it stays, disabled, so its
+  // owner cannot ask again). With "claim" only its disabled state can
+  // change. admin.
   rpc UpdateUser(UpdateUserRequest) returns (UpdateUserResponse);
   // Replaces the password of a local account with a one-time password the
   // user must change at their next sign-in. admin.
@@ -52,7 +56,7 @@ message UserAccount {
   UserKind kind = 3;
   string display_name = 4;
   string email = 5;
-  // viewer, operator or admin.
+  // viewer, operator or admin; empty while pending.
   string role = 6;
   bool disabled = 7;
   // A one-time password is pending: the user must choose a new one.
@@ -64,12 +68,19 @@ message UserAccount {
   int32 active_sessions = 11;
   // The identity provider of a single sign-on account.
   string issuer = 12;
+  // A single sign-on account waiting for an administrator's approval: it
+  // has no role and gets no session. Disabled as well: rejected.
+  bool pending = 13;
 }
 
 message ListUsersRequest {}
 
 message ListUsersResponse {
   repeated UserAccount users = 1;
+  // Who gives single sign-on accounts their role: "app" (an admin, here),
+  // "claim" (the identity provider, at each sign-in), or empty when single
+  // sign-on is off.
+  string oidc_role_source = 2;
 }
 
 message CreateUserRequest {

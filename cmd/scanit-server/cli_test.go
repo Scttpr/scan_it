@@ -18,6 +18,7 @@ func TestCLIHelpEverywhere(t *testing.T) {
 		"retention":          "retention set",
 		"ca":                 "ca rotate",
 		"purge":              "purge device",
+		"set-role":           "approves a single sign-on account",
 	}
 	for cmd, want := range cases {
 		for _, h := range []string{"-h", "--help", "help"} {

@@ -25,11 +25,15 @@ import (
 var descriptions = map[string]string{
 	"serve": "Run the collector API (mutual TLS) and the user API (session cookie, optional static UI).\n" +
 		"Stops gracefully on SIGINT/SIGTERM: requests in flight finish (20 s at most).",
-	"migrate":             "Apply the pending database migrations (each logged with its duration), create the\nmonthly partitions and scrub stored evidence the privacy switches no longer allow.",
-	"seed-demo":           "Generate a demo site through the ingest path (refuses to replace a site of the same name unless --reset).",
-	"healthcheck":         "Exit 0 when the listeners answer and the database is reachable (for container health checks).",
-	"admin create-user":   "Create a local account, or update its e-mail, role and password. A changed account loses\nits sessions and known browsers.",
-	"admin set-password":  "Replace the password of an existing local account (the role is kept). Ends its sessions\nand forgets its known browsers.",
+	"migrate":            "Apply the pending database migrations (each logged with its duration), create the\nmonthly partitions and scrub stored evidence the privacy switches no longer allow.",
+	"seed-demo":          "Generate a demo site through the ingest path (refuses to replace a site of the same name unless --reset).",
+	"healthcheck":        "Exit 0 when the listeners answer and the database is reachable (for container health checks).",
+	"admin create-user":  "Create a local account, or update its e-mail, role and password. A changed account loses\nits sessions and known browsers.",
+	"admin set-password": "Replace the password of an existing local account (the role is kept). Ends its sessions\nand forgets its known browsers.",
+	"admin set-role": "Arguments (before the flags): SUBJECT ROLE.\n\nGive an account a role: approves a single sign-on account waiting for approval\n" +
+		"(--oidc-role-source=app) or changes the role of any account, when no admin can sign in. Like\n" +
+		"create-user it enables the account again. Ends its sessions and forgets its known browsers;\n" +
+		"the last enabled admin cannot be demoted. Audited.",
 	"admin list-sessions": "List user sessions (active ones unless --all), most recently used first. The session id\nshown is the first 12 hex digits of the stored hash, enough for revoke-sessions --session.",
 	"admin revoke-sessions": "End sessions: every session of --username, one --session (id prefix from list-sessions),\n" +
 		"or every session of every user (--everyone). With --username or --everyone the known browsers\nof the accounts are forgotten too, unless --keep-known-devices.",
@@ -98,7 +102,7 @@ func cmdListSessions(ctx context.Context, args []string) error {
 		return err
 	}
 	defer pool.Close()
-	rows, err := pool.Query(ctx, `select s.id_hash, u.subject, u.role, s.created_at, s.last_used, s.expires_at, s.revoked_at
+	rows, err := pool.Query(ctx, `select s.id_hash, u.subject, coalesce(u.role, ''), s.created_at, s.last_used, s.expires_at, s.revoked_at
 		from sessions s join users u on u.id = s.user_id
 		where ($1 = '' or u.subject = $2) and ($3 or (s.revoked_at is null and s.expires_at > now()))
 		order by s.last_used desc limit $4`, *username, auth.Subject(*username), *all, max(*limit, 1))

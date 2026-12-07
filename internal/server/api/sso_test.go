@@ -26,7 +26,7 @@ func ssoHarness(t *testing.T) (*harness, *ssotest.Provider) {
 		Issuer: p.Issuer, ClientID: "scanit", ClientSecret: "client-secret",
 		RedirectURL: h.user.URL + sso.CallbackPath, RoleClaim: "groups", Name: "Example SSO",
 		RoleMap:    map[string]string{"scanit-admins": "admin", "scanit-ops": "operator", "staff": "viewer"},
-		HTTPClient: p.HTTPClient(),
+		HTTPClient: p.HTTPClient(), RoleSource: sso.RoleSourceClaim,
 	})
 	if err != nil {
 		t.Fatal(err)

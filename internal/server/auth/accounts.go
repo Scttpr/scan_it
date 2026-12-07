@@ -111,7 +111,8 @@ func accountName(name string) string {
 	return b.String()
 }
 
-// LoginOIDC signs in a person the identity provider authenticated, in one
+// LoginOIDC signs in a person the identity provider authenticated when roles
+// come from its claims (--oidc-role-source=claim), in one
 // transaction: the account is found by (issuer, sub) or created (just in
 // time), its e-mail, display name and role are refreshed from this login,
 // a changed role ends its other sessions and forgets its known browsers,
@@ -119,8 +120,42 @@ func accountName(name string) string {
 // refusal is audited). role must be a valid role: a person no rule maps to
 // a role never reaches this.
 func (s Sessions) LoginOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIdentity, role, oldToken, remote string) (string, time.Time, string, error) {
-	if !ValidRole(role) || id.Issuer == "" || id.Subject == "" {
-		return "", time.Time{}, "", errors.New("oidc login: invalid identity or role")
+	if !ValidRole(role) {
+		return "", time.Time{}, "", errors.New("oidc login: invalid role")
+	}
+	return s.loginOIDC(ctx, pool, id, role, oldToken, remote)
+}
+
+// LoginOIDCApp signs in a person the identity provider authenticated when
+// roles are managed in scanit (--oidc-role-source=app). The role is never
+// taken from the provider: a new account is created with no role, waiting
+// for an administrator's approval (ErrPendingApproval, no session); an
+// account still waiting gets ErrPendingApproval again; an approved account
+// keeps its role and only its e-mail and display name are refreshed. Past
+// MaxPendingAccounts waiting accounts, a new one is refused
+// (ErrPendingQueueFull). Refusals are audited.
+func (s Sessions) LoginOIDCApp(ctx context.Context, pool *pgxpool.Pool, id OIDCIdentity, oldToken, remote string) (string, time.Time, string, error) {
+	return s.loginOIDC(ctx, pool, id, "", oldToken, remote)
+}
+
+// ErrPendingApproval means the single sign-on account waits for an administrator
+// to give it a role. No session is issued.
+var ErrPendingApproval = errors.New("account waiting for approval")
+
+// ErrPendingQueueFull means too many accounts already wait for approval; a new
+// request is refused without creating an account.
+var ErrPendingQueueFull = errors.New("too many accounts waiting for approval")
+
+// MaxPendingAccounts bounds the accounts waiting for approval, so a
+// provider that lets anyone sign up cannot fill the users table.
+var MaxPendingAccounts = 500
+
+// loginOIDC is LoginOIDC with the role from the claim, or LoginOIDCApp
+// when role is "".
+func (s Sessions) loginOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIdentity, role, oldToken, remote string) (string, time.Time, string, error) {
+	appManaged := role == ""
+	if id.Issuer == "" || id.Subject == "" {
+		return "", time.Time{}, "", errors.New("oidc login: invalid identity")
 	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -131,9 +166,20 @@ func (s Sessions) LoginOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIden
 	if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock($1)", UserAdminLock); err != nil {
 		return "", time.Time{}, "", fmt.Errorf("lock: %w", err)
 	}
+	refuse := func(subject, reason string, err error) (string, time.Time, string, error) {
+		if _, aerr := tx.Exec(ctx, "insert into audit_log (actor, action, target, detail) values ($1, 'login', $1, $2)",
+			subject, map[string]any{"ok": false, "remote": remote, "method": "oidc", "reason": reason}); aerr != nil {
+			return "", time.Time{}, "", fmt.Errorf("audit: %w", aerr)
+		}
+		if cerr := tx.Commit(ctx); cerr != nil {
+			return "", time.Time{}, "", fmt.Errorf("commit: %w", cerr)
+		}
+		return "", time.Time{}, subject, err
+	}
 	var userID, subject, oldRole string
 	var disabled bool
-	err = tx.QueryRow(ctx, `select id, subject, role, disabled_at is not null from users
+	// A pending account has no role (NULL): "" here.
+	err = tx.QueryRow(ctx, `select id, subject, coalesce(role, ''), disabled_at is not null from users
 		where issuer = $1 and oidc_subject = $2 for update`, id.Issuer, id.Subject).Scan(&userID, &subject, &oldRole, &disabled)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -141,26 +187,50 @@ func (s Sessions) LoginOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIden
 		if err != nil {
 			return "", time.Time{}, "", err
 		}
+		if appManaged {
+			var waiting int
+			if err := tx.QueryRow(ctx, "select count(*) from users where role is null").Scan(&waiting); err != nil {
+				return "", time.Time{}, "", fmt.Errorf("count pending: %w", err)
+			}
+			if waiting >= MaxPendingAccounts {
+				slog.WarnContext(ctx, "single sign-on: too many accounts wait for approval; new requests are refused until some are approved, rejected or deleted",
+					"pending", waiting)
+				return refuse(subject, "queue-full", ErrPendingQueueFull)
+			}
+		}
+		var newRole *string // NULL: waiting for approval
+		if !appManaged {
+			newRole = &role
+		}
 		if err := tx.QueryRow(ctx, `insert into users (subject, email, role, display_name, issuer, oidc_subject)
 			values ($1, $2, $3, $4, $5, $6) returning id`,
-			subject, id.Email, role, id.DisplayName, id.Issuer, id.Subject).Scan(&userID); err != nil {
+			subject, id.Email, newRole, id.DisplayName, id.Issuer, id.Subject).Scan(&userID); err != nil {
 			return "", time.Time{}, "", fmt.Errorf("provision user: %w", err)
 		}
+		detail := map[string]any{"role": role, "issuer": id.Issuer}
+		if appManaged {
+			detail = map[string]any{"pending": true, "issuer": id.Issuer}
+		}
 		if _, err := tx.Exec(ctx, `insert into audit_log (actor, action, target, detail) values ($1, 'oidc-provision', $1, $2)`,
-			subject, map[string]any{"role": role, "issuer": id.Issuer}); err != nil {
+			subject, detail); err != nil {
 			return "", time.Time{}, "", fmt.Errorf("audit: %w", err)
+		}
+		if appManaged {
+			return refuse(subject, "pending", ErrPendingApproval)
 		}
 	case err != nil:
 		return "", time.Time{}, "", fmt.Errorf("look up user: %w", err)
 	case disabled:
-		if _, err := tx.Exec(ctx, "insert into audit_log (actor, action, target, detail) values ($1, 'login', $1, $2)",
-			subject, map[string]any{"ok": false, "remote": remote, "method": "oidc", "reason": "disabled"}); err != nil {
-			return "", time.Time{}, "", fmt.Errorf("audit: %w", err)
+		return refuse(subject, "disabled", ErrAccountDisabled)
+	case appManaged:
+		// The role is scanit's: only the profile follows the provider.
+		if _, err := tx.Exec(ctx, "update users set email = $2, display_name = $3 where id = $1",
+			userID, id.Email, id.DisplayName); err != nil {
+			return "", time.Time{}, "", fmt.Errorf("refresh user: %w", err)
 		}
-		if err := tx.Commit(ctx); err != nil {
-			return "", time.Time{}, "", fmt.Errorf("commit: %w", err)
+		if oldRole == "" {
+			return refuse(subject, "pending", ErrPendingApproval)
 		}
-		return "", time.Time{}, subject, ErrAccountDisabled
 	default:
 		if oldRole == RoleAdmin && role != RoleAdmin {
 			// The identity provider is authoritative: the demotion of the
@@ -207,7 +277,8 @@ func (s Sessions) LoginOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIden
 }
 
 // WithdrawOIDC handles a person the identity provider authenticated but no
-// longer maps to a role (F-58): an existing account for (issuer, sub) loses
+// longer maps to a role (F-58), or, in app mode, who is no longer in
+// --oidc-allowed-groups: an existing account for (issuer, sub) loses
 // its sessions and known browsers, and the withdrawal is audited. The
 // account itself stays (its role column keeps the last granted role; the
 // next sign-in is refused again unless the provider grants a role). It
@@ -225,7 +296,7 @@ func WithdrawOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIdentity) (str
 		return "", fmt.Errorf("lock: %w", err)
 	}
 	var userID, subject, role string
-	err = tx.QueryRow(ctx, "select id, subject, role from users where issuer = $1 and oidc_subject = $2 for update",
+	err = tx.QueryRow(ctx, "select id, subject, coalesce(role, '') from users where issuer = $1 and oidc_subject = $2 for update",
 		id.Issuer, id.Subject).Scan(&userID, &subject, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
@@ -244,6 +315,64 @@ func WithdrawOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIdentity) (str
 		return "", fmt.Errorf("commit: %w", err)
 	}
 	return subject, nil
+}
+
+// ErrLastAdmin refuses a change that would leave no enabled admin.
+var ErrLastAdmin = errors.New("this is the last enabled admin: make another account admin first")
+
+// SetRole gives an account a role from the server host (`scanit-server
+// admin set-role`): the recovery path that approves a single sign-on
+// account waiting for approval, or changes the role of any account, when
+// no admin can sign in. Like create-user it is break-glass: the account is
+// enabled again. Its sessions end and its known browsers are forgotten,
+// the last enabled admin cannot be demoted, and the change is audited
+// (actor "cli"). It returns the previous role ("" when the account was
+// waiting for approval).
+func SetRole(ctx context.Context, pool *pgxpool.Pool, subject, role string) (string, error) {
+	if !ValidRole(role) {
+		return "", fmt.Errorf("unknown role %q: use viewer, operator or admin", role)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return "", fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock($1)", UserAdminLock); err != nil {
+		return "", fmt.Errorf("lock: %w", err)
+	}
+	var id, old string
+	var disabled bool
+	err = tx.QueryRow(ctx, "select id, coalesce(role, ''), disabled_at is not null from users where subject = $1 for update", subject).
+		Scan(&id, &old, &disabled)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Errorf("no account %q (local accounts are local:<name>, single sign-on accounts oidc:<name>; the Users page and list-sessions show them)", subject)
+	}
+	if err != nil {
+		return "", fmt.Errorf("look up user: %w", err)
+	}
+	if old == RoleAdmin && role != RoleAdmin && !disabled {
+		others, err := OtherEnabledAdmins(ctx, tx, id, false)
+		if err != nil {
+			return "", fmt.Errorf("count admins: %w", err)
+		}
+		if others == 0 {
+			return "", ErrLastAdmin
+		}
+	}
+	if _, err := tx.Exec(ctx, "update users set role = $2, disabled_at = null where id = $1", id, role); err != nil {
+		return "", fmt.Errorf("set role: %w", err)
+	}
+	if err := RevokeUser(ctx, tx, id); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, `insert into audit_log (actor, action, target, detail) values ('cli', 'set-role', $1, $2)`,
+		subject, map[string]any{"from": old, "to": role, "approved": old == "", "enabled": disabled}); err != nil {
+		return "", fmt.Errorf("audit: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("commit: %w", err)
+	}
+	return old, nil
 }
 
 // freeOIDCSubject returns oidc:<name> for a new account, or, when another

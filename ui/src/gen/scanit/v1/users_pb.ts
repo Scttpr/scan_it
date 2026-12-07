@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file scanit/v1/users.proto.
  */
 export const file_scanit_v1_users: GenFile = /*@__PURE__*/
-  fileDesc("ChVzY2FuaXQvdjEvdXNlcnMucHJvdG8SCXNjYW5pdC52MSK5AgoLVXNlckFjY291bnQSCgoCaWQYASABKAkSDwoHc3ViamVjdBgCIAEoCRIhCgRraW5kGAMgASgOMhMuc2Nhbml0LnYxLlVzZXJLaW5kEhQKDGRpc3BsYXlfbmFtZRgEIAEoCRINCgVlbWFpbBgFIAEoCRIMCgRyb2xlGAYgASgJEhAKCGRpc2FibGVkGAcgASgIEhwKFG11c3RfY2hhbmdlX3Bhc3N3b3JkGAggASgIEi4KCmNyZWF0ZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCmxhc3RfbG9naW4YCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhcKD2FjdGl2ZV9zZXNzaW9ucxgLIAEoBRIOCgZpc3N1ZXIYDCABKAkiEgoQTGlzdFVzZXJzUmVxdWVzdCI6ChFMaXN0VXNlcnNSZXNwb25zZRIlCgV1c2VycxgBIAMoCzIWLnNjYW5pdC52MS5Vc2VyQWNjb3VudCJYChFDcmVhdGVVc2VyUmVxdWVzdBIQCgh1c2VybmFtZRgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSDQoFZW1haWwYAyABKAkSDAoEcm9sZRgEIAEoCSJVChJDcmVhdGVVc2VyUmVzcG9uc2USJAoEdXNlchgBIAEoCzIWLnNjYW5pdC52MS5Vc2VyQWNjb3VudBIZChFvbmVfdGltZV9wYXNzd29yZBgCIAEoCSKpAQoRVXBkYXRlVXNlclJlcXVlc3QSCgoCaWQYASABKAkSEQoEcm9sZRgCIAEoCUgAiAEBEhkKDGRpc3BsYXlfbmFtZRgDIAEoCUgBiAEBEhIKBWVtYWlsGAQgASgJSAKIAQESFQoIZGlzYWJsZWQYBSABKAhIA4gBAUIHCgVfcm9sZUIPCg1fZGlzcGxheV9uYW1lQggKBl9lbWFpbEILCglfZGlzYWJsZWQiOgoSVXBkYXRlVXNlclJlc3BvbnNlEiQKBHVzZXIYASABKAsyFi5zY2FuaXQudjEuVXNlckFjY291bnQiIgoUUmVzZXRQYXNzd29yZFJlcXVlc3QSCgoCaWQYASABKAkiMgoVUmVzZXRQYXNzd29yZFJlc3BvbnNlEhkKEW9uZV90aW1lX3Bhc3N3b3JkGAEgASgJIicKGVJldm9rZVVzZXJTZXNzaW9uc1JlcXVlc3QSCgoCaWQYASABKAkiNAoaUmV2b2tlVXNlclNlc3Npb25zUmVzcG9uc2USFgoOc2Vzc2lvbnNfZW5kZWQYASABKAUiHwoRRGVsZXRlVXNlclJlcXVlc3QSCgoCaWQYASABKAkiFAoSRGVsZXRlVXNlclJlc3BvbnNlIkkKF0NoYW5nZU15UGFzc3dvcmRSZXF1ZXN0EhgKEGN1cnJlbnRfcGFzc3dvcmQYASABKAkSFAoMbmV3X3Bhc3N3b3JkGAIgASgJIhoKGENoYW5nZU15UGFzc3dvcmRSZXNwb25zZSpOCghVc2VyS2luZBIZChVVU0VSX0tJTkRfVU5TUEVDSUZJRUQQABITCg9VU0VSX0tJTkRfTE9DQUwQARISCg5VU0VSX0tJTkRfT0lEQxACMsoECgtVc2VyU2VydmljZRJGCglMaXN0VXNlcnMSGy5zY2FuaXQudjEuTGlzdFVzZXJzUmVxdWVzdBocLnNjYW5pdC52MS5MaXN0VXNlcnNSZXNwb25zZRJJCgpDcmVhdGVVc2VyEhwuc2Nhbml0LnYxLkNyZWF0ZVVzZXJSZXF1ZXN0Gh0uc2Nhbml0LnYxLkNyZWF0ZVVzZXJSZXNwb25zZRJJCgpVcGRhdGVVc2VyEhwuc2Nhbml0LnYxLlVwZGF0ZVVzZXJSZXF1ZXN0Gh0uc2Nhbml0LnYxLlVwZGF0ZVVzZXJSZXNwb25zZRJSCg1SZXNldFBhc3N3b3JkEh8uc2Nhbml0LnYxLlJlc2V0UGFzc3dvcmRSZXF1ZXN0GiAuc2Nhbml0LnYxLlJlc2V0UGFzc3dvcmRSZXNwb25zZRJhChJSZXZva2VVc2VyU2Vzc2lvbnMSJC5zY2FuaXQudjEuUmV2b2tlVXNlclNlc3Npb25zUmVxdWVzdBolLnNjYW5pdC52MS5SZXZva2VVc2VyU2Vzc2lvbnNSZXNwb25zZRJJCgpEZWxldGVVc2VyEhwuc2Nhbml0LnYxLkRlbGV0ZVVzZXJSZXF1ZXN0Gh0uc2Nhbml0LnYxLkRlbGV0ZVVzZXJSZXNwb25zZRJbChBDaGFuZ2VNeVBhc3N3b3JkEiIuc2Nhbml0LnYxLkNoYW5nZU15UGFzc3dvcmRSZXF1ZXN0GiMuc2Nhbml0LnYxLkNoYW5nZU15UGFzc3dvcmRSZXNwb25zZUIsWipzY2FuaXQubG9jYWwvc2Nhbml0L2dlbi9zY2FuaXQvdjE7c2Nhbml0djFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("ChVzY2FuaXQvdjEvdXNlcnMucHJvdG8SCXNjYW5pdC52MSLKAgoLVXNlckFjY291bnQSCgoCaWQYASABKAkSDwoHc3ViamVjdBgCIAEoCRIhCgRraW5kGAMgASgOMhMuc2Nhbml0LnYxLlVzZXJLaW5kEhQKDGRpc3BsYXlfbmFtZRgEIAEoCRINCgVlbWFpbBgFIAEoCRIMCgRyb2xlGAYgASgJEhAKCGRpc2FibGVkGAcgASgIEhwKFG11c3RfY2hhbmdlX3Bhc3N3b3JkGAggASgIEi4KCmNyZWF0ZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCmxhc3RfbG9naW4YCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhcKD2FjdGl2ZV9zZXNzaW9ucxgLIAEoBRIOCgZpc3N1ZXIYDCABKAkSDwoHcGVuZGluZxgNIAEoCCISChBMaXN0VXNlcnNSZXF1ZXN0IlQKEUxpc3RVc2Vyc1Jlc3BvbnNlEiUKBXVzZXJzGAEgAygLMhYuc2Nhbml0LnYxLlVzZXJBY2NvdW50EhgKEG9pZGNfcm9sZV9zb3VyY2UYAiABKAkiWAoRQ3JlYXRlVXNlclJlcXVlc3QSEAoIdXNlcm5hbWUYASABKAkSFAoMZGlzcGxheV9uYW1lGAIgASgJEg0KBWVtYWlsGAMgASgJEgwKBHJvbGUYBCABKAkiVQoSQ3JlYXRlVXNlclJlc3BvbnNlEiQKBHVzZXIYASABKAsyFi5zY2FuaXQudjEuVXNlckFjY291bnQSGQoRb25lX3RpbWVfcGFzc3dvcmQYAiABKAkiqQEKEVVwZGF0ZVVzZXJSZXF1ZXN0EgoKAmlkGAEgASgJEhEKBHJvbGUYAiABKAlIAIgBARIZCgxkaXNwbGF5X25hbWUYAyABKAlIAYgBARISCgVlbWFpbBgEIAEoCUgCiAEBEhUKCGRpc2FibGVkGAUgASgISAOIAQFCBwoFX3JvbGVCDwoNX2Rpc3BsYXlfbmFtZUIICgZfZW1haWxCCwoJX2Rpc2FibGVkIjoKElVwZGF0ZVVzZXJSZXNwb25zZRIkCgR1c2VyGAEgASgLMhYuc2Nhbml0LnYxLlVzZXJBY2NvdW50IiIKFFJlc2V0UGFzc3dvcmRSZXF1ZXN0EgoKAmlkGAEgASgJIjIKFVJlc2V0UGFzc3dvcmRSZXNwb25zZRIZChFvbmVfdGltZV9wYXNzd29yZBgBIAEoCSInChlSZXZva2VVc2VyU2Vzc2lvbnNSZXF1ZXN0EgoKAmlkGAEgASgJIjQKGlJldm9rZVVzZXJTZXNzaW9uc1Jlc3BvbnNlEhYKDnNlc3Npb25zX2VuZGVkGAEgASgFIh8KEURlbGV0ZVVzZXJSZXF1ZXN0EgoKAmlkGAEgASgJIhQKEkRlbGV0ZVVzZXJSZXNwb25zZSJJChdDaGFuZ2VNeVBhc3N3b3JkUmVxdWVzdBIYChBjdXJyZW50X3Bhc3N3b3JkGAEgASgJEhQKDG5ld19wYXNzd29yZBgCIAEoCSIaChhDaGFuZ2VNeVBhc3N3b3JkUmVzcG9uc2UqTgoIVXNlcktpbmQSGQoVVVNFUl9LSU5EX1VOU1BFQ0lGSUVEEAASEwoPVVNFUl9LSU5EX0xPQ0FMEAESEgoOVVNFUl9LSU5EX09JREMQAjLKBAoLVXNlclNlcnZpY2USRgoJTGlzdFVzZXJzEhsuc2Nhbml0LnYxLkxpc3RVc2Vyc1JlcXVlc3QaHC5zY2FuaXQudjEuTGlzdFVzZXJzUmVzcG9uc2USSQoKQ3JlYXRlVXNlchIcLnNjYW5pdC52MS5DcmVhdGVVc2VyUmVxdWVzdBodLnNjYW5pdC52MS5DcmVhdGVVc2VyUmVzcG9uc2USSQoKVXBkYXRlVXNlchIcLnNjYW5pdC52MS5VcGRhdGVVc2VyUmVxdWVzdBodLnNjYW5pdC52MS5VcGRhdGVVc2VyUmVzcG9uc2USUgoNUmVzZXRQYXNzd29yZBIfLnNjYW5pdC52MS5SZXNldFBhc3N3b3JkUmVxdWVzdBogLnNjYW5pdC52MS5SZXNldFBhc3N3b3JkUmVzcG9uc2USYQoSUmV2b2tlVXNlclNlc3Npb25zEiQuc2Nhbml0LnYxLlJldm9rZVVzZXJTZXNzaW9uc1JlcXVlc3QaJS5zY2FuaXQudjEuUmV2b2tlVXNlclNlc3Npb25zUmVzcG9uc2USSQoKRGVsZXRlVXNlchIcLnNjYW5pdC52MS5EZWxldGVVc2VyUmVxdWVzdBodLnNjYW5pdC52MS5EZWxldGVVc2VyUmVzcG9uc2USWwoQQ2hhbmdlTXlQYXNzd29yZBIiLnNjYW5pdC52MS5DaGFuZ2VNeVBhc3N3b3JkUmVxdWVzdBojLnNjYW5pdC52MS5DaGFuZ2VNeVBhc3N3b3JkUmVzcG9uc2VCLFoqc2Nhbml0LmxvY2FsL3NjYW5pdC9nZW4vc2Nhbml0L3YxO3NjYW5pdHYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message scanit.v1.UserAccount
@@ -46,7 +46,7 @@ export type UserAccount = Message<"scanit.v1.UserAccount"> & {
   email: string;
 
   /**
-   * viewer, operator or admin.
+   * viewer, operator or admin; empty while pending.
    *
    * @generated from field: string role = 6;
    */
@@ -89,6 +89,14 @@ export type UserAccount = Message<"scanit.v1.UserAccount"> & {
    * @generated from field: string issuer = 12;
    */
   issuer: string;
+
+  /**
+   * A single sign-on account waiting for an administrator's approval: it
+   * has no role and gets no session. Disabled as well: rejected.
+   *
+   * @generated from field: bool pending = 13;
+   */
+  pending: boolean;
 };
 
 /**
@@ -119,6 +127,15 @@ export type ListUsersResponse = Message<"scanit.v1.ListUsersResponse"> & {
    * @generated from field: repeated scanit.v1.UserAccount users = 1;
    */
   users: UserAccount[];
+
+  /**
+   * Who gives single sign-on accounts their role: "app" (an admin, here),
+   * "claim" (the identity provider, at each sign-in), or empty when single
+   * sign-on is off.
+   *
+   * @generated from field: string oidc_role_source = 2;
+   */
+  oidcRoleSource: string;
 };
 
 /**
@@ -438,9 +455,13 @@ export const UserService: GenService<{
     output: typeof CreateUserResponseSchema;
   },
   /**
-   * Changes the role, display name, e-mail or disabled state. Only the
-   * disabled state of a single sign-on account can change: the rest comes
-   * from the identity provider at each sign-in. admin.
+   * Changes the role, display name, e-mail or disabled state. The name and
+   * e-mail of a single sign-on account come from the identity provider at
+   * each sign-in. Its role is set here when roles are managed in scanit
+   * (oidc_role_source "app"): giving a role to a pending account approves
+   * it, disabling a pending account rejects it (it stays, disabled, so its
+   * owner cannot ask again). With "claim" only its disabled state can
+   * change. admin.
    *
    * @generated from rpc scanit.v1.UserService.UpdateUser
    */
