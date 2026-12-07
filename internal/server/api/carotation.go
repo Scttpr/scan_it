@@ -16,8 +16,11 @@ import (
 // poll (collectors.cert_ca_sha256 and trusted_ca_sha256).
 type CollectorCA struct {
 	ID, Name, Version string
+	Site              string // site name
 	LastSeen          *time.Time
-	CertNotAfter      *time.Time
+	// CertNotAfter is nil when the expiry is unknown (enrolled before it
+	// was recorded and not renewed since).
+	CertNotAfter *time.Time
 	// CertCA is the fingerprint of the CA that issued the certificate of the
 	// last call; empty when the collector has not polled since 0014.
 	CertCA []byte
@@ -36,25 +39,27 @@ type CollectorCA struct {
 func (c CollectorCA) Moved() bool { return c.OnActive && c.TrustsActive }
 
 // Blocks reports whether finishing the rotation now would cut the collector
-// off: it has not moved and still holds a certificate that has not expired.
+// off: it has not moved and still holds a certificate that has not expired,
+// or whose expiry is unknown (it may still be valid).
 func (c CollectorCA) Blocks(now time.Time) bool {
-	return !c.Moved() && c.CertNotAfter != nil && c.CertNotAfter.After(now)
+	return !c.Moved() && (c.CertNotAfter == nil || c.CertNotAfter.After(now))
 }
 
 // CollectorsCA lists the collectors that are not revoked with their
 // standing against the CA set.
 func CollectorsCA(ctx context.Context, pool *pgxpool.Pool, set *pki.Set) ([]CollectorCA, error) {
 	active := pki.Fingerprint(set.Active.Certificate())
-	rows, err := pool.Query(ctx, `select id, name, coalesce(version, ''), last_seen, cert_not_after,
-			cert_ca_sha256, coalesce(trusted_ca_sha256, '{}')
-		from collectors where revoked_at is null order by name, id`)
+	rows, err := pool.Query(ctx, `select c.id, c.name, s.name, coalesce(c.version, ''), c.last_seen, c.cert_not_after,
+			c.cert_ca_sha256, coalesce(c.trusted_ca_sha256, '{}')
+		from collectors c join sites s on s.id = c.site_id
+		where c.revoked_at is null order by s.name, c.name, c.id`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (CollectorCA, error) {
 		var c CollectorCA
 		var trusted [][]byte
-		if err := r.Scan(&c.ID, &c.Name, &c.Version, &c.LastSeen, &c.CertNotAfter, &c.CertCA, &trusted); err != nil {
+		if err := r.Scan(&c.ID, &c.Name, &c.Site, &c.Version, &c.LastSeen, &c.CertNotAfter, &c.CertCA, &trusted); err != nil {
 			return c, err
 		}
 		c.OnActive = bytes.Equal(c.CertCA, active)
