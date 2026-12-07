@@ -162,8 +162,8 @@ workarounds there:
 ## Known limits of this candidate
 
 Besides [limitations.md](limitations.md): the collector API address on the
-enrolment form is an assumption to check; an open zone group draws one box
-per zone again; single sign-on supports one identity provider and no
+enrolment form is an assumption to check; a large open zone group is shown
+on its own, without its edges to the rest of the site; single sign-on supports one identity provider and no
 back-channel logout; CA status and retention changes are in the CLI only.
 Windows and macOS binaries are built but untested: treat them as
 experimental.
