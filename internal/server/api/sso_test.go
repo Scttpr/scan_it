@@ -289,6 +289,89 @@ func TestSSORefusals(t *testing.T) {
 	}
 }
 
+// F-58: when the identity provider withdraws a person's role, the existing
+// account loses its sessions and known browsers, and the refusal is audited
+// with the stable identity (issuer, sub), not only the provider-chosen name.
+func TestSSORoleWithdrawnEndsSessions(t *testing.T) {
+	h, p := ssoHarness(t)
+	alice := h.anonymous()
+	if resp := ssoSignIn(t, h, p, alice, "/", nil); resp.StatusCode != http.StatusSeeOther || alice.me() == nil {
+		t.Fatalf("sign-in: %s", resp.Status)
+	}
+	p.Claims["groups"] = []any{"contractors"}
+	if resp := ssoSignIn(t, h, p, h.anonymous(), "/", nil); resp.Header.Get("Location") != "/?sso_error=denied" {
+		t.Fatalf("withdrawn role: %s", resp.Header.Get("Location"))
+	}
+	if alice.me() != nil {
+		t.Fatal("the session granted under the withdrawn role is still alive")
+	}
+	if h.count("audit_log where actor = 'oidc:alice' and action = 'oidc-role-withdrawn' and detail->>'role' = 'operator'") != 1 {
+		t.Fatal("withdrawal not audited")
+	}
+	if h.count(`audit_log where action = 'login' and detail->>'reason' = 'denied' and detail->>'issuer' = $1 and detail->>'sub' = 'u-alice'`, p.Issuer) != 1 {
+		t.Fatal("the refused sign-in must record issuer and sub")
+	}
+	// A namesake at the provider with no account: the audit actor says who
+	// the provider named, the detail who it really is.
+	p.Claims = map[string]any{"sub": "u-mallory", "preferred_username": "alice", "groups": []any{"contractors"}}
+	ssoSignIn(t, h, p, h.anonymous(), "/", nil)
+	if h.count(`audit_log where action = 'login' and detail->>'sub' = 'u-mallory'`) != 1 || h.count("audit_log where action = 'oidc-role-withdrawn'") != 1 {
+		t.Fatal("a namesake's refusal touched the existing account or was not recorded")
+	}
+}
+
+// F-59: the role refresh at sign-in takes the user administration lock and
+// knows about the last admin. Decision: the identity provider is
+// authoritative, so a demotion of the last admin applies (recovery is
+// `scanit-server admin create-user` on the server host), logged and
+// audited as such.
+func TestSSODemotionOfTheLastAdmin(t *testing.T) {
+	h, p := ssoHarness(t)
+	p.Claims["groups"] = []any{"scanit-admins"}
+	ssoSignIn(t, h, p, h.anonymous(), "/", nil)
+	if h.count("users where role = 'admin' and disabled_at is null") != 1 {
+		t.Fatal("setup: one admin")
+	}
+	p.Claims["groups"] = []any{"staff"}
+	if resp := ssoSignIn(t, h, p, h.anonymous(), "/", nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("demoted sign-in: %s", resp.Header.Get("Location"))
+	}
+	if h.count("users where subject = 'oidc:alice' and role = 'viewer'") != 1 {
+		t.Fatal("the demotion applies")
+	}
+	if h.count("audit_log where actor = 'oidc:alice' and action = 'oidc-last-admin-demoted'") != 1 {
+		t.Fatal("demotion of the last admin must be audited")
+	}
+}
+
+// F-59: with --local-login-admins-only, the last enabled local admin (the
+// break-glass account) cannot be disabled or deleted, even though SSO
+// admins remain.
+func TestLastLocalAdminKeptWithLocalAdminsOnly(t *testing.T) {
+	ctx := context.Background()
+	h, p := ssoHarness(t)
+	h.as("admin")
+	h.api.cfg.LocalAdminsOnly, h.api.sessions.LocalAdminsOnly = true, true
+	p.Claims["groups"] = []any{"scanit-admins"}
+	alice := h.anonymous()
+	ssoSignIn(t, h, p, alice, "/", nil)
+	local := userID(t, h, "local:test-admin")
+	if _, err := alice.Users.UpdateUser(ctx, connect.NewRequest(&scanitv1.UpdateUserRequest{Id: local, Disabled: ptr(true)})); code(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "local admin") {
+		t.Fatalf("disable the last local admin: %v", err)
+	}
+	if _, err := alice.Users.UpdateUser(ctx, connect.NewRequest(&scanitv1.UpdateUserRequest{Id: local, Role: ptr("operator")})); code(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("demote the last local admin: %v", err)
+	}
+	if _, err := alice.Users.DeleteUser(ctx, connect.NewRequest(&scanitv1.DeleteUserRequest{Id: local})); code(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("delete the last local admin: %v", err)
+	}
+	// Without the flag, SSO admins count.
+	h.api.cfg.LocalAdminsOnly = false
+	if _, err := alice.Users.UpdateUser(ctx, connect.NewRequest(&scanitv1.UpdateUserRequest{Id: local, Disabled: ptr(true)})); err != nil {
+		t.Fatalf("without the flag: %v", err)
+	}
+}
+
 func TestSSOOffAndThrottled(t *testing.T) {
 	h := newHarness(t, Config{})
 	c := h.anonymous()

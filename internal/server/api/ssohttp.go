@@ -114,8 +114,25 @@ func (a *API) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, sso.ErrNoRole):
 			code, actor = "denied", auth.OIDCSubject(res.Identity.Name)
 		}
+		detail := map[string]any{"reason": code, "remote": ip}
+		if res.Identity.Issuer != "" {
+			// The stable identity: the name is the provider's choice and
+			// may belong to someone else's account (F-58).
+			detail["issuer"], detail["sub"] = res.Identity.Issuer, res.Identity.Subject
+		}
+		if code == "denied" {
+			// The provider withdrew the role: what an existing account was
+			// granted under its old role ends now.
+			subject, werr := auth.WithdrawOIDC(ctx, a.pool, res.Identity)
+			if werr != nil {
+				a.log.ErrorContext(ctx, "single sign-on: ending the sessions of a withdrawn account failed", "error", werr)
+			}
+			if subject != "" {
+				actor = subject
+			}
+		}
 		a.log.WarnContext(ctx, "single sign-on refused", "reason", code, "error", err)
-		a.ssoAudit(ctx, actor, map[string]any{"reason": code, "remote": ip})
+		a.ssoAudit(ctx, actor, detail)
 		ssoFail(w, r, code)
 		return
 	}
