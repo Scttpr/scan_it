@@ -88,7 +88,9 @@ export function UsersTab({ me }: { me: User }) {
             A <b className="font-medium text-fg">local</b> account has a scanit password. A{' '}
             <b className="font-medium text-fg">single sign-on</b> account signs in through your identity
             provider, which decides its role at each sign-in. Disabling an account keeps its owner out at
-            once, single sign-on included. Every change here is recorded in the audit log.
+            once, single sign-on included. Deleting a single sign-on account does not ban its owner: their
+            next sign-in creates it again, so disable it instead. Every change here is recorded in the audit
+            log.
           </p>
         </div>
         <Button ref={newButton} size="sm" variant="primary" onClick={() => setCreating(true)}>
@@ -338,7 +340,7 @@ export function UsersTab({ me }: { me: User }) {
         title={`Delete ${target?.subject ?? ''}?`}
         description={
           target?.kind === UserKind.OIDC
-            ? 'The account, its sessions and its saved state are removed; the audit log keeps its name. A single sign-on account is created again at its next sign-in: disable it instead to keep its owner out.'
+            ? 'The account, its sessions and its saved state are removed; the audit log keeps its name. Deleting does not ban this person: a single sign-on account is created again at its next sign-in. Disable it instead to keep its owner out.'
             : 'The account, its sessions and its saved state are removed; the audit log keeps its name. This cannot be undone.'
         }
         confirmLabel="Delete account"

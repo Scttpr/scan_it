@@ -334,8 +334,9 @@ func (s Sessions) Lookup(ctx context.Context, pool *pgxpool.Pool, token string) 
 			case when u.issuer is null then 'local' else 'oidc' end, s.last_used
 		from sessions s join users u on u.id = s.user_id
 		where s.id_hash = $1 and s.revoked_at is null and s.expires_at > now() and s.last_used > now() - $2::interval
-			and u.disabled_at is null`,
-		hashToken(token), s.Idle).Scan(&u.ID, &u.Subject, &u.Email, &u.Role, &u.DisplayName, &u.MustChangePassword, &u.Kind, &lastUsed)
+			and u.disabled_at is null
+			and (not $3 or u.issuer is not null or u.role = 'admin')`, // LocalAdminsOnly also ends sessions opened before it
+		hashToken(token), s.Idle, s.LocalAdminsOnly).Scan(&u.ID, &u.Subject, &u.Email, &u.Role, &u.DisplayName, &u.MustChangePassword, &u.Kind, &lastUsed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNoSession
 	}

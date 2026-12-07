@@ -11,6 +11,24 @@ import (
 	"scanit.local/scanit/internal/server/auth"
 )
 
+// With --local-login-admins-only, a session a local non-admin opened before
+// the flag was set no longer works; local admins and SSO accounts keep
+// theirs.
+func TestLocalAdminsOnlyEndsLocalNonAdminSessions(t *testing.T) {
+	h := newHarness(t, Config{})
+	admin, viewer := h.as("admin"), h.as("viewer")
+	if viewer.me() == nil {
+		t.Fatal("setup")
+	}
+	h.api.cfg.LocalAdminsOnly, h.api.sessions.LocalAdminsOnly = true, true
+	if viewer.me() != nil {
+		t.Fatal("a local non-admin session survived --local-login-admins-only")
+	}
+	if admin.me() == nil {
+		t.Fatal("the local admin's session must stay")
+	}
+}
+
 // F-60: the acting admin is checked again under the user administration
 // lock: an admin disabled or demoted while its request waited for the lock
 // cannot complete it, and in particular cannot enable itself again.
