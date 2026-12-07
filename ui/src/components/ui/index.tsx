@@ -665,13 +665,23 @@ export function Banner({
 
 // ---------------------------------------------------------------------------- misc
 
-export function CopyButton({ value, label = 'Copy' }: { value: string; label?: string }) {
+export function CopyButton({
+  value,
+  label = 'Copy',
+  srLabel,
+}: {
+  value: string;
+  label?: string;
+  /** What is copied, said after the label to tell several copy buttons apart ("the command for x"). */
+  srLabel?: string;
+}) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   return (
     <Button
       size="sm"
+      aria-label={srLabel ? `${copied ? 'Copied' : label} ${srLabel}` : undefined}
       onClick={() => {
         void navigator.clipboard?.writeText(value).then(
           () => {

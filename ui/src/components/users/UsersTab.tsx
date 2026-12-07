@@ -571,12 +571,17 @@ function OneTimePasswordDialog({
       }
     >
       {secret && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="sr-only">One-time password:</span>
-          <code className="rounded-md bg-surface-2 px-2.5 py-1.5 font-mono text-base tracking-wide select-all">
-            {secret.password}
-          </code>
-          <CopyButton value={secret.password} label="Copy password" />
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="sr-only">One-time password:</span>
+            <code className="rounded-md border border-border bg-surface-2 px-3 py-2 font-mono text-xl tracking-wider break-all select-all">
+              {secret.password}
+            </code>
+            <CopyButton value={secret.password} label="Copy password" />
+          </div>
+          <p className="text-sm font-medium">
+            Copy it now: it cannot be shown again once this dialog is closed.
+          </p>
         </div>
       )}
     </Dialog>

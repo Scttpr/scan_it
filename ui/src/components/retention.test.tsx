@@ -19,7 +19,7 @@ describe('retention in Admin', () => {
     expect(obs).toHaveTextContent('18,204 rows');
     expect(obs).toHaveTextContent('1 monthly partition');
     expect(within(table).getAllByRole('row')).toHaveLength(28); // header and 27 classes
-    expect(screen.getByText('scanit-server admin retention set CLASS DAYS')).toBeInTheDocument();
+    expect(screen.getByText('scanit-server admin retention set CLASS PERIOD')).toBeInTheDocument();
   });
 
   it('is an admin tab only', async () => {
