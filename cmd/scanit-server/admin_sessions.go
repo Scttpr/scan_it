@@ -6,12 +6,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"runtime/debug"
 	"strings"
 	"text/tabwriter"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"scanit.local/scanit/internal/server/auth"
@@ -57,6 +59,29 @@ var descriptions = map[string]string{
 
 // helpRequested reports whether err is the flag package's -h/-help result.
 func helpRequested(err error) bool { return errors.Is(err, flag.ErrHelp) }
+
+// helpOut receives the usage printed for -h, --help and help.
+var helpOut io.Writer = os.Stdout
+
+// isHelp reports whether a subcommand argument asks for the usage.
+func isHelp(arg string) bool { return arg == "-h" || arg == "--help" || arg == "-help" || arg == "help" }
+
+// showUsage prints a usage text for an explicit help request; main then
+// exits 0 without an error message.
+func showUsage(text string) error {
+	fmt.Fprintln(helpOut, strings.TrimRight(text, "\n"))
+	return flag.ErrHelp
+}
+
+// parseUUID checks an id given on the command line before it reaches the
+// database, so a typo is reported plainly rather than as a SQL error.
+func parseUUID(what, s string) (string, error) {
+	u, err := uuid.Parse(s)
+	if err != nil || len(s) != 36 {
+		return "", fmt.Errorf("%s %q is not a valid id (expected a UUID such as 0b5f6c1e-8a43-4d2e-9a77-2f0c9d1e4b6a)", what, s)
+	}
+	return u.String(), nil
+}
 
 func cmdListSessions(ctx context.Context, args []string) error {
 	c := newFlags("admin list-sessions")

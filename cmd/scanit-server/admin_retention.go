@@ -41,6 +41,9 @@ func cmdRetention(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return errors.New(retentionUsage)
 	}
+	if isHelp(args[0]) {
+		return showUsage(retentionUsage)
+	}
 	switch args[0] {
 	case "list":
 		c := newFlags("admin retention list")
@@ -116,6 +119,9 @@ func printRetention(out io.Writer, list []tasks.RetentionStatus) error {
 // evidence. Dry run unless --yes; an executed purge is audited (actor "cli",
 // the counts only, never a deleted value).
 func cmdPurge(ctx context.Context, args []string) error {
+	if len(args) > 0 && isHelp(args[0]) {
+		return showUsage(purgeUsage)
+	}
 	if len(args) == 0 || (args[0] != "collector" && args[0] != "device") {
 		return errors.New(purgeUsage)
 	}
@@ -138,6 +144,13 @@ func cmdPurge(ctx context.Context, args []string) error {
 	}
 	if *yes && *dryRun {
 		return errors.New("--yes and --dry-run exclude each other")
+	}
+	if what == "device" {
+		id, err := parseUUID("device", pos[0])
+		if err != nil {
+			return err
+		}
+		pos[0] = id
 	}
 	pool, err := c.open(ctx)
 	if err != nil {
