@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -275,4 +277,115 @@ func TestActiveJobsNeedAnOpenWindow(t *testing.T) {
 		t.Fatalf("unspecified requirement: %v", err)
 	}
 	_ = future
+}
+
+// Concurrent creations cannot exceed MaxWindowsPerSite: the count is taken
+// under a lock on the site.
+func TestWindowLimitHoldsUnderConcurrency(t *testing.T) {
+	h := newHarness(t, Config{})
+	ctx := context.Background()
+	admin := h.as("admin")
+	s := h.site(admin)
+	prev := MaxWindowsPerSite
+	MaxWindowsPerSite = 3
+	t.Cleanup(func() { MaxWindowsPerSite = prev })
+	now := time.Now()
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range 20 {
+		wg.Go(func() {
+			<-start
+			_, _ = admin.Maint.UpsertMaintenanceWindow(ctx, connect.NewRequest(&scanitv1.UpsertMaintenanceWindowRequest{
+				Window: oneOff(s.id, "", "w", now.Add(time.Duration(i)*time.Hour), now.Add(time.Duration(i+1)*time.Hour)),
+			}))
+		})
+	}
+	close(start)
+	wg.Wait()
+	if n := h.count("maintenance_windows where site_id = $1", s.id); n != 3 {
+		t.Fatalf("%d windows, want the limit of 3", n)
+	}
+}
+
+// F-55: an OT zone that requires a window, nested inside an IT zone that
+// does not, cannot be scanned outside its windows by the IT zone's
+// collector: not at CreateJob, not at hand-out, and the collector receives
+// the OT zone's range and windows to enforce the rule again. The OT zone's
+// denied subnets apply to the IT collector too.
+func TestNestedWindowedZoneCannotBeScannedThroughOuterZone(t *testing.T) {
+	h := newHarness(t, Config{})
+	ctx := context.Background()
+	admin, operator := h.as("admin"), h.as("operator")
+	s := h.site(admin) // office: 10.10.0.0/16, opted in 10.10.0.0/20, no window needed
+	z, err := admin.Admin.UpsertZone(ctx, connect.NewRequest(&scanitv1.UpsertZoneRequest{Zone: &scanitv1.Zone{
+		SiteId: s.id, Name: "press-line", Kind: scanitv1.ZoneKind_ZONE_KIND_OT, PurdueLevel: 1, Cidrs: []string{"10.10.2.0/24"},
+	}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ot := z.Msg.GetZone().GetId()
+	h.exec("update zones set denied_cidrs = '{10.10.2.128/25}' where id = $1", ot)
+	office := h.enrol(admin, s.id, s.office, "it-scanner")
+	create := func(target string) (string, error) {
+		r, err := operator.Admin.CreateJob(ctx, connect.NewRequest(&scanitv1.CreateJobRequest{CollectorId: office.id, Job: nmapJob(target)}))
+		if err != nil {
+			return "", err
+		}
+		return r.Msg.GetJobId(), nil
+	}
+	if _, err := create("10.10.1.5"); err != nil {
+		t.Fatalf("IT target: %v", err)
+	}
+	if _, err := create("10.10.2.5"); code(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), `"press-line"`) {
+		t.Fatalf("OT target with no window: %v", err)
+	}
+	if _, err := create("10.10.0.0/22"); code(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("wide target covering the OT range: %v", err)
+	}
+	if _, err := create("10.10.2.200"); code(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "denied subnet") {
+		t.Fatalf("OT denied subnet: %v", err)
+	}
+	now := time.Now()
+	w, err := admin.Maint.UpsertMaintenanceWindow(ctx, connect.NewRequest(&scanitv1.UpsertMaintenanceWindowRequest{
+		Window: oneOff(s.id, ot, "press stop", now.Add(-time.Hour), now.Add(time.Hour)),
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := create("10.10.2.5")
+	if err != nil {
+		t.Fatalf("OT window open: %v", err)
+	}
+	// The window closes before hand-out: refused.
+	if _, err := admin.Maint.DeleteMaintenanceWindow(ctx, connect.NewRequest(&scanitv1.DeleteMaintenanceWindowRequest{Id: w.Msg.GetWindow().GetId()})); err != nil {
+		t.Fatal(err)
+	}
+	r, err := office.rpc.PollJobs(ctx, connect.NewRequest(&scanitv1.PollJobsRequest{Version: "test"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, j := range r.Msg.GetJobs() {
+		if j.GetId() == job {
+			t.Fatal("OT job handed out with the OT window closed")
+		}
+	}
+	if st := h.str("select status from jobs where id = $1", job); st != "rejected" {
+		t.Fatalf("status %s", st)
+	}
+	// The collector's policy carries the OT range, with no occurrence, and
+	// the OT zone's denied subnet.
+	p := r.Msg.GetPolicy()
+	if p.GetActiveRequiresWindow() {
+		t.Fatal("the IT zone itself does not require a window")
+	}
+	wr := p.GetWindowedRanges()
+	if len(wr) != 1 || wr[0].GetZoneName() != "press-line" || len(wr[0].GetCidrs()) != 1 || wr[0].GetCidrs()[0] != "10.10.2.0/24" || len(wr[0].GetActiveWindows()) != 0 {
+		t.Fatalf("windowed ranges %v", wr)
+	}
+	if !slices.Contains(p.GetDeniedCidrs(), "10.10.2.128/25") {
+		t.Fatalf("denied %v", p.GetDeniedCidrs())
+	}
+	if st := r.Msg.GetServerTime(); st == nil || st.AsTime().Sub(now).Abs() > time.Minute {
+		t.Fatalf("server_time %v", st)
+	}
 }

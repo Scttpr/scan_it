@@ -23,8 +23,8 @@ type maintenanceService struct{ a *API }
 // requiresWindowExpr is a zone's effective requirement: explicit, or by kind.
 const requiresWindowExpr = `coalesce(active_requires_window, kind = 'ot')`
 
-// MaxWindowsPerSite bounds the windows of one site.
-const MaxWindowsPerSite = 500
+// MaxWindowsPerSite bounds the windows of one site (a variable for tests).
+var MaxWindowsPerSite = 500
 
 const windowColumns = `id, site_id, coalesce(zone_id::text, ''), label, days, coalesce(start_minute, 0),
 	coalesce(duration_minutes, 0), coalesce(time_zone, ''), starts_at, ends_at, created_by, created_at, updated_at`
@@ -247,6 +247,10 @@ func (s maintenanceService) UpsertMaintenanceWindow(ctx context.Context, req *co
 		var site string
 		if id == "" {
 			if site, err = parseID("window.site_id", m.GetSiteId()); err != nil {
+				return err
+			}
+			// Serialise window creation per site so the count holds.
+			if _, err := tx.Exec(ctx, "select 1 from sites where id = $1 for no key update", site); err != nil {
 				return err
 			}
 			var n int

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -61,6 +62,20 @@ func randIndex(n int) int {
 // signs in: the identity provider vouched for the person, scanit refuses.
 var ErrAccountDisabled = errors.New("account disabled")
 
+// UserAdminLock is the advisory lock that serialises changes to accounts'
+// roles and states (user administration, and the role refresh of a single
+// sign-on), so the last-admin rule cannot be raced.
+const UserAdminLock = 7226013
+
+// OtherEnabledAdmins counts the enabled admins other than the account id,
+// only local ones when localOnly. Called with UserAdminLock held.
+func OtherEnabledAdmins(ctx context.Context, tx pgx.Tx, id string, localOnly bool) (int, error) {
+	var n int
+	err := tx.QueryRow(ctx, `select count(*) from users where role = 'admin' and disabled_at is null and id <> $1
+		and (not $2 or issuer is null)`, id, localOnly).Scan(&n)
+	return n, err
+}
+
 // OIDCIdentity is what a verified ID token says about a person.
 type OIDCIdentity struct {
 	Issuer  string // iss
@@ -112,6 +127,10 @@ func (s Sessions) LoginOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIden
 		return "", time.Time{}, "", fmt.Errorf("begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	// Taken before any row lock, in the same order as user administration.
+	if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock($1)", UserAdminLock); err != nil {
+		return "", time.Time{}, "", fmt.Errorf("lock: %w", err)
+	}
 	var userID, subject, oldRole string
 	var disabled bool
 	err = tx.QueryRow(ctx, `select id, subject, role, disabled_at is not null from users
@@ -143,6 +162,24 @@ func (s Sessions) LoginOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIden
 		}
 		return "", time.Time{}, subject, ErrAccountDisabled
 	default:
+		if oldRole == RoleAdmin && role != RoleAdmin {
+			// The identity provider is authoritative: the demotion of the
+			// last enabled admin applies (keeping admin rights the provider
+			// withdrew is the greater risk; `scanit-server admin
+			// create-user` on the server host recovers), loudly (F-59).
+			others, err := OtherEnabledAdmins(ctx, tx, userID, false)
+			if err != nil {
+				return "", time.Time{}, "", fmt.Errorf("count admins: %w", err)
+			}
+			if others == 0 {
+				slog.WarnContext(ctx, "the identity provider demoted the last enabled admin: no admin is left; create one with `scanit-server admin create-user`",
+					"subject", subject, "role", role)
+				if _, err := tx.Exec(ctx, `insert into audit_log (actor, action, target, detail) values ($1, 'oidc-last-admin-demoted', $1, $2)`,
+					subject, map[string]any{"from": oldRole, "to": role}); err != nil {
+					return "", time.Time{}, "", fmt.Errorf("audit: %w", err)
+				}
+			}
+		}
 		if _, err := tx.Exec(ctx, "update users set email = $2, display_name = $3, role = $4 where id = $1",
 			userID, id.Email, id.DisplayName, role); err != nil {
 			return "", time.Time{}, "", fmt.Errorf("refresh user: %w", err)
@@ -167,6 +204,46 @@ func (s Sessions) LoginOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIden
 		return "", time.Time{}, "", fmt.Errorf("commit: %w", err)
 	}
 	return token, expires, subject, nil
+}
+
+// WithdrawOIDC handles a person the identity provider authenticated but no
+// longer maps to a role (F-58): an existing account for (issuer, sub) loses
+// its sessions and known browsers, and the withdrawal is audited. The
+// account itself stays (its role column keeps the last granted role; the
+// next sign-in is refused again unless the provider grants a role). It
+// returns the account's subject, empty when there is none.
+func WithdrawOIDC(ctx context.Context, pool *pgxpool.Pool, id OIDCIdentity) (string, error) {
+	if id.Issuer == "" || id.Subject == "" {
+		return "", nil
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return "", fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock($1)", UserAdminLock); err != nil {
+		return "", fmt.Errorf("lock: %w", err)
+	}
+	var userID, subject, role string
+	err = tx.QueryRow(ctx, "select id, subject, role from users where issuer = $1 and oidc_subject = $2 for update",
+		id.Issuer, id.Subject).Scan(&userID, &subject, &role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("look up user: %w", err)
+	}
+	if err := RevokeUser(ctx, tx, userID); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, `insert into audit_log (actor, action, target, detail) values ($1, 'oidc-role-withdrawn', $1, $2)`,
+		subject, map[string]any{"role": role, "issuer": id.Issuer, "sub": id.Subject}); err != nil {
+		return "", fmt.Errorf("audit: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("commit: %w", err)
+	}
+	return subject, nil
 }
 
 // freeOIDCSubject returns oidc:<name> for a new account, or, when another

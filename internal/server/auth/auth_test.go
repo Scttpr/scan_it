@@ -1,10 +1,75 @@
 package auth
 
 import (
+	"context"
+	"errors"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+// F-56: Begin counts the attempt before it is evaluated, so concurrent
+// attempts cannot all pass the check before any of them is counted.
+func TestBackoffBeginIsAtomic(t *testing.T) {
+	b := &Backoff{Free: 3, Base: time.Minute, Max: time.Hour}
+	var admitted atomic.Int32
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for range 60 {
+		wg.Go(func() {
+			<-start
+			if b.Begin("k") == 0 {
+				admitted.Add(1)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	if n := admitted.Load(); n != 4 {
+		t.Fatalf("%d attempts admitted, want the 3 free ones and 1 more", n)
+	}
+	// Undo takes back an attempt that turned out not to be a failure.
+	u := &Backoff{Free: 1, Base: time.Minute, Max: time.Hour}
+	u.Begin("k")
+	u.Begin("k")
+	if u.Wait("k") == 0 {
+		t.Fatal("second counted attempt must delay")
+	}
+	u.Undo("k")
+	if u.Wait("k") != 0 {
+		t.Fatal("undone attempt must lift the delay it caused")
+	}
+	u.Undo("k")
+	u.Undo("k") // never below zero
+	if u.Begin("k") != 0 || u.Wait("k") != 0 {
+		t.Fatal("one free attempt after undoing everything")
+	}
+}
+
+// F-56: waiting for a hashing slot respects the request context.
+func TestVerifyPasswordContextGivesUpWhenBusy(t *testing.T) {
+	h, err := HashPassword("correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range cap(hashSlots) {
+		hashSlots <- struct{}{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	ok, err := VerifyPasswordContext(ctx, h, "correct horse battery")
+	for range cap(hashSlots) {
+		<-hashSlots
+	}
+	if ok || !errors.Is(err, ErrBusy) {
+		t.Fatalf("ok=%v err=%v, want ErrBusy", ok, err)
+	}
+	if ok, err := VerifyPasswordContext(context.Background(), h, "correct horse battery"); !ok || err != nil {
+		t.Fatalf("free slots: ok=%v err=%v", ok, err)
+	}
+}
 
 func TestPasswordHash(t *testing.T) {
 	h, err := HashPassword("correct horse battery")

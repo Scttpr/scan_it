@@ -227,6 +227,68 @@ func TestInterruptedRotationIsCompleted(t *testing.T) {
 	})
 }
 
+// F-57: `admin ca rotate --revoke-old` killed after the rotation was
+// committed and before the old CA was retired must not recover as a planned
+// rotation: the suspected-compromised CA would stay trusted for client
+// certificates and keep signing the server certificate.
+func TestInterruptedEmergencyRotationStillRetires(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		steps int // after the marker and the staging: renames done before the crash
+	}{{"committed, no rename", 0}, {"after the old key moved", 1}, {"after both renames", 4}} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			a, err := OpenAuthority(dir, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			compromised := a.Current().Active
+			cert := issue(t, compromised)
+			// What Rotate(Emergency, Archive) does up to the crash point.
+			if err := markEmergency(dir, true); err != nil {
+				t.Fatal(err)
+			}
+			if err := stageNext(dir, "scanit internal CA (emergency)"); err != nil {
+				t.Fatal(err)
+			}
+			renames := [][2]string{{caKeyFile, prevKeyFile}, {caCertFile, prevCertFile}, {nextCertFile, caCertFile}, {nextKeyFile, caKeyFile}}
+			for _, r := range renames[:tc.steps] {
+				if err := os.Rename(filepath.Join(dir, r[0]), filepath.Join(dir, r[1])); err != nil {
+					t.Fatal(err)
+				}
+			}
+			set := open(t, dir).Current() // the server restarts
+			if set.Previous != nil || set.Active.FingerprintHex() == compromised.FingerprintHex() || set.ServerSigner() != set.Active {
+				t.Fatal("the interrupted emergency rotation left the old CA in place")
+			}
+			if _, err := set.VerifyClient(cert, time.Now()); !errors.Is(err, ErrRetiredCA) {
+				t.Fatalf("certificate of the compromised CA: %v", err)
+			}
+			if exists(dir, emergencyFile) || exists(dir, prevKeyFile) || exists(dir, prevCertFile) {
+				t.Fatal("marker or previous CA left behind")
+			}
+			if !exists(dir, filepath.Join(retiredDir, compromised.FingerprintHex()+".key")) {
+				t.Fatal("--archive asked for the key to be kept")
+			}
+		})
+	}
+	t.Run("not committed", func(t *testing.T) {
+		dir := t.TempDir()
+		a, _ := OpenAuthority(dir, true)
+		old := a.Current().Active.FingerprintHex()
+		if err := markEmergency(dir, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, nextCertFile), []byte("partial"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		set := open(t, dir).Current()
+		if set.Previous != nil || set.Active.FingerprintHex() != old || exists(dir, emergencyFile) {
+			t.Fatal("an uncommitted emergency rotation is discarded, marker included")
+		}
+	})
+}
+
 func TestServerCertFollowsSigner(t *testing.T) {
 	dir := t.TempDir()
 	a, err := OpenAuthority(dir, true)

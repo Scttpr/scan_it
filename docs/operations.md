@@ -43,16 +43,30 @@ the admin who made it.
 - **What ends sessions.** A role change, a disable and a password reset end
   every session of the account and forget its known browsers. Changing
   one's own password ends one's other sessions.
-- **Safety rules.** An admin cannot demote, disable, delete or reset their
-  own account, and nobody can demote, disable or delete the last active
-  admin: make another account admin first.
+- **Safety rules.** An admin cannot demote, disable, enable, delete or
+  reset their own account, and nobody can demote, disable or delete the
+  last active admin: make another account admin first. With
+  `--local-login-admins-only`, the last enabled local admin (the
+  break-glass account) is kept the same way, even when single sign-on
+  admins exist. An admin disabled or demoted while a change of theirs is
+  in progress cannot complete it.
 - **Single sign-on accounts** are created at their first sign-in. Their
   role, name and e-mail come from the identity provider at every sign-in,
   so they cannot be edited here, and they have no scanit password. Disable
-  such an account to keep its owner out whatever the provider says;
-  deleting it only lasts until their next sign-in. Removing someone at the
-  provider does not end a scanit session already open: disable the
-  account or sign it out everywhere as well.
+  such an account to keep its owner out whatever the provider says.
+  Deleting it is no ban: the next sign-in creates it again. Removing
+  someone at the provider does not end a scanit session already open:
+  disable the account or sign it out everywhere as well. When the provider
+  still authenticates the person but no rule grants a role any more, their
+  next sign-in attempt is refused and ends the sessions of the existing
+  account (audit `oidc-role-withdrawn`).
+- **The provider demotes the last admin.** The provider is authoritative:
+  the demotion applies even when it leaves no enabled admin. The server
+  logs a warning and audits `oidc-last-admin-demoted`. Recover with
+  `admin create-user` on the server host (below).
+- **`--local-login-admins-only`** also ends sessions that local accounts
+  other than admins opened before the flag was set: they stop working at
+  their next request.
 - **Locked out.** If no admin can sign in (forgotten password, provider
   down with `--local-login-admins-only`), run
   `scanit-server admin create-user --username <admin> --role admin` on the
@@ -159,7 +173,12 @@ or an operator confirms it.
 In a zone that requires one (by default every OT zone), active jobs (nmap
 scans, SNMP walks) are created, handed out and run only while a
 maintenance window is open; the collector stops a job still running when
-the window closes. The rule and its limits: [ot-safety.md](ot-safety.md#maintenance-windows).
+the window closes. The windows of every zone whose ranges overlap a
+target apply, so a zone nested in another one cannot be scanned around
+its windows through the outer zone's collector. A collector whose clock
+is more than two minutes from the server's refuses such jobs and logs
+why: synchronise both with NTP. The rule and its limits:
+[ot-safety.md](ot-safety.md#maintenance-windows).
 
 Manage windows in the web app (Administration, Sites and zones, Maintenance
 windows: admin role; the state of each zone is visible to every role in the
@@ -324,7 +343,11 @@ from the server.
    refuses every certificate the old CAs issued and presents a server
    certificate from the new CA. Keys of the retired CAs are deleted; with
    `--archive-old-key` they are kept in `ca-retired/` for forensics (move
-   them off the server). The command prints the new fingerprint.
+   them off the server). The command prints the new fingerprint. If the
+   command is interrupted (killed, host restart), the next server start or
+   `admin ca` command completes it, retirement included: a `ca-emergency`
+   marker in the data directory records that the old CA must go. Check
+   with `admin ca status` that no previous CA is listed.
 3. For each collector, with a new token:
 
    ```sh

@@ -346,6 +346,34 @@ are marked **Upgrade**.
 
 ### Security
 
+- F-55 (high: maintenance window bypassed through an overlapping zone)
+  fixed. For an active job, the window rule of every zone whose CIDRs
+  overlap a target applies, at `CreateJob`, at hand-out and on the
+  collector, and the effective window is their intersection. The collector
+  receives the windowed zones its opt-in reaches
+  (`Policy.windowed_ranges`). Denied subnets of every zone apply as well.
+  **Upgrade**: a collector older than the server ignores
+  `windowed_ranges`; only the server enforces the rule for it until it is
+  upgraded.
+- F-56: concurrent wrong passwords (password change and sign-in) are
+  counted before the slow hash, so a burst no longer bypasses the back-off.
+  Waiting for a hashing slot respects the request deadline.
+- F-57: an interrupted `admin ca rotate --revoke-old` still retires the old
+  CA when it is recovered (`ca-emergency` marker).
+- F-58: when the identity provider withdraws a person's role, the existing
+  account's sessions end. Refused single sign-ons record issuer and sub.
+- F-59: the role refresh at single sign-on takes the user-administration
+  lock; a demotion of the last admin by the provider applies and is audited
+  (`oidc-last-admin-demoted`). With `--local-login-admins-only`, the last
+  enabled local admin cannot be disabled, demoted or deleted.
+- F-60: user administration re-checks the acting admin under the lock; an
+  admin cannot enable their own account.
+- F-61: `PollJobsResponse.server_time`, and a collector whose clock is more
+  than the 2-minute window margin from the server's refuses active jobs
+  under a window. The maintenance-window limit per site holds under
+  concurrent creations. `--local-login-admins-only` ends sessions that
+  local non-admins opened before it was set. The Users page states that
+  deleting a single sign-on account is no ban.
 - F-41 (high: a host agent adopting another device) fixed: an agent
   sighting that names another device by a MAC, address or name is queued,
   never applied, at binding and afterwards; an `agent_id` identifier is

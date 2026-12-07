@@ -609,6 +609,34 @@ func TestPolicyChangeStopsRunningJob(t *testing.T) {
 	}
 }
 
+// A collector whose clock is off from the server's by more than the window
+// margin refuses active jobs under a maintenance window and logs why; a job
+// no window applies to still runs.
+func TestClockSkewRefusesWindowedJob(t *testing.T) {
+	f := newFakeServer(t, tls.VersionTLS13)
+	now := time.Now()
+	f.policy = &scanitv1.Policy{
+		AllowedCidrs: []string{"10.0.0.0/8"},
+		WindowedRanges: []*scanitv1.WindowedRange{{ZoneName: "press", Cidrs: []string{"10.1.2.0/24"},
+			ActiveWindows: []*scanitv1.ActiveWindow{{Start: timestamppb.New(now.Add(-time.Hour)), End: timestamppb.New(now.Add(time.Hour))}}}},
+	}
+	f.clockOffset = -10 * time.Minute
+	h := newHarness(t, f)
+	ad := &stub{kinds: allKinds, run: emitN(1)}
+	f.enqueue(nmapJob("windowed", "10.1.2.3"), nmapJob("free", "10.1.3.3"))
+	h.start(ad, localPolicy, nil)
+	reports := h.waitReports("windowed", "free")
+	if r := reports["windowed"]; r.GetStatus() != scanitv1.JobStatus_JOB_STATUS_REJECTED || !strings.Contains(r.GetError(), "clock") {
+		t.Errorf("windowed: %v", r)
+	}
+	if r := reports["free"]; r.GetStatus() != scanitv1.JobStatus_JOB_STATUS_SUCCEEDED {
+		t.Errorf("free: %v", r)
+	}
+	if !strings.Contains(h.logs.String(), "clock differs from the server") {
+		t.Error("skew not logged")
+	}
+}
+
 func TestRetrySameBatchThenSucceed(t *testing.T) {
 	f := newFakeServer(t, tls.VersionTLS13)
 	f.policy = openPolicy
