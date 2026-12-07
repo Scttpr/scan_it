@@ -397,6 +397,20 @@ open; P-13 matters now that any collector can rewrite shared enrichment
 
 ## Code review status
 
+**Summary for the release candidate (2026-12-07).** Five internal reviews
+and a review of the features added since (maintenance windows, single
+sign-on, user administration, CA rotation) produced findings F-01 to
+F-61; F-62 was found by the security fix team afterwards. No critical or high finding is known to be open:
+the two recent high ones, F-41 (host agent adopting another device) and
+F-55 (maintenance window bypassed through an overlapping zone), are fixed
+with regression tests. Every fix made after the fifth review (F-41 to
+F-45, F-49 to F-52, F-55 to F-62) awaits verification by the security
+team. F-53 is fixed in the workflow but takes effect only once a
+maintainer protects the `release` environment. Accepted and documented:
+F-46, F-47, F-54; F-48 is narrowed with an accepted residual. **There has
+been no independent external security review**; the internal reviews do
+not count as one. The detail follows.
+
 Fifth and closing review, of a snapshot of the tree taken on 2026-12-05 at
 15:07, when it compiled and passed `go vet` (the teams kept working during
 the review). Findings name the file and the function, not a line. Every
@@ -453,14 +467,15 @@ workstation or mobile conversation for a viewer, including when negated
 
 Severity is the security team's estimate for a deployment as documented.
 
-Where they stand for the first release candidate (2026-12-06):
+Where they stand for the first release candidate (2026-12-07):
 
 - **Fixed by the teams, with regression tests in the repository, not yet
   verified by the security team:** F-41 (high), F-42, F-43, F-44, F-45,
   F-49, F-50, F-51, F-52, and from the review of the new features
   (maintenance windows, single sign-on, user administration, CA rotation):
-  F-55 (high), F-56, F-57, F-58, F-59, F-60, F-61. The security team's
-  next review must confirm them before they count as closed.
+  F-55 (high), F-56, F-57, F-58, F-59, F-60, F-61, and F-62 (found by the
+  security fix team after F-55). The security team's next review must
+  confirm them before they count as closed.
 - **Fixed in the workflow, effective only once a maintainer acts:** F-53
   (the `release` environment and its reviewers, release checklist
   section 2).

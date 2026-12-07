@@ -139,19 +139,22 @@ not validated figures:
 Found in the security reviews of the current code (the latest is summarised
 in [threat-model.md](threat-model.md#code-review-status)). Until they are
 fixed, the workaround is part of the deployment procedure. The table is
-current for the first release candidate (`v0.1.0-rc.1`, 2026-12-06); the
-fixes it mentions (F-41, F-49, F-50) have regression tests but have not yet
-been verified by the security team, and nothing has had an independent
-external review.
+current for the first release candidate (`v0.1.0-rc.1`, 2026-12-07); the
+fixes it mentions (F-41, F-49, F-50, F-55, F-62) have regression tests but
+have not yet been verified by the security team, and nothing has had an
+independent external review.
 
 Fixed since the second review, and no longer gaps: the server's packet rate
 is bounded when the local file sets none (at most 100 pps, never above
 10,000); service and OS detection need a switch on both sides; SNMP requests
 are paced at the policy rate; zone CIDRs typed in IPv4-mapped form now
-protect their IPv4 addresses.
+protect their IPv4 addresses. Fixed for the release candidate: a zone that
+overlaps another can no longer be used to scan that zone outside its
+maintenance windows (F-55) or outside its own opt-in (F-62).
 
 | Gap | Workaround |
 |---|---|
+| Collectors older than this release do not receive or apply the overlapping-zone rules (`windowed_ranges`, F-55; `overlap_ranges`, F-62): for them only the server refuses a job that reaches into another zone's closed window or outside its opt-in. | Upgrade collectors together with the server; keep the plant's own restrictions in each local policy file (allowed and denied subnets, `active_windows`). |
 | `--max-rate` limits nmap's port scan and host discovery. Service (`-sV`) and OS (`-O`) detection probes are bounded by the parallelism and scan-delay options the collector adds, but not strictly by `--max-rate`. | Keep both switches off in OT zones (the default); allow them only for IT subnets. |
 | The policy is refreshed at each successful poll. A collector that cannot reach the server keeps the last policy for jobs it already holds. | The local policy file does not depend on the server; put permanent restrictions there. |
 | The flow receiver listens on UDP. Its exporter allow-list compares source addresses, which can be forged: anyone who can reach the port can inject conversations, push real ones out of a busy minute, and fill the template cache so that new exporters are refused for two hours. It sends nothing to devices, so this is a risk to the map, not to the process. | Bind `--flow-listen` to a management interface that only the exporters reach, never `0.0.0.0`; filter the port on the host firewall to the exporters' addresses. |

@@ -5,9 +5,10 @@ planning a deployment. Security findings that are still open are in the
 [threat model](threat-model.md#code-review-status); the OT-specific gaps and
 their workarounds are in [ot-safety.md](ot-safety.md#known-gaps).
 
-Status as of the first release candidate, `v0.1.0-rc.1` (2026-12-06),
-after the fifth internal review. Nothing is released yet, and there has
-been no independent external security review.
+Status as of the first release candidate, `v0.1.0-rc.1` (2026-12-07),
+after the fifth internal review and the review of the features added
+since. Nothing is released yet, and there has been no independent external
+security review.
 
 ## Never tested against real equipment
 
@@ -77,6 +78,7 @@ Known at the release candidate and deferred:
   server does not publish it: the form derives it from the page's address
   and the default collector port 8443. Check it is the address collectors
   reach (`--collector-listen`) before copying the command.
+- **The Jobs tab shows the latest 200 jobs of the site**, with no paging.
 
 ## Platforms
 
@@ -118,6 +120,15 @@ long-running installation has been measured.
   after it); CA status is in the CLI only (`admin ca status`), not in the
   web app; the CA is not cross-signed, so the server certificate moves to
   the new CA only at `admin ca finish`.
+- Overlapping zones on older collectors: the rules that an active job
+  touching another zone needs that zone's maintenance window (F-55) and
+  its own opt-in (F-62) are enforced by the server for every collector,
+  but a collector applies them itself only from this release on. Until a
+  collector is upgraded, its own check covers its zone only.
+- Maintenance windows: a job is not tied to the window it was created in,
+  and a job stopped at the window end is reported as failed (see
+  [ot-safety.md](ot-safety.md#known-gaps)). Changes that a window brings are
+  not marked as expected in the change feed.
 - Change history, phase 1 only: the feed records appearances (devices,
   conversations, external endpoints, links) and identity changes. Attribute
   changes, zone-policy changes, disappearance ("gone"), expected changes
@@ -128,6 +139,6 @@ long-running installation has been measured.
   materialised events is kept in memory, so it restarts with the server.
 - A published release, signed artefacts or container images. The release
   workflow exists but has never run.
-- An independent external security review. The five internal reviews do
-  not count as one, and the fixes made after the fifth (F-41 to F-52) have
-  not been verified by the security team yet.
+- An independent external security review. The internal reviews do not
+  count as one, and the fixes made after the fifth (F-41 to F-45, F-49 to
+  F-52, F-55 to F-62) have not been verified by the security team yet.
