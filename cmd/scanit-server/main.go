@@ -72,6 +72,7 @@ Run an admin command with -h for its flags.`
 
 const adminCommands = `  scanit-server admin create-user   create or update a local account
   scanit-server admin set-password  replace the password of a local account
+  scanit-server admin set-role      approve a single sign-on account, or change any account's role
   scanit-server admin list-sessions list user sessions
   scanit-server admin revoke-sessions  end sessions (one, a user's, everyone's)
   scanit-server admin create-token  create a one-time collector enrolment token
@@ -124,6 +125,8 @@ func run(args []string) error {
 			return cmdCreateUser(ctx, args[2:])
 		case "create-token":
 			return cmdCreateToken(ctx, args[2:])
+		case "set-role":
+			return cmdSetRole(ctx, args[2:])
 		case "set-password":
 			return cmdSetPassword(ctx, args[2:])
 		case "list-sessions":
@@ -436,7 +439,7 @@ func cmdServe(ctx context.Context, args []string) error {
 				log.Warn("single sign-on: identity provider not reachable yet", "issuer", ssoCfg.issuer, "error", err)
 				return
 			}
-			log.Info("single sign-on ready", "issuer", ssoCfg.issuer, "local_login_admins_only", ssoCfg.localAdminsOnly)
+			log.Info("single sign-on ready", "issuer", ssoCfg.issuer, "role_source", ssoClient.RoleSource(), "local_login_admins_only", ssoCfg.localAdminsOnly)
 		}()
 	}
 

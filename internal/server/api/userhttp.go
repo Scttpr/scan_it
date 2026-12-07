@@ -461,6 +461,11 @@ func (a *API) handleLogout(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// A browser whose request waits for approval has no session, only the
+	// display cookie: it signs out of the provider too (to switch account).
+	if clearPendingCookie(w, r) && a.cfg.SSO != nil {
+		endSession = a.cfg.SSO.EndSessionURL()
+	}
 	clearLegacySession(w, r)
 	http.SetCookie(w, &http.Cookie{
 		Name: SessionCookie, Value: "", Path: "/", MaxAge: -1,

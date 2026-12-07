@@ -58,9 +58,13 @@ type UserServiceClient interface {
 	ListUsers(context.Context, *connect.Request[v1.ListUsersRequest]) (*connect.Response[v1.ListUsersResponse], error)
 	// Creates a local account with a one-time password. admin.
 	CreateUser(context.Context, *connect.Request[v1.CreateUserRequest]) (*connect.Response[v1.CreateUserResponse], error)
-	// Changes the role, display name, e-mail or disabled state. Only the
-	// disabled state of a single sign-on account can change: the rest comes
-	// from the identity provider at each sign-in. admin.
+	// Changes the role, display name, e-mail or disabled state. The name and
+	// e-mail of a single sign-on account come from the identity provider at
+	// each sign-in. Its role is set here when roles are managed in scanit
+	// (oidc_role_source "app"): giving a role to a pending account approves
+	// it, disabling a pending account rejects it (it stays, disabled, so its
+	// owner cannot ask again). With "claim" only its disabled state can
+	// change. admin.
 	UpdateUser(context.Context, *connect.Request[v1.UpdateUserRequest]) (*connect.Response[v1.UpdateUserResponse], error)
 	// Replaces the password of a local account with a one-time password the
 	// user must change at their next sign-in. admin.
@@ -185,9 +189,13 @@ type UserServiceHandler interface {
 	ListUsers(context.Context, *connect.Request[v1.ListUsersRequest]) (*connect.Response[v1.ListUsersResponse], error)
 	// Creates a local account with a one-time password. admin.
 	CreateUser(context.Context, *connect.Request[v1.CreateUserRequest]) (*connect.Response[v1.CreateUserResponse], error)
-	// Changes the role, display name, e-mail or disabled state. Only the
-	// disabled state of a single sign-on account can change: the rest comes
-	// from the identity provider at each sign-in. admin.
+	// Changes the role, display name, e-mail or disabled state. The name and
+	// e-mail of a single sign-on account come from the identity provider at
+	// each sign-in. Its role is set here when roles are managed in scanit
+	// (oidc_role_source "app"): giving a role to a pending account approves
+	// it, disabling a pending account rejects it (it stays, disabled, so its
+	// owner cannot ask again). With "claim" only its disabled state can
+	// change. admin.
 	UpdateUser(context.Context, *connect.Request[v1.UpdateUserRequest]) (*connect.Response[v1.UpdateUserResponse], error)
 	// Replaces the password of a local account with a one-time password the
 	// user must change at their next sign-in. admin.
