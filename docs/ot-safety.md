@@ -76,7 +76,7 @@ admin --CreateJob--> [server check] --job + policy--> [collector check] --> engi
 | | Server | Collector |
 |---|---|---|
 | When | When the job is created, and again when it is handed to the collector | Immediately before the engine starts |
-| Against | Zones of the site: `passive_only`, CIDRs, opted-in subnets | The policy received from the server **and** the local policy file |
+| Against | Zones of the site: `passive_only`, CIDRs, opted-in subnets (the collector's zone's, and those of every other zone a target reaches into) | The policy received from the server **and** the local policy file |
 | Result | The request fails; nothing is queued | The job is reported as `REJECTED` and never run |
 | Protects against | A mistaken or malicious operator | A compromised or buggy server, a wrong zone definition, a stale job |
 
@@ -207,6 +207,18 @@ of 10.0.0.0/15, for the IT zone's collector needs the OT window; a scan
 of 10.2.0.1 does not. Denied subnets work the same way: those of every
 zone apply, whichever zone the collector belongs to. Passive-only ranges
 were already denied to every collector of the site.
+
+**Each zone opts in for itself.** The same holds for the active-scanning
+opt-in (allowed subnets): a zone cannot opt in another zone's range. The
+part of an active target inside another zone's CIDRs must also be inside
+that zone's own allowed subnets (threat model F-62). In the example above,
+if the OT zone opts in only 10.1.2.0/24, the IT collector may scan
+10.1.2.3 (inside a window) but not 10.1.3.3, and a scan of 10.1.0.0/16 is
+refused. The server checks it at `CreateJob` and at hand-out; the
+collector receives each overlapping zone's range and opt-in
+(`Policy.overlap_ranges`) and refuses the job too. Collectors older than
+this rule do not apply it on their side until they are upgraded; the
+server still refuses.
 
 **The local file only tightens.** `active_windows` in the collector's
 local policy file adds a second set of windows that the server cannot

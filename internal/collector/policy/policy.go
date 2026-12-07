@@ -131,6 +131,18 @@ func (r Range) overlaps(o Range) bool {
 	return r.First.Compare(o.Last) <= 0 && o.First.Compare(r.Last) <= 0
 }
 
+// intersect returns the common part of two overlapping ranges.
+func (r Range) intersect(o Range) Range {
+	out := r
+	if o.First.Compare(out.First) > 0 {
+		out.First = o.First
+	}
+	if o.Last.Compare(out.Last) < 0 {
+		out.Last = o.Last
+	}
+	return out
+}
+
 func (r Range) contains(o Range) bool {
 	if r.First.Is4() != o.First.Is4() {
 		return false
@@ -181,6 +193,9 @@ type Effective struct {
 	// Ranges of other zones that require a window (F-55): a target
 	// touching one also needs that zone's window open.
 	windowedRanges []windowedRange
+	// Ranges of other zones with their own opt-in (F-62): the part of a
+	// target inside one must be inside that zone's allowed CIDRs too.
+	overlapRanges []overlapRange
 
 	// ClockSkew is this collector's clock minus the server's, measured at
 	// the last poll. Beyond window.Margin, active jobs a window applies to
@@ -193,6 +208,15 @@ type windowedRange struct {
 	ranges  []Range
 	windows []window.Interval
 }
+
+type overlapRange struct {
+	zone    string
+	ranges  []Range
+	allowed []Range // merged
+}
+
+// maxOverlapRanges bounds the overlap ranges a server may send.
+const maxOverlapRanges = 256
 
 // Combine merges the server policy (nil when the server sent none) with the
 // local policy (nil when no file is configured). Restrictions add up:
@@ -239,6 +263,26 @@ func Combine(server *scanitv1.Policy, local *Local) *Effective {
 		}
 		e.windowedRanges = append(e.windowedRanges, windowedRange{
 			zone: clip(wr.GetZoneName(), 64), ranges: rs, windows: intervalsFromServer(wr.GetActiveWindows()),
+		})
+	}
+	for i, or := range server.GetOverlapRanges() {
+		if i >= maxOverlapRanges {
+			e.invalid = "server policy has too many overlap ranges"
+			break
+		}
+		rs, err := parseCIDRList(or.GetCidrs())
+		if err != nil {
+			// A range we cannot read might have covered anything.
+			e.invalid = "server policy has an unreadable overlap range: " + err.Error()
+			continue
+		}
+		allowed, err := parseCIDRList(or.GetAllowedCidrs())
+		if err != nil {
+			e.invalid = "server policy has an unreadable opt-in in an overlap range: " + err.Error()
+			continue
+		}
+		e.overlapRanges = append(e.overlapRanges, overlapRange{
+			zone: clip(or.GetZoneName(), 64), ranges: rs, allowed: mergeRanges(allowed),
 		})
 	}
 
@@ -433,6 +477,16 @@ func (e *Effective) CheckActive(rawTargets []string, maxAddrs uint64) Decision {
 					who = "local"
 				}
 				return reject("target %s is not fully inside the %s policy's allowed CIDRs", r, who)
+			}
+		}
+		for _, or := range e.overlapRanges {
+			for _, z := range or.ranges {
+				if !z.overlaps(r) {
+					continue
+				}
+				if inter := z.intersect(r); !containedIn(or.allowed, inter) {
+					return reject("target %s reaches %s, which is not opted in to active scanning by zone %q", r, inter, or.zone)
+				}
 			}
 		}
 	}
