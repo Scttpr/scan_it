@@ -102,7 +102,6 @@ long-running installation has been measured.
   only: there is no audit page.
 - Vulnerability matching (roadmap "later").
 - Signed or encrypted offline bundles.
-- Rotation of the internal CA.
 - Precise provenance for every purge: `admin purge collector` keeps edges
   recorded before migration 0015 (unknown provenance), the identifiers of
   devices that stay, and the domains, process names and source names a
@@ -114,6 +113,11 @@ long-running installation has been measured.
   export of everything held about one identifier (PRIV-17).
 - Retention periods are changed on the server host (`admin retention set`);
   the web app shows them read-only.
+- Rotation of the internal CA: collectors from before it do not fetch the
+  new CA and must be upgraded before a planned rotation (or enrolled again
+  after it); CA status is in the CLI only (`admin ca status`), not in the
+  web app; the CA is not cross-signed, so the server certificate moves to
+  the new CA only at `admin ca finish`.
 - Change history, phase 1 only: the feed records appearances (devices,
   conversations, external endpoints, links) and identity changes. Attribute
   changes, zone-policy changes, disappearance ("gone"), expected changes

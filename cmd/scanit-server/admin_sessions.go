@@ -44,6 +44,14 @@ var descriptions = map[string]string{
 		"described again from what remains (docs/operations.md). Dry run unless --yes. The collector\nmust be revoked (or --revoke). Audited.",
 	"admin purge device": "Argument (before the flags): the device id.\n\nErase one device with its identifiers, facts, conversations, raw evidence, history and\n" +
 		"change events (right to erasure). Dry run unless --yes. Audited.",
+	"admin ca status": "List the internal CAs (active, previous during a rotation, retired) with their expiry, and\n" +
+		"where each collector stands: certificate from which CA, whether it trusts the active CA.",
+	"admin ca rotate": "Create a new internal CA. Planned: the current CA stays trusted and signs the server\n" +
+		"certificate until `admin ca finish`; collectors get the new CA and renew onto it by themselves.\n" +
+		"With --revoke-old (suspected key compromise): every earlier CA is retired at once and every\n" +
+		"collector must enrol again.",
+	"admin ca finish": "End a planned rotation: retire the previous CA (key deleted, or archived with\n" +
+		"--archive-old-key). Refused while collectors still depend on it, unless --force.",
 	"admin zone-summary": "Print the aggregated zone-to-zone flow summary of a site, with timing (diagnostics).",
 }
 

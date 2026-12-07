@@ -46,6 +46,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -716,31 +717,36 @@ func (c *commands) runRun(ctx context.Context, env Env) error {
 	r.annotate = table.Annotate
 	reg := r.registry(log, hasMode(modes, scanitv1.CollectorMode_COLLECTOR_MODE_AGENT))
 
-	// Certificates are short-lived: renew at two thirds of the lifetime, and
-	// after a failure wait a while before asking again.
+	// Certificates are short-lived: renew at two thirds of the lifetime, or
+	// at once when the server asks (CA rotation), and after a failure wait a
+	// while before asking again. The CA bundle of each poll is adopted first,
+	// so that the client trusts the new CA before the server moves to it.
 	clientOpts := identity.ClientOptions{Server: r.server, InsecureSkipVerify: r.insecure}
 	var nextRenewTry time.Time
-	renew := func(ctx context.Context) (scanitv1connect.CollectorServiceClient, error) {
+	renew := func(ctx context.Context, poll *scanitv1.PollJobsResponse) (scanitv1connect.CollectorServiceClient, error) {
 		now := time.Now()
-		if !id.RenewDue(now) || now.Before(nextRenewTry) {
-			return nil, nil
+		mayRenew := !now.Before(nextRenewTry)
+		if mayRenew && id.RenewWanted(now, poll) {
+			nextRenewTry = now.Add(15 * time.Minute)
 		}
-		nextRenewTry = now.Add(15 * time.Minute)
-		newID, err := id.Renew(ctx, stateDir, version.Version, clientOpts)
-		if err != nil {
+		newID, renewed, err := id.FollowServer(ctx, stateDir, poll, clientOpts, now, mayRenew)
+		if !slices.Equal(newID.TrustedCAs(), id.TrustedCAs()) {
+			log.Info("trust store updated from the server's CA bundle", "trusted_ca_sha256", newID.TrustedCAs())
+		}
+		if newID == id {
 			return nil, err
 		}
-		newClient, newHC, err := newID.Client(clientOpts)
-		if err != nil {
-			return nil, err
+		newClient, newHC, cerr := newID.Client(clientOpts)
+		if cerr != nil {
+			return nil, cerr
 		}
 		old := hc
 		id, hc = newID, newHC
 		old.CloseIdleConnections()
-		if exp, err := newID.CertificateExpiry(); err == nil {
+		if exp, err := newID.CertificateExpiry(); err == nil && renewed {
 			log.Info("collector certificate renewed", "not_after", exp.UTC().Format(time.RFC3339))
 		}
-		return newClient, nil
+		return newClient, err
 	}
 	pusher := agent.NewPusher(client, sp, log)
 	col, err := agent.New(agent.Options{
@@ -751,6 +757,7 @@ func (c *commands) runRun(ctx context.Context, env Env) error {
 		Modes:             modes,
 		Journal:           agent.OpenJournal(filepath.Join(stateDir, "jobs.json"), log),
 		Renew:             renew,
+		TrustedCAs:        func() []string { return id.TrustedCAs() },
 		Version:           version.Version,
 		MaxConcurrentJobs: r.maxJobs,
 		JobTimeout:        r.jobTimeout,

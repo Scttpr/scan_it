@@ -56,6 +56,9 @@ type Config struct {
 	// LocalAdminsOnly refuses password sign-in to local accounts that are
 	// not admins (with SSO: the local admin is the break-glass account).
 	LocalAdminsOnly bool
+	// ServerCertificates, when set, reports the server's own TLS certificates
+	// for the expiry warning of /healthz and the log.
+	ServerCertificates func() []CertValidity
 }
 
 func (c *Config) defaults() {
@@ -80,7 +83,7 @@ func (c *Config) defaults() {
 type API struct {
 	pool     *pgxpool.Pool
 	log      *slog.Logger
-	ca       *pki.CA
+	cas      pki.Source
 	ing      *ingest.Ingester
 	cfg      Config
 	sessions auth.Sessions
@@ -107,7 +110,7 @@ type API struct {
 }
 
 // New builds the API.
-func New(pool *pgxpool.Pool, log *slog.Logger, ca *pki.CA, cfg Config) *API {
+func New(pool *pgxpool.Pool, log *slog.Logger, cas pki.Source, cfg Config) *API {
 	cfg.defaults()
 	ing := ingest.New(pool, log)
 	switch {
@@ -117,7 +120,7 @@ func New(pool *pgxpool.Pool, log *slog.Logger, ca *pki.CA, cfg Config) *API {
 		ing.NewDevicesPerHour = 0
 	}
 	return &API{
-		pool: pool, log: log, ca: ca, cfg: cfg,
+		pool: pool, log: log, cas: cas, cfg: cfg,
 		ing:                 ing,
 		sessions:            auth.Sessions{TTL: cfg.SessionTTL, Idle: cfg.SessionIdle, LocalAdminsOnly: cfg.LocalAdminsOnly},
 		loginBackoff:        &auth.Backoff{Free: 3, Base: time.Second, Max: 5 * time.Minute},
