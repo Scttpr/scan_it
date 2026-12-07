@@ -44,6 +44,14 @@ export function DevicePage() {
               navigate({ pathname: `/devices/${encodeURIComponent(d)}`, search: global }, { replace: true }),
             onShowOnMap: () =>
               navigate(`/map${global}${global ? '&' : '?'}sel=${encodeURIComponent(`d:${id}`)}`),
+            back: (
+              <Link
+                to={{ pathname: '/devices', search: global }}
+                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border px-2 text-sm font-medium text-fg hover:bg-surface-3"
+              >
+                <ArrowLeft size={14} aria-hidden /> Back to all devices
+              </Link>
+            ),
           }}
         />
       </div>

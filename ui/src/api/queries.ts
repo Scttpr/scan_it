@@ -53,9 +53,25 @@ export function createQueryClient(): QueryClient {
       void client.invalidateQueries({ queryKey: ['me'] });
     }
   };
+  // Something was not found (a device purged or merged meanwhile, say): the device panels
+  // open elsewhere ask again rather than show it until a reload. Device reads themselves
+  // are left out, so a missing device does not loop.
+  const gone = (error: unknown) => {
+    if (isCode(error, Code.NotFound)) void client.invalidateQueries({ queryKey: ['device'] });
+  };
   const client: QueryClient = new QueryClient({
-    queryCache: new QueryCache({ onError }),
-    mutationCache: new MutationCache({ onError }),
+    queryCache: new QueryCache({
+      onError: (error, query) => {
+        onError(error);
+        if (query.queryKey[0] !== 'device') gone(error);
+      },
+    }),
+    mutationCache: new MutationCache({
+      onError: (error) => {
+        onError(error);
+        gone(error);
+      },
+    }),
     defaultOptions: {
       queries: {
         staleTime: 30_000,
@@ -365,6 +381,8 @@ export function useDevice(id: string | undefined) {
     queryKey: ['device', id],
     queryFn: async ({ signal }) => (await query.getDevice({ id: id! }, { signal })).device ?? null,
     enabled: !!id,
+    // Back to the tab: a device merged or purged meanwhile must not stay on screen.
+    refetchOnWindowFocus: 'always',
   });
 }
 
