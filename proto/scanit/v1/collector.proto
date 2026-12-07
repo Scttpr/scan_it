@@ -131,6 +131,12 @@ message Policy {
   // Occurrences of the zone's windows from now to a horizon (8 days),
   // computed by the server. Ignored unless active_requires_window is set.
   repeated ActiveWindow active_windows = 14;
+  // Other zones of the site that require a maintenance window and whose
+  // ranges overlap this zone's allowed CIDRs. An active job with a target
+  // overlapping one of them also needs that zone's window open (each one
+  // is a further layer intersected with active_windows), whatever
+  // active_requires_window says for this zone.
+  repeated WindowedRange windowed_ranges = 15;
 }
 
 // One occurrence of a maintenance window, [start, end).
@@ -138,6 +144,15 @@ message ActiveWindow {
   google.protobuf.Timestamp start = 1;
   google.protobuf.Timestamp end = 2;
   string label = 3;
+}
+
+// The ranges of a zone that requires a maintenance window, with the
+// occurrences of its windows. An empty active_windows means no active job
+// may touch these ranges.
+message WindowedRange {
+  string zone_name = 1;
+  repeated string cidrs = 2;
+  repeated ActiveWindow active_windows = 3;
 }
 
 message NmapScanSpec {
@@ -179,6 +194,10 @@ message PollJobsResponse {
   // The certificate used for this call was issued by a CA being replaced:
   // renew now (RenewCertificate) instead of at two thirds of its life.
   bool renew_certificate = 5;
+  // The server's clock when it answered. A collector whose clock differs by
+  // more than the window margin refuses active jobs that a maintenance
+  // window applies to.
+  google.protobuf.Timestamp server_time = 6;
 }
 
 message ReportJobRequest {

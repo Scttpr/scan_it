@@ -249,9 +249,18 @@ func CheckTargets(targets []netip.Prefix, own *Zone, site []Zone) error {
 				}
 			}
 		}
+		// Denied subnets of every zone apply, not only the collector's own:
+		// a zone that contains another cannot reach into its denied ranges.
 		for _, d := range own.Denied {
 			if d.Overlaps(t) {
 				return unsafe("target %s overlaps denied subnet %s of zone %q", t, d, own.Name)
+			}
+		}
+		for _, z := range site {
+			for _, d := range z.Denied {
+				if d.Overlaps(t) {
+					return unsafe("target %s overlaps denied subnet %s of zone %q", t, d, z.Name)
+				}
 			}
 		}
 		if !within(t, own.CIDRs) {
@@ -295,24 +304,79 @@ func Check(job *scanitv1.Job, own *Zone, site []Zone) error {
 	return nil
 }
 
-// CheckWindow applies the maintenance-window rule to an active job for a
-// collector bound to zone own at time now: when the zone requires a window,
-// one must be open, shrunk by window.Margin at both ends. It is checked when
-// the job is created and again when it is handed out.
-func CheckWindow(own *Zone, now time.Time) error {
-	if own == nil || !own.RequiresWindow {
+func overlapsAny(set []netip.Prefix, targets []netip.Prefix) bool {
+	for _, c := range set {
+		for _, t := range targets {
+			if c.Overlaps(t) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// windowZones lists the zones whose window rule applies to targets: own
+// when it requires a window, and every other zone of the site that requires
+// one and whose ranges overlap a target.
+func windowZones(targets []netip.Prefix, own *Zone, site []Zone) []*Zone {
+	var out []*Zone
+	if own != nil && own.RequiresWindow {
+		out = append(out, own)
+	}
+	for i := range site {
+		z := &site[i]
+		if !z.RequiresWindow || (own != nil && z.ID == own.ID) {
+			continue
+		}
+		if overlapsAny(z.CIDRs, targets) {
+			out = append(out, z)
+		}
+	}
+	return out
+}
+
+// WindowedZones lists the other zones of the site that require a window and
+// whose ranges overlap the subnets own opts in to active scanning: the
+// collector receives them so it applies the same rule (F-55).
+func WindowedZones(own *Zone, site []Zone) []*Zone {
+	if own == nil {
 		return nil
 	}
-	if len(own.Windows) == 0 {
-		return unsafe("zone %q requires a maintenance window for active jobs and no maintenance window is defined", own.Name)
+	var out []*Zone
+	for _, z := range windowZones(own.Allowed, nil, site) {
+		if z.ID != own.ID {
+			out = append(out, z)
+		}
 	}
-	occ := window.Expand(own.Windows, now, now.Add(window.Horizon))
-	if _, ok := window.OpenAt(occ, now, window.Margin); ok {
-		return nil
+	return out
+}
+
+// CheckWindow applies the maintenance-window rule to an active job with
+// targets for a collector bound to zone own at time now. Every zone whose
+// rule applies (own, and any zone of site overlapping a target, see
+// windowZones) must have a window open, shrunk by window.Margin at both
+// ends; the effective window is their intersection (open at now exactly
+// when each is, since each zone's occurrences are merged). A zone nested in
+// another cannot be scanned outside its windows through the outer zone's
+// collector. It is checked when the job is created and again when it is
+// handed out.
+func CheckWindow(targets []netip.Prefix, own *Zone, site []Zone, now time.Time) error {
+	for _, z := range windowZones(targets, own, site) {
+		prefix := fmt.Sprintf("zone %q requires a maintenance window for active jobs", z.Name)
+		if z != own {
+			prefix = fmt.Sprintf("a target overlaps zone %q, which requires a maintenance window for active jobs,", z.Name)
+		}
+		if len(z.Windows) == 0 {
+			return unsafe("%s and no maintenance window is defined", prefix)
+		}
+		occ := window.Expand(z.Windows, now, now.Add(window.Horizon))
+		if _, ok := window.OpenAt(occ, now, window.Margin); !ok {
+			msg := prefix + " and no maintenance window is open now"
+			if next, ok := window.Next(z.Windows, now); ok {
+				msg += fmt.Sprintf(" (next: %s to %s UTC)", next.Start.UTC().Format("Mon 2006-01-02 15:04"), next.End.UTC().Format("15:04"))
+			}
+			return unsafe("%s", msg)
+		}
 	}
-	msg := fmt.Sprintf("zone %q requires a maintenance window for active jobs and no maintenance window is open now", own.Name)
-	if next, ok := window.Next(own.Windows, now); ok {
-		msg += fmt.Sprintf(" (next: %s to %s UTC)", next.Start.UTC().Format("Mon 2006-01-02 15:04"), next.End.UTC().Format("15:04"))
-	}
-	return unsafe("%s", msg)
+	return nil
 }

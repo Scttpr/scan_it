@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file scanit/v1/collector.proto.
  */
 export const file_scanit_v1_collector: GenFile = /*@__PURE__*/
-  fileDesc("ChlzY2FuaXQvdjEvY29sbGVjdG9yLnByb3RvEglzY2FuaXQudjEikQEKDUVucm9sbFJlcXVlc3QSDQoFdG9rZW4YASABKAkSDAoEbmFtZRgCIAEoCRIPCgdjc3JfcGVtGAMgASgMEicKBW1vZGVzGAQgAygOMhguc2Nhbml0LnYxLkNvbGxlY3Rvck1vZGUSDwoHdmVyc2lvbhgFIAEoCRIKCgJvcxgGIAEoCRIMCgRhcmNoGAcgASgJImsKDkVucm9sbFJlc3BvbnNlEhQKDGNvbGxlY3Rvcl9pZBgBIAEoCRIXCg9jZXJ0aWZpY2F0ZV9wZW0YAiABKAwSDgoGY2FfcGVtGAMgASgMEgwKBHNpdGUYBCABKAkSDAoEem9uZRgFIAEoCSIqChdSZW5ld0NlcnRpZmljYXRlUmVxdWVzdBIPCgdjc3JfcGVtGAEgASgMIkMKGFJlbmV3Q2VydGlmaWNhdGVSZXNwb25zZRIXCg9jZXJ0aWZpY2F0ZV9wZW0YASABKAwSDgoGY2FfcGVtGAIgASgMIq8BCg9Qb2xsSm9ic1JlcXVlc3QSDwoHdmVyc2lvbhgBIAEoCRInCgVtb2RlcxgCIAMoDjIYLnNjYW5pdC52MS5Db2xsZWN0b3JNb2RlEhcKD3J1bm5pbmdfam9iX2lkcxgDIAMoCRIuCgpjb21wb25lbnRzGAQgAygLMhouc2Nhbml0LnYxLkNvbXBvbmVudFN0YXR1cxIZChF0cnVzdGVkX2NhX3NoYTI1NhgFIAMoCSKBAQoPQ29tcG9uZW50U3RhdHVzEgwKBG5hbWUYASABKAkSDwoHaGVhbHRoeRgCIAEoCBIOCgZkZXRhaWwYAyABKAkSKQoFc2luY2UYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhQKDG9ic2VydmF0aW9ucxgFIAEoBCKjAwoGUG9saWN5EhQKDHBhc3NpdmVfb25seRgBIAEoCBIVCg1hbGxvd2VkX2NpZHJzGAIgAygJEhQKDGRlbmllZF9jaWRycxgDIAMoCRIeChZtYXhfcGFja2V0c19wZXJfc2Vjb25kGAQgASgNEhwKFGNvbGxlY3RfcHJvY2Vzc19hcmdzGAUgASgIEhkKEWNvbGxlY3RfdXNlcm5hbWVzGAYgASgIEhcKD21heF9ubWFwX3RpbWluZxgHIAEoDRIcChRjb2xsZWN0X3NubXBfY29udGFjdBgIIAEoCBIfChdhbGxvd19zZXJ2aWNlX2RldGVjdGlvbhgJIAEoCBIaChJhbGxvd19vc19kZXRlY3Rpb24YCiABKAgSFwoPY29sbGVjdF9kb21haW5zGAsgASgIEh8KF2NvbGxlY3RfYWNjZXNzX2FjY291bnRzGAwgASgIEh4KFmFjdGl2ZV9yZXF1aXJlc193aW5kb3cYDSABKAgSLwoOYWN0aXZlX3dpbmRvd3MYDiADKAsyFy5zY2FuaXQudjEuQWN0aXZlV2luZG93InEKDEFjdGl2ZVdpbmRvdxIpCgVzdGFydBgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASJwoDZW5kGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVsYWJlbBgDIAEoCSJvCgxObWFwU2NhblNwZWMSDwoHdGFyZ2V0cxgBIAMoCRINCgVwb3J0cxgCIAEoCRIZChFzZXJ2aWNlX2RldGVjdGlvbhgDIAEoCBIUCgxvc19kZXRlY3Rpb24YBCABKAgSDgoGdGltaW5nGAUgASgNIjcKDFNubXBXYWxrU3BlYxIPCgd0YXJnZXRzGAEgAygJEhYKDmNyZWRlbnRpYWxfcmVmGAIgASgJIhMKEUhvc3RJbnZlbnRvcnlTcGVjIs8BCgNKb2ISCgoCaWQYASABKAkSIAoEa2luZBgCIAEoDjISLnNjYW5pdC52MS5Kb2JLaW5kEiwKCW5tYXBfc2NhbhgKIAEoCzIXLnNjYW5pdC52MS5ObWFwU2NhblNwZWNIABIsCglzbm1wX3dhbGsYCyABKAsyFy5zY2FuaXQudjEuU25tcFdhbGtTcGVjSAASNgoOaG9zdF9pbnZlbnRvcnkYDCABKAsyHC5zY2FuaXQudjEuSG9zdEludmVudG9yeVNwZWNIAEIGCgRzcGVjIqQBChBQb2xsSm9ic1Jlc3BvbnNlEhwKBGpvYnMYASADKAsyDi5zY2FuaXQudjEuSm9iEiEKBnBvbGljeRgCIAEoCzIRLnNjYW5pdC52MS5Qb2xpY3kSHQoVcG9sbF9pbnRlcnZhbF9zZWNvbmRzGAMgASgNEhUKDWNhX2J1bmRsZV9wZW0YBCABKAwSGQoRcmVuZXdfY2VydGlmaWNhdGUYBSABKAgizgEKEFJlcG9ydEpvYlJlcXVlc3QSDgoGam9iX2lkGAEgASgJEiQKBnN0YXR1cxgCIAEoDjIULnNjYW5pdC52MS5Kb2JTdGF0dXMSDQoFZXJyb3IYAyABKAkSLgoKc3RhcnRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLZmluaXNoZWRfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhQKDG9ic2VydmF0aW9ucxgGIAEoBCITChFSZXBvcnRKb2JSZXNwb25zZSJpChdQdXNoT2JzZXJ2YXRpb25zUmVxdWVzdBIQCghiYXRjaF9pZBgBIAEoCRIOCgZqb2JfaWQYAiABKAkSLAoMb2JzZXJ2YXRpb25zGAMgAygLMhYuc2Nhbml0LnYxLk9ic2VydmF0aW9uInYKGFB1c2hPYnNlcnZhdGlvbnNSZXNwb25zZRIQCghhY2NlcHRlZBgBIAEoDRIQCghyZWplY3RlZBgCIAEoDRIOCgZlcnJvcnMYAyADKAkSEwoLcXVhcmFudGluZWQYBCABKA0SEQoJZHVwbGljYXRlGAUgASgIKs0BCg1Db2xsZWN0b3JNb2RlEh4KGkNPTExFQ1RPUl9NT0RFX1VOU1BFQ0lGSUVEEAASGgoWQ09MTEVDVE9SX01PREVfTkVUR0VBUhABEhcKE0NPTExFQ1RPUl9NT0RFX0ZMT1cQAhIXChNDT0xMRUNUT1JfTU9ERV9TQ0FOEAMSGQoVQ09MTEVDVE9SX01PREVfU0VOU09SEAQSGAoUQ09MTEVDVE9SX01PREVfQUdFTlQQBRIZChVDT0xMRUNUT1JfTU9ERV9JTVBPUlQQBipwCgdKb2JLaW5kEhgKFEpPQl9LSU5EX1VOU1BFQ0lGSUVEEAASFgoSSk9CX0tJTkRfTk1BUF9TQ0FOEAESFgoSSk9CX0tJTkRfU05NUF9XQUxLEAISGwoXSk9CX0tJTkRfSE9TVF9JTlZFTlRPUlkQAyqhAQoJSm9iU3RhdHVzEhoKFkpPQl9TVEFUVVNfVU5TUEVDSUZJRUQQABIWChJKT0JfU1RBVFVTX1BFTkRJTkcQARIWChJKT0JfU1RBVFVTX1JVTk5JTkcQAhIYChRKT0JfU1RBVFVTX1NVQ0NFRURFRBADEhUKEUpPQl9TVEFUVVNfRkFJTEVEEAQSFwoTSk9CX1NUQVRVU19SRUpFQ1RFRBAFMpgDChBDb2xsZWN0b3JTZXJ2aWNlEj0KBkVucm9sbBIYLnNjYW5pdC52MS5FbnJvbGxSZXF1ZXN0Ghkuc2Nhbml0LnYxLkVucm9sbFJlc3BvbnNlElsKEFJlbmV3Q2VydGlmaWNhdGUSIi5zY2FuaXQudjEuUmVuZXdDZXJ0aWZpY2F0ZVJlcXVlc3QaIy5zY2FuaXQudjEuUmVuZXdDZXJ0aWZpY2F0ZVJlc3BvbnNlEkMKCFBvbGxKb2JzEhouc2Nhbml0LnYxLlBvbGxKb2JzUmVxdWVzdBobLnNjYW5pdC52MS5Qb2xsSm9ic1Jlc3BvbnNlEkYKCVJlcG9ydEpvYhIbLnNjYW5pdC52MS5SZXBvcnRKb2JSZXF1ZXN0Ghwuc2Nhbml0LnYxLlJlcG9ydEpvYlJlc3BvbnNlElsKEFB1c2hPYnNlcnZhdGlvbnMSIi5zY2FuaXQudjEuUHVzaE9ic2VydmF0aW9uc1JlcXVlc3QaIy5zY2FuaXQudjEuUHVzaE9ic2VydmF0aW9uc1Jlc3BvbnNlQixaKnNjYW5pdC5sb2NhbC9zY2FuaXQvZ2VuL3NjYW5pdC92MTtzY2FuaXR2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_scanit_v1_model]);
+  fileDesc("ChlzY2FuaXQvdjEvY29sbGVjdG9yLnByb3RvEglzY2FuaXQudjEikQEKDUVucm9sbFJlcXVlc3QSDQoFdG9rZW4YASABKAkSDAoEbmFtZRgCIAEoCRIPCgdjc3JfcGVtGAMgASgMEicKBW1vZGVzGAQgAygOMhguc2Nhbml0LnYxLkNvbGxlY3Rvck1vZGUSDwoHdmVyc2lvbhgFIAEoCRIKCgJvcxgGIAEoCRIMCgRhcmNoGAcgASgJImsKDkVucm9sbFJlc3BvbnNlEhQKDGNvbGxlY3Rvcl9pZBgBIAEoCRIXCg9jZXJ0aWZpY2F0ZV9wZW0YAiABKAwSDgoGY2FfcGVtGAMgASgMEgwKBHNpdGUYBCABKAkSDAoEem9uZRgFIAEoCSIqChdSZW5ld0NlcnRpZmljYXRlUmVxdWVzdBIPCgdjc3JfcGVtGAEgASgMIkMKGFJlbmV3Q2VydGlmaWNhdGVSZXNwb25zZRIXCg9jZXJ0aWZpY2F0ZV9wZW0YASABKAwSDgoGY2FfcGVtGAIgASgMIq8BCg9Qb2xsSm9ic1JlcXVlc3QSDwoHdmVyc2lvbhgBIAEoCRInCgVtb2RlcxgCIAMoDjIYLnNjYW5pdC52MS5Db2xsZWN0b3JNb2RlEhcKD3J1bm5pbmdfam9iX2lkcxgDIAMoCRIuCgpjb21wb25lbnRzGAQgAygLMhouc2Nhbml0LnYxLkNvbXBvbmVudFN0YXR1cxIZChF0cnVzdGVkX2NhX3NoYTI1NhgFIAMoCSKBAQoPQ29tcG9uZW50U3RhdHVzEgwKBG5hbWUYASABKAkSDwoHaGVhbHRoeRgCIAEoCBIOCgZkZXRhaWwYAyABKAkSKQoFc2luY2UYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhQKDG9ic2VydmF0aW9ucxgFIAEoBCLWAwoGUG9saWN5EhQKDHBhc3NpdmVfb25seRgBIAEoCBIVCg1hbGxvd2VkX2NpZHJzGAIgAygJEhQKDGRlbmllZF9jaWRycxgDIAMoCRIeChZtYXhfcGFja2V0c19wZXJfc2Vjb25kGAQgASgNEhwKFGNvbGxlY3RfcHJvY2Vzc19hcmdzGAUgASgIEhkKEWNvbGxlY3RfdXNlcm5hbWVzGAYgASgIEhcKD21heF9ubWFwX3RpbWluZxgHIAEoDRIcChRjb2xsZWN0X3NubXBfY29udGFjdBgIIAEoCBIfChdhbGxvd19zZXJ2aWNlX2RldGVjdGlvbhgJIAEoCBIaChJhbGxvd19vc19kZXRlY3Rpb24YCiABKAgSFwoPY29sbGVjdF9kb21haW5zGAsgASgIEh8KF2NvbGxlY3RfYWNjZXNzX2FjY291bnRzGAwgASgIEh4KFmFjdGl2ZV9yZXF1aXJlc193aW5kb3cYDSABKAgSLwoOYWN0aXZlX3dpbmRvd3MYDiADKAsyFy5zY2FuaXQudjEuQWN0aXZlV2luZG93EjEKD3dpbmRvd2VkX3JhbmdlcxgPIAMoCzIYLnNjYW5pdC52MS5XaW5kb3dlZFJhbmdlInEKDEFjdGl2ZVdpbmRvdxIpCgVzdGFydBgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASJwoDZW5kGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVsYWJlbBgDIAEoCSJiCg1XaW5kb3dlZFJhbmdlEhEKCXpvbmVfbmFtZRgBIAEoCRINCgVjaWRycxgCIAMoCRIvCg5hY3RpdmVfd2luZG93cxgDIAMoCzIXLnNjYW5pdC52MS5BY3RpdmVXaW5kb3cibwoMTm1hcFNjYW5TcGVjEg8KB3RhcmdldHMYASADKAkSDQoFcG9ydHMYAiABKAkSGQoRc2VydmljZV9kZXRlY3Rpb24YAyABKAgSFAoMb3NfZGV0ZWN0aW9uGAQgASgIEg4KBnRpbWluZxgFIAEoDSI3CgxTbm1wV2Fsa1NwZWMSDwoHdGFyZ2V0cxgBIAMoCRIWCg5jcmVkZW50aWFsX3JlZhgCIAEoCSITChFIb3N0SW52ZW50b3J5U3BlYyLPAQoDSm9iEgoKAmlkGAEgASgJEiAKBGtpbmQYAiABKA4yEi5zY2FuaXQudjEuSm9iS2luZBIsCglubWFwX3NjYW4YCiABKAsyFy5zY2FuaXQudjEuTm1hcFNjYW5TcGVjSAASLAoJc25tcF93YWxrGAsgASgLMhcuc2Nhbml0LnYxLlNubXBXYWxrU3BlY0gAEjYKDmhvc3RfaW52ZW50b3J5GAwgASgLMhwuc2Nhbml0LnYxLkhvc3RJbnZlbnRvcnlTcGVjSABCBgoEc3BlYyLVAQoQUG9sbEpvYnNSZXNwb25zZRIcCgRqb2JzGAEgAygLMg4uc2Nhbml0LnYxLkpvYhIhCgZwb2xpY3kYAiABKAsyES5zY2FuaXQudjEuUG9saWN5Eh0KFXBvbGxfaW50ZXJ2YWxfc2Vjb25kcxgDIAEoDRIVCg1jYV9idW5kbGVfcGVtGAQgASgMEhkKEXJlbmV3X2NlcnRpZmljYXRlGAUgASgIEi8KC3NlcnZlcl90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCLOAQoQUmVwb3J0Sm9iUmVxdWVzdBIOCgZqb2JfaWQYASABKAkSJAoGc3RhdHVzGAIgASgOMhQuc2Nhbml0LnYxLkpvYlN0YXR1cxINCgVlcnJvchgDIAEoCRIuCgpzdGFydGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIvCgtmaW5pc2hlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFAoMb2JzZXJ2YXRpb25zGAYgASgEIhMKEVJlcG9ydEpvYlJlc3BvbnNlImkKF1B1c2hPYnNlcnZhdGlvbnNSZXF1ZXN0EhAKCGJhdGNoX2lkGAEgASgJEg4KBmpvYl9pZBgCIAEoCRIsCgxvYnNlcnZhdGlvbnMYAyADKAsyFi5zY2FuaXQudjEuT2JzZXJ2YXRpb24idgoYUHVzaE9ic2VydmF0aW9uc1Jlc3BvbnNlEhAKCGFjY2VwdGVkGAEgASgNEhAKCHJlamVjdGVkGAIgASgNEg4KBmVycm9ycxgDIAMoCRITCgtxdWFyYW50aW5lZBgEIAEoDRIRCglkdXBsaWNhdGUYBSABKAgqzQEKDUNvbGxlY3Rvck1vZGUSHgoaQ09MTEVDVE9SX01PREVfVU5TUEVDSUZJRUQQABIaChZDT0xMRUNUT1JfTU9ERV9ORVRHRUFSEAESFwoTQ09MTEVDVE9SX01PREVfRkxPVxACEhcKE0NPTExFQ1RPUl9NT0RFX1NDQU4QAxIZChVDT0xMRUNUT1JfTU9ERV9TRU5TT1IQBBIYChRDT0xMRUNUT1JfTU9ERV9BR0VOVBAFEhkKFUNPTExFQ1RPUl9NT0RFX0lNUE9SVBAGKnAKB0pvYktpbmQSGAoUSk9CX0tJTkRfVU5TUEVDSUZJRUQQABIWChJKT0JfS0lORF9OTUFQX1NDQU4QARIWChJKT0JfS0lORF9TTk1QX1dBTEsQAhIbChdKT0JfS0lORF9IT1NUX0lOVkVOVE9SWRADKqEBCglKb2JTdGF0dXMSGgoWSk9CX1NUQVRVU19VTlNQRUNJRklFRBAAEhYKEkpPQl9TVEFUVVNfUEVORElORxABEhYKEkpPQl9TVEFUVVNfUlVOTklORxACEhgKFEpPQl9TVEFUVVNfU1VDQ0VFREVEEAMSFQoRSk9CX1NUQVRVU19GQUlMRUQQBBIXChNKT0JfU1RBVFVTX1JFSkVDVEVEEAUymAMKEENvbGxlY3RvclNlcnZpY2USPQoGRW5yb2xsEhguc2Nhbml0LnYxLkVucm9sbFJlcXVlc3QaGS5zY2FuaXQudjEuRW5yb2xsUmVzcG9uc2USWwoQUmVuZXdDZXJ0aWZpY2F0ZRIiLnNjYW5pdC52MS5SZW5ld0NlcnRpZmljYXRlUmVxdWVzdBojLnNjYW5pdC52MS5SZW5ld0NlcnRpZmljYXRlUmVzcG9uc2USQwoIUG9sbEpvYnMSGi5zY2FuaXQudjEuUG9sbEpvYnNSZXF1ZXN0Ghsuc2Nhbml0LnYxLlBvbGxKb2JzUmVzcG9uc2USRgoJUmVwb3J0Sm9iEhsuc2Nhbml0LnYxLlJlcG9ydEpvYlJlcXVlc3QaHC5zY2FuaXQudjEuUmVwb3J0Sm9iUmVzcG9uc2USWwoQUHVzaE9ic2VydmF0aW9ucxIiLnNjYW5pdC52MS5QdXNoT2JzZXJ2YXRpb25zUmVxdWVzdBojLnNjYW5pdC52MS5QdXNoT2JzZXJ2YXRpb25zUmVzcG9uc2VCLFoqc2Nhbml0LmxvY2FsL3NjYW5pdC9nZW4vc2Nhbml0L3YxO3NjYW5pdHYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_scanit_v1_model]);
 
 /**
  * @generated from message scanit.v1.EnrollRequest
@@ -339,6 +339,17 @@ export type Policy = Message<"scanit.v1.Policy"> & {
    * @generated from field: repeated scanit.v1.ActiveWindow active_windows = 14;
    */
   activeWindows: ActiveWindow[];
+
+  /**
+   * Other zones of the site that require a maintenance window and whose
+   * ranges overlap this zone's allowed CIDRs. An active job with a target
+   * overlapping one of them also needs that zone's window open (each one
+   * is a further layer intersected with active_windows), whatever
+   * active_requires_window says for this zone.
+   *
+   * @generated from field: repeated scanit.v1.WindowedRange windowed_ranges = 15;
+   */
+  windowedRanges: WindowedRange[];
 };
 
 /**
@@ -376,6 +387,37 @@ export type ActiveWindow = Message<"scanit.v1.ActiveWindow"> & {
  */
 export const ActiveWindowSchema: GenMessage<ActiveWindow> = /*@__PURE__*/
   messageDesc(file_scanit_v1_collector, 7);
+
+/**
+ * The ranges of a zone that requires a maintenance window, with the
+ * occurrences of its windows. An empty active_windows means no active job
+ * may touch these ranges.
+ *
+ * @generated from message scanit.v1.WindowedRange
+ */
+export type WindowedRange = Message<"scanit.v1.WindowedRange"> & {
+  /**
+   * @generated from field: string zone_name = 1;
+   */
+  zoneName: string;
+
+  /**
+   * @generated from field: repeated string cidrs = 2;
+   */
+  cidrs: string[];
+
+  /**
+   * @generated from field: repeated scanit.v1.ActiveWindow active_windows = 3;
+   */
+  activeWindows: ActiveWindow[];
+};
+
+/**
+ * Describes the message scanit.v1.WindowedRange.
+ * Use `create(WindowedRangeSchema)` to create a new message.
+ */
+export const WindowedRangeSchema: GenMessage<WindowedRange> = /*@__PURE__*/
+  messageDesc(file_scanit_v1_collector, 8);
 
 /**
  * @generated from message scanit.v1.NmapScanSpec
@@ -418,7 +460,7 @@ export type NmapScanSpec = Message<"scanit.v1.NmapScanSpec"> & {
  * Use `create(NmapScanSpecSchema)` to create a new message.
  */
 export const NmapScanSpecSchema: GenMessage<NmapScanSpec> = /*@__PURE__*/
-  messageDesc(file_scanit_v1_collector, 8);
+  messageDesc(file_scanit_v1_collector, 9);
 
 /**
  * @generated from message scanit.v1.SnmpWalkSpec
@@ -442,7 +484,7 @@ export type SnmpWalkSpec = Message<"scanit.v1.SnmpWalkSpec"> & {
  * Use `create(SnmpWalkSpecSchema)` to create a new message.
  */
 export const SnmpWalkSpecSchema: GenMessage<SnmpWalkSpec> = /*@__PURE__*/
-  messageDesc(file_scanit_v1_collector, 9);
+  messageDesc(file_scanit_v1_collector, 10);
 
 /**
  * @generated from message scanit.v1.HostInventorySpec
@@ -455,7 +497,7 @@ export type HostInventorySpec = Message<"scanit.v1.HostInventorySpec"> & {
  * Use `create(HostInventorySpecSchema)` to create a new message.
  */
 export const HostInventorySpecSchema: GenMessage<HostInventorySpec> = /*@__PURE__*/
-  messageDesc(file_scanit_v1_collector, 10);
+  messageDesc(file_scanit_v1_collector, 11);
 
 /**
  * @generated from message scanit.v1.Job
@@ -500,7 +542,7 @@ export type Job = Message<"scanit.v1.Job"> & {
  * Use `create(JobSchema)` to create a new message.
  */
 export const JobSchema: GenMessage<Job> = /*@__PURE__*/
-  messageDesc(file_scanit_v1_collector, 11);
+  messageDesc(file_scanit_v1_collector, 12);
 
 /**
  * @generated from message scanit.v1.PollJobsResponse
@@ -538,6 +580,15 @@ export type PollJobsResponse = Message<"scanit.v1.PollJobsResponse"> & {
    * @generated from field: bool renew_certificate = 5;
    */
   renewCertificate: boolean;
+
+  /**
+   * The server's clock when it answered. A collector whose clock differs by
+   * more than the window margin refuses active jobs that a maintenance
+   * window applies to.
+   *
+   * @generated from field: google.protobuf.Timestamp server_time = 6;
+   */
+  serverTime?: Timestamp | undefined;
 };
 
 /**
@@ -545,7 +596,7 @@ export type PollJobsResponse = Message<"scanit.v1.PollJobsResponse"> & {
  * Use `create(PollJobsResponseSchema)` to create a new message.
  */
 export const PollJobsResponseSchema: GenMessage<PollJobsResponse> = /*@__PURE__*/
-  messageDesc(file_scanit_v1_collector, 12);
+  messageDesc(file_scanit_v1_collector, 13);
 
 /**
  * @generated from message scanit.v1.ReportJobRequest
@@ -587,7 +638,7 @@ export type ReportJobRequest = Message<"scanit.v1.ReportJobRequest"> & {
  * Use `create(ReportJobRequestSchema)` to create a new message.
  */
 export const ReportJobRequestSchema: GenMessage<ReportJobRequest> = /*@__PURE__*/
-  messageDesc(file_scanit_v1_collector, 13);
+  messageDesc(file_scanit_v1_collector, 14);
 
 /**
  * @generated from message scanit.v1.ReportJobResponse
@@ -600,7 +651,7 @@ export type ReportJobResponse = Message<"scanit.v1.ReportJobResponse"> & {
  * Use `create(ReportJobResponseSchema)` to create a new message.
  */
 export const ReportJobResponseSchema: GenMessage<ReportJobResponse> = /*@__PURE__*/
-  messageDesc(file_scanit_v1_collector, 14);
+  messageDesc(file_scanit_v1_collector, 15);
 
 /**
  * @generated from message scanit.v1.PushObservationsRequest
@@ -631,7 +682,7 @@ export type PushObservationsRequest = Message<"scanit.v1.PushObservationsRequest
  * Use `create(PushObservationsRequestSchema)` to create a new message.
  */
 export const PushObservationsRequestSchema: GenMessage<PushObservationsRequest> = /*@__PURE__*/
-  messageDesc(file_scanit_v1_collector, 15);
+  messageDesc(file_scanit_v1_collector, 16);
 
 /**
  * @generated from message scanit.v1.PushObservationsResponse
@@ -675,7 +726,7 @@ export type PushObservationsResponse = Message<"scanit.v1.PushObservationsRespon
  * Use `create(PushObservationsResponseSchema)` to create a new message.
  */
 export const PushObservationsResponseSchema: GenMessage<PushObservationsResponse> = /*@__PURE__*/
-  messageDesc(file_scanit_v1_collector, 16);
+  messageDesc(file_scanit_v1_collector, 17);
 
 /**
  * @generated from enum scanit.v1.CollectorMode

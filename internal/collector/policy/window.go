@@ -85,8 +85,15 @@ func WindowMargin() time.Duration { return window.Margin }
 // windowsFromServer reads the occurrences the server sent. A malformed one
 // is skipped, which only narrows the policy.
 func windowsFromServer(p *scanitv1.Policy) []window.Interval {
+	return intervalsFromServer(p.GetActiveWindows())
+}
+
+// maxWindowedRanges bounds the windowed ranges a server may send.
+const maxWindowedRanges = 256
+
+func intervalsFromServer(in []*scanitv1.ActiveWindow) []window.Interval {
 	var out []window.Interval
-	for i, aw := range p.GetActiveWindows() {
+	for i, aw := range in {
 		if i >= window.MaxIntervals {
 			break
 		}
@@ -105,6 +112,14 @@ func (e *Effective) RequiresWindow() bool { return e.serverWindowed || e.localWi
 
 // WindowsString describes the window layers for `status` and `policy check`.
 func (e *Effective) WindowsString() string {
+	s := e.windowsLayers()
+	if n := len(e.windowedRanges); n > 0 {
+		s += fmt.Sprintf("; %d overlapping zone(s) with their own windows apply to targets inside them", n)
+	}
+	return s
+}
+
+func (e *Effective) windowsLayers() string {
 	switch {
 	case e.serverWindowed && e.localWindowed:
 		return fmt.Sprintf("required by the server (%d occurrences) and the local policy file (%d windows)", len(e.serverWindows), len(e.localWindows))
@@ -116,13 +131,30 @@ func (e *Effective) WindowsString() string {
 	return "not required"
 }
 
-// checkWindow returns the time a job starting at t must stop (zero when no
-// window is required), or a refusal reason.
-func (e *Effective) checkWindow(t time.Time) (time.Time, string) {
-	if !e.RequiresWindow() {
+// checkWindow returns the time a job with targets starting at t must stop
+// (zero when no window applies), or a refusal reason. The layers are the
+// server's windows for this zone, the local policy file's, and those of
+// every other zone whose windowed range a target touches (F-55).
+func (e *Effective) checkWindow(t time.Time, targets []Range) (time.Time, string) {
+	var touched []windowedRange
+	for _, wr := range e.windowedRanges {
+		if touches(wr.ranges, targets) {
+			touched = append(touched, wr)
+		}
+	}
+	if !e.RequiresWindow() && len(touched) == 0 {
 		return time.Time{}, ""
 	}
+	if e.ClockSkew.Abs() > window.Margin {
+		return time.Time{}, fmt.Sprintf("this collector's clock differs from the server's by %s, more than the %s window margin: active jobs under a maintenance window are refused until the clocks are synchronised (NTP)", e.ClockSkew.Round(time.Second), window.Margin)
+	}
 	var layers [][]window.Interval
+	for _, wr := range touched {
+		if _, ok := window.OpenAt(wr.windows, t, window.Margin); !ok {
+			return time.Time{}, fmt.Sprintf("outside a maintenance window: a target overlaps zone %q, whose windows are closed (active jobs may only start inside one)", wr.zone)
+		}
+		layers = append(layers, wr.windows)
+	}
 	if e.serverWindowed {
 		if _, ok := window.OpenAt(e.serverWindows, t, window.Margin); !ok {
 			return time.Time{}, "outside a maintenance window: the server's windows for this zone are closed (active jobs may only start inside one)"
@@ -142,7 +174,18 @@ func (e *Effective) checkWindow(t time.Time) (time.Time, string) {
 	}
 	iv, ok := window.OpenAt(eff, t, window.Margin)
 	if !ok {
-		return time.Time{}, "outside a maintenance window: the server's and the local policy file's windows do not overlap long enough now"
+		return time.Time{}, "outside a maintenance window: the windows that apply do not overlap long enough now"
 	}
 	return iv.End, ""
+}
+
+func touches(set, targets []Range) bool {
+	for _, s := range set {
+		for _, t := range targets {
+			if s.overlaps(t) {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	scanitv1 "scanit.local/scanit/gen/scanit/v1"
 	"scanit.local/scanit/gen/scanit/v1/scanitv1connect"
@@ -65,6 +66,7 @@ type fakeServer struct {
 	caBundle     []byte     // ca_bundle_pem of each poll response
 	askRenew     bool       // renew_certificate until a renewal happened
 	pollTrusted  [][]string // trusted_ca_sha256 of each poll
+	clockOffset  time.Duration // server_time = now + clockOffset (nil when zero)
 
 	pushErr      error // returned by every push while set
 	pushFailures int   // number of next pushes to fail with Unavailable
@@ -230,8 +232,12 @@ func (f *fakeServer) PollJobs(ctx context.Context, req *connect.Request[scanitv1
 	}
 	jobs := f.queue
 	f.queue = nil
+	var serverTime *timestamppb.Timestamp
+	if f.clockOffset != 0 {
+		serverTime = timestamppb.New(time.Now().Add(f.clockOffset))
+	}
 	return connect.NewResponse(&scanitv1.PollJobsResponse{Jobs: jobs, Policy: f.policy, PollIntervalSeconds: f.pollInterval,
-		CaBundlePem: f.caBundle, RenewCertificate: f.askRenew && f.renewCalls == 0}), nil
+		CaBundlePem: f.caBundle, RenewCertificate: f.askRenew && f.renewCalls == 0, ServerTime: serverTime}), nil
 }
 
 func (f *fakeServer) ReportJob(ctx context.Context, req *connect.Request[scanitv1.ReportJobRequest]) (*connect.Response[scanitv1.ReportJobResponse], error) {
