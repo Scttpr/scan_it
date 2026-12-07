@@ -243,6 +243,7 @@ func (c *Collector) pollOnce(ctx context.Context) (time.Duration, error) {
 	}
 	c.mu.Unlock()
 	slices.Sort(held)
+	sent := time.Now()
 	resp, err := c.client().PollJobs(callCtx, connect.NewRequest(&scanitv1.PollJobsRequest{
 		Version: c.o.Version,
 		Modes:   c.o.Modes,
@@ -257,6 +258,15 @@ func (c *Collector) pollOnce(ctx context.Context) (time.Duration, error) {
 		return 0, err
 	}
 	eff := policy.Combine(resp.Msg.GetPolicy(), c.o.LocalPolicy)
+	if st := resp.Msg.GetServerTime(); st != nil && st.CheckValid() == nil {
+		// Our clock at the middle of the call minus the server's.
+		received := time.Now()
+		eff.ClockSkew = sent.Add(received.Sub(sent) / 2).Sub(st.AsTime())
+		if eff.ClockSkew.Abs() > policy.WindowMargin() {
+			c.log.Warn("this collector's clock differs from the server's by more than the window margin: active jobs under a maintenance window are refused until the clocks are synchronised",
+				"skew", eff.ClockSkew.Round(time.Second).String(), "margin", policy.WindowMargin().String())
+		}
+	}
 	c.applyPolicy(eff)
 	if c.o.OnPolicy != nil {
 		c.o.OnPolicy(eff)

@@ -84,6 +84,83 @@ func TestWindowEndIsTheDeadline(t *testing.T) {
 	}
 }
 
+// F-55: a zone that requires a window, nested in this collector's zone,
+// arrives as a windowed range; an active job touching it needs that window
+// open too, and stops at the end of the intersection.
+func TestWindowedRangeOfAnOverlappingZone(t *testing.T) {
+	withClock(t, tuesday)
+	h := time.Hour
+	aw := func(start, end time.Time) []*scanitv1.ActiveWindow {
+		return []*scanitv1.ActiveWindow{{Start: timestamppb.New(start), End: timestamppb.New(end)}}
+	}
+	server := func(own []*scanitv1.ActiveWindow, ot []*scanitv1.ActiveWindow, cidr string) *scanitv1.Policy {
+		return &scanitv1.Policy{
+			AllowedCidrs: []string{"10.0.0.0/8"}, ActiveRequiresWindow: own != nil, ActiveWindows: own,
+			WindowedRanges: []*scanitv1.WindowedRange{{ZoneName: "press", Cidrs: []string{cidr}, ActiveWindows: ot}},
+		}
+	}
+	cases := []struct {
+		name   string
+		server *scanitv1.Policy
+		target string
+		want   string
+		end    time.Time
+	}{
+		{"target outside the windowed range", server(nil, nil, "10.1.0.0/16"), "10.2.0.1", "", time.Time{}},
+		{"no occurrence", server(nil, nil, "10.1.0.0/16"), "10.1.2.3", `zone "press"`, time.Time{}},
+		{"closed", server(nil, aw(tuesday.Add(h), tuesday.Add(2*h)), "10.1.0.0/16"), "10.1.2.3", `zone "press"`, time.Time{}},
+		{"wide target covering the range", server(nil, aw(tuesday.Add(h), tuesday.Add(2*h)), "10.1.0.0/16"), "10.0.0.0/15", `zone "press"`, time.Time{}},
+		{"open", server(nil, aw(tuesday.Add(-h), tuesday.Add(h)), "10.1.0.0/16"), "10.1.2.3", "", tuesday.Add(h - WindowMargin())},
+		{
+			"own and range open: the earlier end wins", server(aw(tuesday.Add(-h), tuesday.Add(30*time.Minute)), aw(tuesday.Add(-h), tuesday.Add(h)), "10.1.0.0/16"),
+			"10.1.2.3", "", tuesday.Add(30*time.Minute - WindowMargin()),
+		},
+		{"own open, range closed", server(aw(tuesday.Add(-h), tuesday.Add(h)), nil, "10.1.0.0/16"), "10.1.2.3", `zone "press"`, time.Time{}},
+		{"unreadable range refuses everything", server(nil, aw(tuesday.Add(-h), tuesday.Add(h)), "10.1.0.0/99"), "10.2.0.1", "cannot be enforced", time.Time{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := Combine(tc.server, openLocal).CheckJob(nmapJob(tc.target))
+			if tc.want == "" {
+				if !d.Allowed {
+					t.Fatalf("refused: %s", d.Reason)
+				}
+				if !d.WindowEnd.Equal(tc.end) {
+					t.Fatalf("deadline %v, want %v", d.WindowEnd, tc.end)
+				}
+				return
+			}
+			if d.Allowed || !strings.Contains(d.Reason, tc.want) {
+				t.Fatalf("got allowed=%v %q, want a refusal with %q", d.Allowed, d.Reason, tc.want)
+			}
+		})
+	}
+}
+
+// A collector whose clock is further from the server's than the window
+// margin refuses active jobs a window applies to; others still run.
+func TestClockSkewRefusesWindowedJobs(t *testing.T) {
+	withClock(t, tuesday)
+	e := Combine(openServer(tuesday.Add(-time.Hour), tuesday.Add(time.Hour)), openLocal)
+	e.ClockSkew = WindowMargin() + time.Second
+	if d := e.CheckJob(nmapJob("10.1.1.1")); d.Allowed || !strings.Contains(d.Reason, "clock") {
+		t.Fatalf("skewed clock: %+v", d)
+	}
+	e.ClockSkew = -WindowMargin() - time.Second
+	if d := e.CheckJob(nmapJob("10.1.1.1")); d.Allowed {
+		t.Fatal("negative skew accepted")
+	}
+	e.ClockSkew = WindowMargin() / 2
+	if d := e.CheckJob(nmapJob("10.1.1.1")); !d.Allowed {
+		t.Fatalf("small skew refused: %s", d.Reason)
+	}
+	free := Combine(&scanitv1.Policy{AllowedCidrs: []string{"10.0.0.0/8"}}, openLocal)
+	free.ClockSkew = time.Hour
+	if d := free.CheckJob(nmapJob("10.1.1.1")); !d.Allowed {
+		t.Fatalf("no window applies, skew is irrelevant: %s", d.Reason)
+	}
+}
+
 func TestPassiveJobsIgnoreWindows(t *testing.T) {
 	withClock(t, tuesday)
 	e := Combine(&scanitv1.Policy{ActiveRequiresWindow: true}, &Local{ActiveWindows: []LocalWindow{}})

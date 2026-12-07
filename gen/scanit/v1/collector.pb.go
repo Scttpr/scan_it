@@ -648,8 +648,14 @@ type Policy struct {
 	// Occurrences of the zone's windows from now to a horizon (8 days),
 	// computed by the server. Ignored unless active_requires_window is set.
 	ActiveWindows []*ActiveWindow `protobuf:"bytes,14,rep,name=active_windows,json=activeWindows,proto3" json:"active_windows,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Other zones of the site that require a maintenance window and whose
+	// ranges overlap this zone's allowed CIDRs. An active job with a target
+	// overlapping one of them also needs that zone's window open (each one
+	// is a further layer intersected with active_windows), whatever
+	// active_requires_window says for this zone.
+	WindowedRanges []*WindowedRange `protobuf:"bytes,15,rep,name=windowed_ranges,json=windowedRanges,proto3" json:"windowed_ranges,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Policy) Reset() {
@@ -780,6 +786,13 @@ func (x *Policy) GetActiveWindows() []*ActiveWindow {
 	return nil
 }
 
+func (x *Policy) GetWindowedRanges() []*WindowedRange {
+	if x != nil {
+		return x.WindowedRanges
+	}
+	return nil
+}
+
 // One occurrence of a maintenance window, [start, end).
 type ActiveWindow struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -841,6 +854,69 @@ func (x *ActiveWindow) GetLabel() string {
 	return ""
 }
 
+// The ranges of a zone that requires a maintenance window, with the
+// occurrences of its windows. An empty active_windows means no active job
+// may touch these ranges.
+type WindowedRange struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ZoneName      string                 `protobuf:"bytes,1,opt,name=zone_name,json=zoneName,proto3" json:"zone_name,omitempty"`
+	Cidrs         []string               `protobuf:"bytes,2,rep,name=cidrs,proto3" json:"cidrs,omitempty"`
+	ActiveWindows []*ActiveWindow        `protobuf:"bytes,3,rep,name=active_windows,json=activeWindows,proto3" json:"active_windows,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WindowedRange) Reset() {
+	*x = WindowedRange{}
+	mi := &file_scanit_v1_collector_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WindowedRange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WindowedRange) ProtoMessage() {}
+
+func (x *WindowedRange) ProtoReflect() protoreflect.Message {
+	mi := &file_scanit_v1_collector_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WindowedRange.ProtoReflect.Descriptor instead.
+func (*WindowedRange) Descriptor() ([]byte, []int) {
+	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *WindowedRange) GetZoneName() string {
+	if x != nil {
+		return x.ZoneName
+	}
+	return ""
+}
+
+func (x *WindowedRange) GetCidrs() []string {
+	if x != nil {
+		return x.Cidrs
+	}
+	return nil
+}
+
+func (x *WindowedRange) GetActiveWindows() []*ActiveWindow {
+	if x != nil {
+		return x.ActiveWindows
+	}
+	return nil
+}
+
 type NmapScanSpec struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Targets          []string               `protobuf:"bytes,1,rep,name=targets,proto3" json:"targets,omitempty"` // CIDRs or addresses
@@ -855,7 +931,7 @@ type NmapScanSpec struct {
 
 func (x *NmapScanSpec) Reset() {
 	*x = NmapScanSpec{}
-	mi := &file_scanit_v1_collector_proto_msgTypes[8]
+	mi := &file_scanit_v1_collector_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -867,7 +943,7 @@ func (x *NmapScanSpec) String() string {
 func (*NmapScanSpec) ProtoMessage() {}
 
 func (x *NmapScanSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_scanit_v1_collector_proto_msgTypes[8]
+	mi := &file_scanit_v1_collector_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -880,7 +956,7 @@ func (x *NmapScanSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NmapScanSpec.ProtoReflect.Descriptor instead.
 func (*NmapScanSpec) Descriptor() ([]byte, []int) {
-	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{8}
+	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *NmapScanSpec) GetTargets() []string {
@@ -929,7 +1005,7 @@ type SnmpWalkSpec struct {
 
 func (x *SnmpWalkSpec) Reset() {
 	*x = SnmpWalkSpec{}
-	mi := &file_scanit_v1_collector_proto_msgTypes[9]
+	mi := &file_scanit_v1_collector_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -941,7 +1017,7 @@ func (x *SnmpWalkSpec) String() string {
 func (*SnmpWalkSpec) ProtoMessage() {}
 
 func (x *SnmpWalkSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_scanit_v1_collector_proto_msgTypes[9]
+	mi := &file_scanit_v1_collector_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -954,7 +1030,7 @@ func (x *SnmpWalkSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SnmpWalkSpec.ProtoReflect.Descriptor instead.
 func (*SnmpWalkSpec) Descriptor() ([]byte, []int) {
-	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{9}
+	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SnmpWalkSpec) GetTargets() []string {
@@ -979,7 +1055,7 @@ type HostInventorySpec struct {
 
 func (x *HostInventorySpec) Reset() {
 	*x = HostInventorySpec{}
-	mi := &file_scanit_v1_collector_proto_msgTypes[10]
+	mi := &file_scanit_v1_collector_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -991,7 +1067,7 @@ func (x *HostInventorySpec) String() string {
 func (*HostInventorySpec) ProtoMessage() {}
 
 func (x *HostInventorySpec) ProtoReflect() protoreflect.Message {
-	mi := &file_scanit_v1_collector_proto_msgTypes[10]
+	mi := &file_scanit_v1_collector_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1004,7 +1080,7 @@ func (x *HostInventorySpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostInventorySpec.ProtoReflect.Descriptor instead.
 func (*HostInventorySpec) Descriptor() ([]byte, []int) {
-	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{10}
+	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{11}
 }
 
 type Job struct {
@@ -1023,7 +1099,7 @@ type Job struct {
 
 func (x *Job) Reset() {
 	*x = Job{}
-	mi := &file_scanit_v1_collector_proto_msgTypes[11]
+	mi := &file_scanit_v1_collector_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1035,7 +1111,7 @@ func (x *Job) String() string {
 func (*Job) ProtoMessage() {}
 
 func (x *Job) ProtoReflect() protoreflect.Message {
-	mi := &file_scanit_v1_collector_proto_msgTypes[11]
+	mi := &file_scanit_v1_collector_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1048,7 +1124,7 @@ func (x *Job) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Job.ProtoReflect.Descriptor instead.
 func (*Job) Descriptor() ([]byte, []int) {
-	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{11}
+	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Job) GetId() string {
@@ -1134,13 +1210,17 @@ type PollJobsResponse struct {
 	// The certificate used for this call was issued by a CA being replaced:
 	// renew now (RenewCertificate) instead of at two thirds of its life.
 	RenewCertificate bool `protobuf:"varint,5,opt,name=renew_certificate,json=renewCertificate,proto3" json:"renew_certificate,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The server's clock when it answered. A collector whose clock differs by
+	// more than the window margin refuses active jobs that a maintenance
+	// window applies to.
+	ServerTime    *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=server_time,json=serverTime,proto3" json:"server_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PollJobsResponse) Reset() {
 	*x = PollJobsResponse{}
-	mi := &file_scanit_v1_collector_proto_msgTypes[12]
+	mi := &file_scanit_v1_collector_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1152,7 +1232,7 @@ func (x *PollJobsResponse) String() string {
 func (*PollJobsResponse) ProtoMessage() {}
 
 func (x *PollJobsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_scanit_v1_collector_proto_msgTypes[12]
+	mi := &file_scanit_v1_collector_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1165,7 +1245,7 @@ func (x *PollJobsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollJobsResponse.ProtoReflect.Descriptor instead.
 func (*PollJobsResponse) Descriptor() ([]byte, []int) {
-	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{12}
+	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *PollJobsResponse) GetJobs() []*Job {
@@ -1203,6 +1283,13 @@ func (x *PollJobsResponse) GetRenewCertificate() bool {
 	return false
 }
 
+func (x *PollJobsResponse) GetServerTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ServerTime
+	}
+	return nil
+}
+
 type ReportJobRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
@@ -1217,7 +1304,7 @@ type ReportJobRequest struct {
 
 func (x *ReportJobRequest) Reset() {
 	*x = ReportJobRequest{}
-	mi := &file_scanit_v1_collector_proto_msgTypes[13]
+	mi := &file_scanit_v1_collector_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1229,7 +1316,7 @@ func (x *ReportJobRequest) String() string {
 func (*ReportJobRequest) ProtoMessage() {}
 
 func (x *ReportJobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_scanit_v1_collector_proto_msgTypes[13]
+	mi := &file_scanit_v1_collector_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1242,7 +1329,7 @@ func (x *ReportJobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportJobRequest.ProtoReflect.Descriptor instead.
 func (*ReportJobRequest) Descriptor() ([]byte, []int) {
-	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{13}
+	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ReportJobRequest) GetJobId() string {
@@ -1295,7 +1382,7 @@ type ReportJobResponse struct {
 
 func (x *ReportJobResponse) Reset() {
 	*x = ReportJobResponse{}
-	mi := &file_scanit_v1_collector_proto_msgTypes[14]
+	mi := &file_scanit_v1_collector_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1307,7 +1394,7 @@ func (x *ReportJobResponse) String() string {
 func (*ReportJobResponse) ProtoMessage() {}
 
 func (x *ReportJobResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_scanit_v1_collector_proto_msgTypes[14]
+	mi := &file_scanit_v1_collector_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1320,7 +1407,7 @@ func (x *ReportJobResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportJobResponse.ProtoReflect.Descriptor instead.
 func (*ReportJobResponse) Descriptor() ([]byte, []int) {
-	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{14}
+	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{15}
 }
 
 type PushObservationsRequest struct {
@@ -1335,7 +1422,7 @@ type PushObservationsRequest struct {
 
 func (x *PushObservationsRequest) Reset() {
 	*x = PushObservationsRequest{}
-	mi := &file_scanit_v1_collector_proto_msgTypes[15]
+	mi := &file_scanit_v1_collector_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1347,7 +1434,7 @@ func (x *PushObservationsRequest) String() string {
 func (*PushObservationsRequest) ProtoMessage() {}
 
 func (x *PushObservationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_scanit_v1_collector_proto_msgTypes[15]
+	mi := &file_scanit_v1_collector_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1360,7 +1447,7 @@ func (x *PushObservationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushObservationsRequest.ProtoReflect.Descriptor instead.
 func (*PushObservationsRequest) Descriptor() ([]byte, []int) {
-	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{15}
+	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *PushObservationsRequest) GetBatchId() string {
@@ -1400,7 +1487,7 @@ type PushObservationsResponse struct {
 
 func (x *PushObservationsResponse) Reset() {
 	*x = PushObservationsResponse{}
-	mi := &file_scanit_v1_collector_proto_msgTypes[16]
+	mi := &file_scanit_v1_collector_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1412,7 +1499,7 @@ func (x *PushObservationsResponse) String() string {
 func (*PushObservationsResponse) ProtoMessage() {}
 
 func (x *PushObservationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_scanit_v1_collector_proto_msgTypes[16]
+	mi := &file_scanit_v1_collector_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1425,7 +1512,7 @@ func (x *PushObservationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushObservationsResponse.ProtoReflect.Descriptor instead.
 func (*PushObservationsResponse) Descriptor() ([]byte, []int) {
-	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{16}
+	return file_scanit_v1_collector_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *PushObservationsResponse) GetAccepted() uint32 {
@@ -1500,7 +1587,7 @@ const file_scanit_v1_collector_proto_rawDesc = "" +
 	"\ahealthy\x18\x02 \x01(\bR\ahealthy\x12\x16\n" +
 	"\x06detail\x18\x03 \x01(\tR\x06detail\x120\n" +
 	"\x05since\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\"\n" +
-	"\fobservations\x18\x05 \x01(\x04R\fobservations\"\x9e\x05\n" +
+	"\fobservations\x18\x05 \x01(\x04R\fobservations\"\xe1\x05\n" +
 	"\x06Policy\x12!\n" +
 	"\fpassive_only\x18\x01 \x01(\bR\vpassiveOnly\x12#\n" +
 	"\rallowed_cidrs\x18\x02 \x03(\tR\fallowedCidrs\x12!\n" +
@@ -1516,11 +1603,16 @@ const file_scanit_v1_collector_proto_rawDesc = "" +
 	"\x0fcollect_domains\x18\v \x01(\bR\x0ecollectDomains\x126\n" +
 	"\x17collect_access_accounts\x18\f \x01(\bR\x15collectAccessAccounts\x124\n" +
 	"\x16active_requires_window\x18\r \x01(\bR\x14activeRequiresWindow\x12>\n" +
-	"\x0eactive_windows\x18\x0e \x03(\v2\x17.scanit.v1.ActiveWindowR\ractiveWindows\"\x84\x01\n" +
+	"\x0eactive_windows\x18\x0e \x03(\v2\x17.scanit.v1.ActiveWindowR\ractiveWindows\x12A\n" +
+	"\x0fwindowed_ranges\x18\x0f \x03(\v2\x18.scanit.v1.WindowedRangeR\x0ewindowedRanges\"\x84\x01\n" +
 	"\fActiveWindow\x120\n" +
 	"\x05start\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05start\x12,\n" +
 	"\x03end\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x03end\x12\x14\n" +
-	"\x05label\x18\x03 \x01(\tR\x05label\"\xa6\x01\n" +
+	"\x05label\x18\x03 \x01(\tR\x05label\"\x82\x01\n" +
+	"\rWindowedRange\x12\x1b\n" +
+	"\tzone_name\x18\x01 \x01(\tR\bzoneName\x12\x14\n" +
+	"\x05cidrs\x18\x02 \x03(\tR\x05cidrs\x12>\n" +
+	"\x0eactive_windows\x18\x03 \x03(\v2\x17.scanit.v1.ActiveWindowR\ractiveWindows\"\xa6\x01\n" +
 	"\fNmapScanSpec\x12\x18\n" +
 	"\atargets\x18\x01 \x03(\tR\atargets\x12\x14\n" +
 	"\x05ports\x18\x02 \x01(\tR\x05ports\x12+\n" +
@@ -1538,13 +1630,15 @@ const file_scanit_v1_collector_proto_rawDesc = "" +
 	" \x01(\v2\x17.scanit.v1.NmapScanSpecH\x00R\bnmapScan\x126\n" +
 	"\tsnmp_walk\x18\v \x01(\v2\x17.scanit.v1.SnmpWalkSpecH\x00R\bsnmpWalk\x12E\n" +
 	"\x0ehost_inventory\x18\f \x01(\v2\x1c.scanit.v1.HostInventorySpecH\x00R\rhostInventoryB\x06\n" +
-	"\x04spec\"\xe6\x01\n" +
+	"\x04spec\"\xa3\x02\n" +
 	"\x10PollJobsResponse\x12\"\n" +
 	"\x04jobs\x18\x01 \x03(\v2\x0e.scanit.v1.JobR\x04jobs\x12)\n" +
 	"\x06policy\x18\x02 \x01(\v2\x11.scanit.v1.PolicyR\x06policy\x122\n" +
 	"\x15poll_interval_seconds\x18\x03 \x01(\rR\x13pollIntervalSeconds\x12\"\n" +
 	"\rca_bundle_pem\x18\x04 \x01(\fR\vcaBundlePem\x12+\n" +
-	"\x11renew_certificate\x18\x05 \x01(\bR\x10renewCertificate\"\x89\x02\n" +
+	"\x11renew_certificate\x18\x05 \x01(\bR\x10renewCertificate\x12;\n" +
+	"\vserver_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"serverTime\"\x89\x02\n" +
 	"\x10ReportJobRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12,\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x14.scanit.v1.JobStatusR\x06status\x12\x14\n" +
@@ -1605,7 +1699,7 @@ func file_scanit_v1_collector_proto_rawDescGZIP() []byte {
 }
 
 var file_scanit_v1_collector_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_scanit_v1_collector_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_scanit_v1_collector_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_scanit_v1_collector_proto_goTypes = []any{
 	(CollectorMode)(0),               // 0: scanit.v1.CollectorMode
 	(JobKind)(0),                     // 1: scanit.v1.JobKind
@@ -1618,51 +1712,55 @@ var file_scanit_v1_collector_proto_goTypes = []any{
 	(*ComponentStatus)(nil),          // 8: scanit.v1.ComponentStatus
 	(*Policy)(nil),                   // 9: scanit.v1.Policy
 	(*ActiveWindow)(nil),             // 10: scanit.v1.ActiveWindow
-	(*NmapScanSpec)(nil),             // 11: scanit.v1.NmapScanSpec
-	(*SnmpWalkSpec)(nil),             // 12: scanit.v1.SnmpWalkSpec
-	(*HostInventorySpec)(nil),        // 13: scanit.v1.HostInventorySpec
-	(*Job)(nil),                      // 14: scanit.v1.Job
-	(*PollJobsResponse)(nil),         // 15: scanit.v1.PollJobsResponse
-	(*ReportJobRequest)(nil),         // 16: scanit.v1.ReportJobRequest
-	(*ReportJobResponse)(nil),        // 17: scanit.v1.ReportJobResponse
-	(*PushObservationsRequest)(nil),  // 18: scanit.v1.PushObservationsRequest
-	(*PushObservationsResponse)(nil), // 19: scanit.v1.PushObservationsResponse
-	(*timestamppb.Timestamp)(nil),    // 20: google.protobuf.Timestamp
-	(*Observation)(nil),              // 21: scanit.v1.Observation
+	(*WindowedRange)(nil),            // 11: scanit.v1.WindowedRange
+	(*NmapScanSpec)(nil),             // 12: scanit.v1.NmapScanSpec
+	(*SnmpWalkSpec)(nil),             // 13: scanit.v1.SnmpWalkSpec
+	(*HostInventorySpec)(nil),        // 14: scanit.v1.HostInventorySpec
+	(*Job)(nil),                      // 15: scanit.v1.Job
+	(*PollJobsResponse)(nil),         // 16: scanit.v1.PollJobsResponse
+	(*ReportJobRequest)(nil),         // 17: scanit.v1.ReportJobRequest
+	(*ReportJobResponse)(nil),        // 18: scanit.v1.ReportJobResponse
+	(*PushObservationsRequest)(nil),  // 19: scanit.v1.PushObservationsRequest
+	(*PushObservationsResponse)(nil), // 20: scanit.v1.PushObservationsResponse
+	(*timestamppb.Timestamp)(nil),    // 21: google.protobuf.Timestamp
+	(*Observation)(nil),              // 22: scanit.v1.Observation
 }
 var file_scanit_v1_collector_proto_depIdxs = []int32{
 	0,  // 0: scanit.v1.EnrollRequest.modes:type_name -> scanit.v1.CollectorMode
 	0,  // 1: scanit.v1.PollJobsRequest.modes:type_name -> scanit.v1.CollectorMode
 	8,  // 2: scanit.v1.PollJobsRequest.components:type_name -> scanit.v1.ComponentStatus
-	20, // 3: scanit.v1.ComponentStatus.since:type_name -> google.protobuf.Timestamp
+	21, // 3: scanit.v1.ComponentStatus.since:type_name -> google.protobuf.Timestamp
 	10, // 4: scanit.v1.Policy.active_windows:type_name -> scanit.v1.ActiveWindow
-	20, // 5: scanit.v1.ActiveWindow.start:type_name -> google.protobuf.Timestamp
-	20, // 6: scanit.v1.ActiveWindow.end:type_name -> google.protobuf.Timestamp
-	1,  // 7: scanit.v1.Job.kind:type_name -> scanit.v1.JobKind
-	11, // 8: scanit.v1.Job.nmap_scan:type_name -> scanit.v1.NmapScanSpec
-	12, // 9: scanit.v1.Job.snmp_walk:type_name -> scanit.v1.SnmpWalkSpec
-	13, // 10: scanit.v1.Job.host_inventory:type_name -> scanit.v1.HostInventorySpec
-	14, // 11: scanit.v1.PollJobsResponse.jobs:type_name -> scanit.v1.Job
-	9,  // 12: scanit.v1.PollJobsResponse.policy:type_name -> scanit.v1.Policy
-	2,  // 13: scanit.v1.ReportJobRequest.status:type_name -> scanit.v1.JobStatus
-	20, // 14: scanit.v1.ReportJobRequest.started_at:type_name -> google.protobuf.Timestamp
-	20, // 15: scanit.v1.ReportJobRequest.finished_at:type_name -> google.protobuf.Timestamp
-	21, // 16: scanit.v1.PushObservationsRequest.observations:type_name -> scanit.v1.Observation
-	3,  // 17: scanit.v1.CollectorService.Enroll:input_type -> scanit.v1.EnrollRequest
-	5,  // 18: scanit.v1.CollectorService.RenewCertificate:input_type -> scanit.v1.RenewCertificateRequest
-	7,  // 19: scanit.v1.CollectorService.PollJobs:input_type -> scanit.v1.PollJobsRequest
-	16, // 20: scanit.v1.CollectorService.ReportJob:input_type -> scanit.v1.ReportJobRequest
-	18, // 21: scanit.v1.CollectorService.PushObservations:input_type -> scanit.v1.PushObservationsRequest
-	4,  // 22: scanit.v1.CollectorService.Enroll:output_type -> scanit.v1.EnrollResponse
-	6,  // 23: scanit.v1.CollectorService.RenewCertificate:output_type -> scanit.v1.RenewCertificateResponse
-	15, // 24: scanit.v1.CollectorService.PollJobs:output_type -> scanit.v1.PollJobsResponse
-	17, // 25: scanit.v1.CollectorService.ReportJob:output_type -> scanit.v1.ReportJobResponse
-	19, // 26: scanit.v1.CollectorService.PushObservations:output_type -> scanit.v1.PushObservationsResponse
-	22, // [22:27] is the sub-list for method output_type
-	17, // [17:22] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	11, // 5: scanit.v1.Policy.windowed_ranges:type_name -> scanit.v1.WindowedRange
+	21, // 6: scanit.v1.ActiveWindow.start:type_name -> google.protobuf.Timestamp
+	21, // 7: scanit.v1.ActiveWindow.end:type_name -> google.protobuf.Timestamp
+	10, // 8: scanit.v1.WindowedRange.active_windows:type_name -> scanit.v1.ActiveWindow
+	1,  // 9: scanit.v1.Job.kind:type_name -> scanit.v1.JobKind
+	12, // 10: scanit.v1.Job.nmap_scan:type_name -> scanit.v1.NmapScanSpec
+	13, // 11: scanit.v1.Job.snmp_walk:type_name -> scanit.v1.SnmpWalkSpec
+	14, // 12: scanit.v1.Job.host_inventory:type_name -> scanit.v1.HostInventorySpec
+	15, // 13: scanit.v1.PollJobsResponse.jobs:type_name -> scanit.v1.Job
+	9,  // 14: scanit.v1.PollJobsResponse.policy:type_name -> scanit.v1.Policy
+	21, // 15: scanit.v1.PollJobsResponse.server_time:type_name -> google.protobuf.Timestamp
+	2,  // 16: scanit.v1.ReportJobRequest.status:type_name -> scanit.v1.JobStatus
+	21, // 17: scanit.v1.ReportJobRequest.started_at:type_name -> google.protobuf.Timestamp
+	21, // 18: scanit.v1.ReportJobRequest.finished_at:type_name -> google.protobuf.Timestamp
+	22, // 19: scanit.v1.PushObservationsRequest.observations:type_name -> scanit.v1.Observation
+	3,  // 20: scanit.v1.CollectorService.Enroll:input_type -> scanit.v1.EnrollRequest
+	5,  // 21: scanit.v1.CollectorService.RenewCertificate:input_type -> scanit.v1.RenewCertificateRequest
+	7,  // 22: scanit.v1.CollectorService.PollJobs:input_type -> scanit.v1.PollJobsRequest
+	17, // 23: scanit.v1.CollectorService.ReportJob:input_type -> scanit.v1.ReportJobRequest
+	19, // 24: scanit.v1.CollectorService.PushObservations:input_type -> scanit.v1.PushObservationsRequest
+	4,  // 25: scanit.v1.CollectorService.Enroll:output_type -> scanit.v1.EnrollResponse
+	6,  // 26: scanit.v1.CollectorService.RenewCertificate:output_type -> scanit.v1.RenewCertificateResponse
+	16, // 27: scanit.v1.CollectorService.PollJobs:output_type -> scanit.v1.PollJobsResponse
+	18, // 28: scanit.v1.CollectorService.ReportJob:output_type -> scanit.v1.ReportJobResponse
+	20, // 29: scanit.v1.CollectorService.PushObservations:output_type -> scanit.v1.PushObservationsResponse
+	25, // [25:30] is the sub-list for method output_type
+	20, // [20:25] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_scanit_v1_collector_proto_init() }
@@ -1671,7 +1769,7 @@ func file_scanit_v1_collector_proto_init() {
 		return
 	}
 	file_scanit_v1_model_proto_init()
-	file_scanit_v1_collector_proto_msgTypes[11].OneofWrappers = []any{
+	file_scanit_v1_collector_proto_msgTypes[12].OneofWrappers = []any{
 		(*Job_NmapScan)(nil),
 		(*Job_SnmpWalk)(nil),
 		(*Job_HostInventory)(nil),
@@ -1682,7 +1780,7 @@ func file_scanit_v1_collector_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_scanit_v1_collector_proto_rawDesc), len(file_scanit_v1_collector_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   17,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

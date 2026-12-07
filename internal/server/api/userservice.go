@@ -21,18 +21,26 @@ import (
 // or, for changes, inside the transaction that makes them.
 type userService struct{ a *API }
 
-// userAdminLock serialises user administration changes, so two admins
-// cannot each remove the other one as the last active admin.
-const userAdminLock = 7226013
-
 func failedPrecondition(msg string) error {
 	return connect.NewError(connect.CodeFailedPrecondition, errors.New(msg))
 }
 
-// userTx runs fn in a transaction holding the user administration lock.
+// userTx runs fn in a transaction holding the user administration lock
+// (auth.UserAdminLock). The caller's role and state are read again under
+// the lock (F-60): an admin disabled or demoted while its request waited
+// cannot complete it.
 func (s userService) userTx(ctx context.Context, fn func(pgx.Tx) error) error {
 	return store.InTx(ctx, s.a.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock($1)", userAdminLock); err != nil {
+		if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock($1)", auth.UserAdminLock); err != nil {
+			return err
+		}
+		var role string
+		var disabled bool
+		err := tx.QueryRow(ctx, "select role, disabled_at is not null from users where id = $1", userFrom(ctx).ID).Scan(&role, &disabled)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (disabled || role != auth.RoleAdmin)) {
+			return connect.NewError(connect.CodePermissionDenied, errors.New("your role does not allow this"))
+		}
+		if err != nil {
 			return err
 		}
 		return fn(tx)
@@ -166,15 +174,31 @@ func (s userService) lockTarget(ctx context.Context, tx pgx.Tx, rawID string) (t
 	return t, err
 }
 
-// lastActiveAdmin reports whether t is the only enabled admin. Called with
-// the user administration lock held.
-func lastActiveAdmin(ctx context.Context, tx pgx.Tx, t target) (bool, error) {
+// keepAdmin refuses to disable, demote or delete t when it is the last
+// enabled admin or, with --local-login-admins-only, the last enabled local
+// admin (the break-glass account: SSO admins do not count, F-59). Called
+// with the user administration lock held.
+func (s userService) keepAdmin(ctx context.Context, tx pgx.Tx, t target) error {
 	if t.role != auth.RoleAdmin || t.disabled {
-		return false, nil
+		return nil
 	}
-	var others int
-	err := tx.QueryRow(ctx, "select count(*) from users where role = 'admin' and disabled_at is null and id <> $1", t.id).Scan(&others)
-	return others == 0, err
+	others, err := auth.OtherEnabledAdmins(ctx, tx, t.id, false)
+	if err != nil {
+		return err
+	}
+	if others == 0 {
+		return failedPrecondition("this is the last active admin: make another account admin first")
+	}
+	if s.a.cfg.LocalAdminsOnly && !t.oidc {
+		local, err := auth.OtherEnabledAdmins(ctx, tx, t.id, true)
+		if err != nil {
+			return err
+		}
+		if local == 0 {
+			return failedPrecondition("this is the last enabled local admin, the break-glass account while password sign-in is limited to local admins: make another local account admin first")
+		}
+	}
+	return nil
 }
 
 func (s userService) UpdateUser(ctx context.Context, req *connect.Request[scanitv1.UpdateUserRequest]) (*connect.Response[scanitv1.UpdateUserResponse], error) {
@@ -202,13 +226,12 @@ func (s userService) UpdateUser(ctx context.Context, req *connect.Request[scanit
 		if self && disable {
 			return failedPrecondition("you cannot disable your own account")
 		}
-		if (disable || (roleChange && m.GetRole() != auth.RoleAdmin)) && t.role == auth.RoleAdmin {
-			last, err := lastActiveAdmin(ctx, tx, t)
-			if err != nil {
+		if self && enable {
+			return failedPrecondition("you cannot enable your own account: ask another admin")
+		}
+		if disable || (roleChange && m.GetRole() != auth.RoleAdmin) {
+			if err := s.keepAdmin(ctx, tx, t); err != nil {
 				return err
-			}
-			if last {
-				return failedPrecondition("this is the last active admin: make another account admin first")
 			}
 		}
 		detail := map[string]any{}
@@ -330,12 +353,8 @@ func (s userService) DeleteUser(ctx context.Context, req *connect.Request[scanit
 		if t.id == userFrom(ctx).ID {
 			return failedPrecondition("you cannot delete your own account")
 		}
-		last, err := lastActiveAdmin(ctx, tx, t)
-		if err != nil {
+		if err := s.keepAdmin(ctx, tx, t); err != nil {
 			return err
-		}
-		if last {
-			return failedPrecondition("this is the last active admin: make another account admin first")
 		}
 		// sessions, known browsers and change cursors cascade
 		if _, err := tx.Exec(ctx, "delete from users where id = $1", t.id); err != nil {
@@ -358,18 +377,27 @@ func (s userService) ChangeMyPassword(ctx context.Context, req *connect.Request[
 	if me.Kind != auth.KindLocal {
 		return nil, failedPrecondition("a single sign-on account changes its password at the identity provider")
 	}
-	if wait := s.a.passwordBackoff.Wait(me.Subject); wait > 0 {
+	// The attempt is counted as a failure before the slow hash and cleared
+	// once the current password is right: concurrent guesses cannot all be
+	// evaluated before the first one is counted (F-56).
+	if wait := s.a.passwordBackoff.Begin(me.Subject); wait > 0 {
 		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("too many attempts, try again later"))
 	}
 	cur, next := req.Msg.GetCurrentPassword(), req.Msg.GetNewPassword()
 	var hash string
 	if err := s.a.pool.QueryRow(ctx, "select coalesce(password_hash, '') from users where id = $1", me.ID).Scan(&hash); err != nil {
+		s.a.passwordBackoff.Undo(me.Subject)
 		return nil, s.a.internal(ctx, "change password", err)
 	}
-	if hash == "" || !auth.VerifyPassword(hash, cur) {
-		s.a.passwordBackoff.Fail(me.Subject)
+	ok, err := auth.VerifyPasswordContext(ctx, hash, cur)
+	if err != nil {
+		s.a.passwordBackoff.Undo(me.Subject)
+		return nil, connect.NewError(connect.CodeResourceExhausted, err)
+	}
+	if hash == "" || !ok {
 		return nil, invalidArg("the current password is wrong")
 	}
+	s.a.passwordBackoff.Success(me.Subject)
 	if err := auth.CheckPassword(next); err != nil {
 		return nil, invalidArg("the new %s", err.Error())
 	}
@@ -402,6 +430,5 @@ func (s userService) ChangeMyPassword(ctx context.Context, req *connect.Request[
 	if err != nil {
 		return nil, s.a.internal(ctx, "change password", err)
 	}
-	s.a.passwordBackoff.Success(me.Subject)
 	return connect.NewResponse(&scanitv1.ChangeMyPasswordResponse{}), nil
 }

@@ -160,7 +160,7 @@ protect their IPv4 addresses.
 | The supervised passive sensor (`--sensor-interface`) needs capture privileges on Zeek, which the shipped collector unit cannot pass on; the collector refuses it there. | Run Zeek in its own service (sample `deploy/systemd/zeek-scanit.service`) and use `--sensor-logs`; never give the collector those capabilities. |
 | Anyone who can put frames on the capture segment can make the sensor report devices and identification that do not exist (threat model F-40). | Use a tap or a mirror session that carries only the cell's traffic; treat sensor facts as evidence to confirm. |
 | ICSNPP decoders for S7comm, EtherNet/IP, BACnet and PROFINET have not been tested by the project. | Validate them on a capture of your own cell before relying on them; without them those protocols appear only as conversations. |
-| Maintenance windows are evaluated against the server's and the collector's clocks. A clock that is wrong by more than the two-minute margin moves the window. | Synchronise both hosts with NTP; put the plant's own restriction in the local policy file (`active_windows`), which the collector checks against its own clock. |
+| Maintenance windows are evaluated against the server's and the collector's clocks. The collector compares its clock with the server's at each poll and refuses active jobs under a window when they differ by more than the two-minute margin. A skew that both hosts share with respect to the plant's own clock is not detected. | Synchronise both hosts with NTP, from the same source as the plant. Put the plant's own restriction in the local policy file (`active_windows`), which the collector checks against its own clock. |
 | A job stopped at the window end is reported as failed ("stopped at the end of the maintenance window"), not with a status of its own. An nmap scan is killed, so the hosts it had not finished reporting are lost; an SNMP walk stops between requests. | Size jobs to fit the window; split large target lists. |
 | A job is not tied to the window it was created in. A pending job is handed out in any open window: a collector that does not poll from one window to the next would run it in the later one. | Keep collectors polling (default every 30 s) and check the job list for pending jobs; add `active_windows` to the local policy file, which the collector checks itself. |
 
@@ -183,14 +183,30 @@ either way (audited, with the previous value).
 | | Server | Collector |
 |---|---|---|
 | Refuses to | create the job (`CreateJob`), and hand it out (`PollJobs`): a job whose window closed before the collector picked it up is rejected, never kept for the next window | start the job: immediately before the engine starts, and again when it leaves the queue |
-| Against | the zone's windows, at the server's clock | the occurrences the server sent in its policy **and** the `active_windows` of the local policy file (intersection), at the collector's clock |
+| Against | the windows of every zone whose CIDRs overlap a target (the collector's zone and any other zone of the site), at the server's clock | the occurrences the server sent for its zone, those of every overlapping zone whose range a target touches (`windowed_ranges`), **and** the `active_windows` of the local policy file (intersection), at the collector's clock |
 | A job still running when the window closes | | is cancelled at the window end: nmap is killed, an SNMP walk stops between requests. It is reported as failed with "stopped at the end of the maintenance window"; what it collected until then is kept |
 
 **Clock skew.** Both sides shorten every window by two minutes at each
 end: a job never starts in the first two minutes of a window and is
 stopped two minutes before it ends. The margin covers small differences
 between the server, the collector and the plant's clocks, not a clock that
-is wrong: keep both hosts synchronised with NTP.
+is wrong: keep both hosts synchronised with NTP. The collector also
+compares its clock with the server's (`server_time`, sent at each poll).
+When they differ by more than the margin, it refuses active jobs that a
+window applies to and logs a warning. It cannot detect a skew that both
+hosts share with respect to the plant's clock.
+
+**Overlapping zones.** A zone nested in another, or two zones whose ranges
+overlap, cannot be used to scan around a window. For an active job, the
+window rule of every zone whose CIDRs overlap a target applies, not only
+the rule of the collector's zone. Every such zone that requires a window
+must have one open, and the job may run only while all of them are open
+(their intersection, shrunk by the margin). Example: IT zone 10.0.0.0/8
+needs no window, OT zone 10.1.0.0/16 requires one. A scan of 10.1.2.3, or
+of 10.0.0.0/15, for the IT zone's collector needs the OT window; a scan
+of 10.2.0.1 does not. Denied subnets work the same way: those of every
+zone apply, whichever zone the collector belongs to. Passive-only ranges
+were already denied to every collector of the site.
 
 **The local file only tightens.** `active_windows` in the collector's
 local policy file adds a second set of windows that the server cannot

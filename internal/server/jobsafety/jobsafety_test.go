@@ -273,7 +273,7 @@ func TestWindowRule(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			err := CheckWindow(tc.zone, tc.at)
+			err := CheckWindow(nil, tc.zone, nil, tc.at)
 			if tc.want == "" {
 				if err != nil {
 					t.Fatalf("refused: %v", err)
@@ -287,8 +287,100 @@ func TestWindowRule(t *testing.T) {
 		})
 	}
 	// The refusal names the next window.
-	err := CheckWindow(&Zone{Name: "cell", RequiresWindow: true, Windows: []window.Window{wed}}, now)
+	err := CheckWindow(nil, &Zone{Name: "cell", RequiresWindow: true, Windows: []window.Window{wed}}, nil, now)
 	if err == nil || !strings.Contains(err.Error(), "next") {
 		t.Fatalf("refusal should name the next window: %v", err)
+	}
+}
+
+// F-55: the window rule of every zone whose ranges overlap a target applies,
+// not only the collector's own zone. Here an OT zone that requires a window
+// (10.1.0.0/16) is nested inside an IT zone that does not (10.0.0.0/8).
+func TestWindowRuleOverlappingZones(t *testing.T) {
+	now := time.Date(2026, 12, 8, 1, 30, 0, 0, time.UTC) // Tuesday 02:30 in Paris
+	paris, _ := time.LoadLocation("Europe/Paris")
+	tue := window.Window{Label: "tue", Days: window.DayMask(time.Tuesday), StartMinute: 120, Duration: 2 * time.Hour, Location: paris}
+	wed := window.Window{Label: "wed", Days: window.DayMask(time.Wednesday), StartMinute: 120, Duration: 2 * time.Hour, Location: paris}
+	endsSoon := window.Window{Label: "ends soon", Start: now.Add(-time.Hour), End: now.Add(time.Minute)}
+	it := Zone{ID: "it", Name: "it", CIDRs: pfx("10.0.0.0/8"), Allowed: pfx("10.0.0.0/8")}
+	itWindowed := it
+	itWindowed.RequiresWindow, itWindowed.Windows = true, []window.Window{tue}
+	ot := func(ws ...window.Window) Zone {
+		return Zone{ID: "ot", Name: "ot", CIDRs: pfx("10.1.0.0/16"), Allowed: pfx("10.1.0.0/16"), RequiresWindow: true, Windows: ws}
+	}
+	tests := []struct {
+		name    string
+		own     Zone
+		ot      Zone
+		targets []string
+		want    string
+	}{
+		{"IT target outside the OT range", it, ot(), []string{"10.2.0.1/32"}, ""},
+		{"OT target, no OT window defined", it, ot(), []string{"10.1.2.3/32"}, "no maintenance window is defined"},
+		{"OT target, OT window closed", it, ot(wed), []string{"10.1.2.3/32"}, "no maintenance window is open"},
+		{"OT target, OT window open", it, ot(tue), []string{"10.1.2.3/32"}, ""},
+		{"wide target swallowing the OT range", it, ot(wed), []string{"10.0.0.0/15"}, "no maintenance window is open"},
+		{"one OT target among IT ones", it, ot(wed), []string{"10.2.0.1/32", "10.1.0.9/32"}, "no maintenance window is open"},
+		{"own and OT windows both open", itWindowed, ot(tue), []string{"10.1.2.3/32"}, ""},
+		{"own window open, OT window closed", itWindowed, ot(wed), []string{"10.1.2.3/32"}, "no maintenance window is open"},
+		{"OT window ends inside the margin", it, ot(endsSoon), []string{"10.1.2.3/32"}, "no maintenance window is open"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			site := []Zone{tc.own, tc.ot}
+			err := CheckWindow(pfx(tc.targets...), &site[0], site, now)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("refused: %v", err)
+				}
+				return
+			}
+			var se *Error
+			if !errors.As(err, &se) || !se.Safety || !strings.Contains(se.Msg, tc.want) || !strings.Contains(se.Msg, `"ot"`) {
+				t.Fatalf("got %v, want a safety refusal naming zone ot and containing %q", err, tc.want)
+			}
+		})
+	}
+
+	// Both windows open, each with its own margins: the effective window is
+	// their intersection.
+	a := window.Window{Label: "a", Start: now.Add(-time.Hour), End: now.Add(5 * time.Minute)}
+	b := window.Window{Label: "b", Start: now.Add(-time.Minute), End: now.Add(time.Hour)}
+	own := it
+	own.RequiresWindow, own.Windows = true, []window.Window{a}
+	site := []Zone{own, ot(b)}
+	target := pfx("10.1.2.3/32")
+	for at, ok := range map[time.Duration]bool{0: false, 2 * time.Minute: true, 4 * time.Minute: false} {
+		if err := CheckWindow(target, &site[0], site, now.Add(at)); (err == nil) != ok {
+			t.Fatalf("at now+%s: %v, want allowed=%v", at, err, ok)
+		}
+	}
+
+	// The collector receives the windowed zones its allowed ranges reach.
+	elsewhere := Zone{ID: "far", Name: "far", CIDRs: pfx("172.16.0.0/16"), RequiresWindow: true}
+	notRequired := Zone{ID: "lab", Name: "lab", CIDRs: pfx("10.3.0.0/16")}
+	site = []Zone{it, ot(), elsewhere, notRequired}
+	got := WindowedZones(&site[0], site)
+	if len(got) != 1 || got[0].ID != "ot" {
+		t.Fatalf("windowed zones %v", got)
+	}
+	if got := WindowedZones(nil, site); got != nil {
+		t.Fatalf("no zone: %v", got)
+	}
+}
+
+// F-55: denied subnets of every zone apply, whichever zone the collector is
+// bound to.
+func TestDeniedSubnetsOfOverlappingZones(t *testing.T) {
+	it := Zone{ID: "it", Name: "it", CIDRs: pfx("10.0.0.0/8"), Allowed: pfx("10.0.0.0/8")}
+	ot := Zone{ID: "ot", Name: "ot", CIDRs: pfx("10.1.0.0/16"), Allowed: pfx("10.1.0.0/16"), Denied: pfx("10.1.5.0/24")}
+	site := []Zone{it, ot}
+	err := Check(nmapJob("10.1.5.7"), &site[0], site)
+	var se *Error
+	if !errors.As(err, &se) || !se.Safety || !strings.Contains(se.Msg, `denied subnet 10.1.5.0/24 of zone "ot"`) {
+		t.Fatalf("got %v, want the OT zone's denied subnet to refuse", err)
+	}
+	if err := Check(nmapJob("10.1.6.7"), &site[0], site); err != nil {
+		t.Fatalf("outside the denied subnet: %v", err)
 	}
 }

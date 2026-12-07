@@ -21,7 +21,11 @@ const (
 	nextKeyFile  = "ca-next.key" // staging of a rotation; its presence commits it
 	nextCertFile = "ca-next.crt"
 	retiredDir   = "ca-retired" // <sha256>.crt of each retired CA (and .key with --archive)
-	maxRetired   = 64
+	// emergencyFile is written before an emergency rotation is staged: the
+	// recovery of an interrupted one then retires the old CA too, instead
+	// of leaving a planned rotation. Its content is "archive" or "delete".
+	emergencyFile = "ca-emergency"
+	maxRetired    = 64
 )
 
 // ErrRetiredCA is returned by VerifyClient for a certificate issued by a CA
@@ -264,6 +268,11 @@ func Rotate(dir string, o RotateOptions) (*Set, error) {
 			return nil, err
 		}
 	}
+	if o.Emergency {
+		if err := markEmergency(dir, o.Archive); err != nil {
+			return nil, err
+		}
+	}
 	name := "scanit internal CA " + time.Now().UTC().Format("2006-01-02")
 	if err := stageNext(dir, name); err != nil {
 		return nil, err
@@ -272,11 +281,47 @@ func Rotate(dir string, o RotateOptions) (*Set, error) {
 		return nil, err
 	}
 	if o.Emergency {
-		if err := retirePrevious(dir, o.Archive); err != nil {
+		if err := finishEmergency(dir); err != nil {
 			return nil, err
 		}
 	}
 	return loadSet(dir)
+}
+
+// markEmergency records, before the staging, that the rotation retires the
+// old CA at once (F-57).
+func markEmergency(dir string, archive bool) error {
+	mode := "delete"
+	if archive {
+		mode = "archive"
+	}
+	if err := writeAtomic(filepath.Join(dir, emergencyFile), []byte(mode+"\n"), 0o600); err != nil {
+		return err
+	}
+	return syncDir(dir)
+}
+
+// finishEmergency retires the previous CA left by a committed emergency
+// rotation, then removes the marker. Without a previous CA (the rotation
+// was not committed, or the retirement is done) only the marker goes.
+func finishEmergency(dir string) error {
+	p := filepath.Join(dir, emergencyFile)
+	raw, err := os.ReadFile(p) //nolint:gosec // the operator's data directory
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read emergency marker: %w", err)
+	}
+	if fileExists(filepath.Join(dir, prevCertFile)) {
+		if err := retirePrevious(dir, strings.TrimSpace(string(raw)) == "archive"); err != nil {
+			return err
+		}
+	}
+	if err := os.Remove(p); err != nil {
+		return fmt.Errorf("remove emergency marker: %w", err)
+	}
+	return syncDir(dir)
 }
 
 // Finish ends a planned rotation: the previous CA is retired and its key
@@ -381,7 +426,7 @@ func retirePrevious(dir string, archive bool) error {
 // interrupted retirement is completed. The caller holds the exclusive lock.
 func recoverDir(dir string) error {
 	p := func(n string) string { return filepath.Join(dir, n) }
-	for _, n := range []string{nextCertFile + ".tmp", nextKeyFile + ".tmp"} {
+	for _, n := range []string{nextCertFile + ".tmp", nextKeyFile + ".tmp", emergencyFile + ".tmp"} {
 		_ = os.Remove(p(n))
 	}
 	if _, err := os.Stat(p(nextKeyFile)); err == nil {
@@ -390,6 +435,10 @@ func recoverDir(dir string) error {
 		}
 	} else if err := os.Remove(p(nextCertFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("discard staged CA: %w", err)
+	}
+	// An emergency rotation retires the old CA whatever step it died at.
+	if err := finishEmergency(dir); err != nil {
+		return err
 	}
 	_, keyErr := os.Stat(p(prevKeyFile))
 	_, certErr := os.Stat(p(prevCertFile))
