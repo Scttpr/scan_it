@@ -70,10 +70,12 @@ security review.
 
 Known at the release candidate and deferred:
 
-- **An open zone group is still one box per zone.** Above 16 zones the map
-  folds zones into groups (name pattern, Purdue level or kind), which keeps
-  the overview readable; opening a group of 50 zones draws 50 boxes again,
-  with short titles. Open one zone of it, or filter the map (`zone:`).
+- **A large open zone group is shown on its own.** Above 16 zones the map
+  folds zones into groups (name pattern, Purdue level or kind). A group of
+  12 zones or more opens on its own (`gf=` in the URL), with only the edges
+  between its zones; edges from those zones to the rest of the site are
+  hidden there. "Whole map" shows the group in context again, as one box per
+  zone, which is dense for large groups. Smaller groups open in place.
 - **The collector API address on the enrolment form is an assumption.** The
   server does not publish it: the form derives it from the page's address
   and the default collector port 8443. Check it is the address collectors
