@@ -52,6 +52,16 @@ describe('Users tab', () => {
     expect(within(menu).getByRole('menuitem', { name: /Disable/ })).not.toHaveAttribute('aria-disabled');
   });
 
+  it('warns that deleting a single sign-on account does not ban its owner', async () => {
+    const user = userEvent.setup();
+    renderApp(<AdminPage user={admin} />, { route: '/admin?tab=users' });
+    const menu = await openActions(user, 'oidc:dana');
+    await user.click(within(menu).getByRole('menuitem', { name: /Delete/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Delete oidc:dana/ });
+    expect(dialog).toHaveTextContent('does not ban');
+    expect(dialog).toHaveTextContent('Disable it instead');
+  });
+
   it('creates a local user and shows its one-time password once, with a copy button', async () => {
     const user = userEvent.setup();
     renderApp(<AdminPage user={admin} />, { route: '/admin?tab=users' });

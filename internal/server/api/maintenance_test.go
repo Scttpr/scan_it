@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -276,6 +277,34 @@ func TestActiveJobsNeedAnOpenWindow(t *testing.T) {
 		t.Fatalf("unspecified requirement: %v", err)
 	}
 	_ = future
+}
+
+// Concurrent creations cannot exceed MaxWindowsPerSite: the count is taken
+// under a lock on the site.
+func TestWindowLimitHoldsUnderConcurrency(t *testing.T) {
+	h := newHarness(t, Config{})
+	ctx := context.Background()
+	admin := h.as("admin")
+	s := h.site(admin)
+	prev := MaxWindowsPerSite
+	MaxWindowsPerSite = 3
+	t.Cleanup(func() { MaxWindowsPerSite = prev })
+	now := time.Now()
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range 20 {
+		wg.Go(func() {
+			<-start
+			_, _ = admin.Maint.UpsertMaintenanceWindow(ctx, connect.NewRequest(&scanitv1.UpsertMaintenanceWindowRequest{
+				Window: oneOff(s.id, "", "w", now.Add(time.Duration(i)*time.Hour), now.Add(time.Duration(i+1)*time.Hour)),
+			}))
+		})
+	}
+	close(start)
+	wg.Wait()
+	if n := h.count("maintenance_windows where site_id = $1", s.id); n != 3 {
+		t.Fatalf("%d windows, want the limit of 3", n)
+	}
 }
 
 // F-55: an OT zone that requires a window, nested inside an IT zone that
