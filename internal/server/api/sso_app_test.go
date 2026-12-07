@@ -441,7 +441,7 @@ func TestSSOAppPendingQueueIsBounded(t *testing.T) {
 		resp := ssoSignIn(t, h, p, h.anonymous(), "/", nil)
 		want := "/?sso_pending=1"
 		if i == 2 {
-			want = "/?sso_error=busy"
+			want = "/?sso_error=queue"
 		}
 		if resp.Header.Get("Location") != want {
 			t.Fatalf("%s: %s", sub, resp.Header.Get("Location"))

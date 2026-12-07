@@ -25,6 +25,8 @@ export function ssoErrorMessage(code: string, provider: string): string {
       return `${provider} cannot be reached at the moment. Try again later.`;
     case 'busy':
       return 'Too many sign-in attempts from your network. Wait a minute and try again.';
+    case 'queue':
+      return 'scanit cannot take new access requests at the moment: too many are waiting for approval. Try again later, or tell an administrator.';
     default:
       return 'Single sign-on failed. Try again; if it keeps failing, tell an administrator (the details are in the server log).';
   }

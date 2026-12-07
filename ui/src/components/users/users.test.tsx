@@ -247,6 +247,7 @@ describe('sign-in with single sign-on', () => {
     expect(window.location.search).toBe('');
     // an unknown code never shows the URL's text
     expect(ssoErrorMessage('<script>', 'X')).toMatch(/^Single sign-on failed/);
+    expect(ssoErrorMessage('queue', 'X')).toMatch(/too many are waiting for approval/);
     window.history.pushState({}, '', '/');
   });
 });

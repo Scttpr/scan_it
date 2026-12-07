@@ -217,7 +217,7 @@ func (a *API) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, auth.ErrPendingQueueFull):
 		clearPendingCookie(w, r)
-		ssoFail(w, r, "busy")
+		ssoFail(w, r, "queue")
 		return
 	case errors.Is(err, auth.ErrAccountDisabled):
 		clearPendingCookie(w, r)
