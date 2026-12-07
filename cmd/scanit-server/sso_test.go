@@ -14,10 +14,16 @@ func TestSSOFlags(t *testing.T) {
 	ok := ssoFlags{
 		issuer: "https://idp.example.com", clientID: "scanit", secretFile: secret,
 		redirectURL: "https://scanit.example.com/auth/oidc/callback", scopes: "openid,profile,email",
-		roleClaim: "groups", roleMap: "scanit-admins=admin", defaultRole: "none",
+		roleClaim: "groups", roleMap: "scanit-admins=admin", defaultRole: "none", roleSource: "claim",
 	}
-	if c, err := ok.client(); err != nil || c == nil {
+	if c, err := ok.client(); err != nil || c == nil || c.AppManagedRoles() {
 		t.Fatalf("valid flags: %v", err)
+	}
+	// app is the default: no role map needed, an optional entry gate
+	app := ok
+	app.roleSource, app.roleMap, app.allowedGroups = "", "", " scanit-users, staff ,"
+	if c, err := app.client(); err != nil || c == nil || !c.AppManagedRoles() {
+		t.Fatalf("app mode: %v", err)
 	}
 	if c, err := (&ssoFlags{}).client(); err != nil || c != nil {
 		t.Fatalf("off by default: %v %v", c, err)
@@ -31,6 +37,11 @@ func TestSSOFlags(t *testing.T) {
 		"default admin":                     func() ssoFlags { f := ok; f.defaultRole = "admin"; return f }(),
 		"no map and no default":             func() ssoFlags { f := ok; f.roleMap = ""; return f }(),
 		"redirect URL elsewhere than /auth": func() ssoFlags { f := ok; f.redirectURL = "https://scanit.example.com/cb"; return f }(),
+		"role map in app mode":              func() ssoFlags { f := ok; f.roleSource = "app"; return f }(),
+		"default role in app mode":          func() ssoFlags { f := app; f.defaultRole = "viewer"; return f }(),
+		"allowed groups in claim mode":      func() ssoFlags { f := ok; f.allowedGroups = "staff"; return f }(),
+		"unknown role source":               func() ssoFlags { f := app; f.roleSource = "ldap"; return f }(),
+		"allowed groups without issuer":     {allowedGroups: "staff"},
 	} {
 		if _, err := f.client(); err == nil {
 			t.Errorf("%s: accepted", name)
