@@ -20,6 +20,10 @@ export interface GroupControlProps {
   groupBy: GroupBy;
   /** The dimension applied (auto resolves to one of the others). */
   dim: GroupDim;
+  /** What "Automatic" picks for this site, whatever is applied now. */
+  autoDim: GroupDim;
+  /** How many groups each dimension makes on this site, shown with the choices. */
+  groupCounts?: Partial<Record<GroupDim, number>>;
   /** Zones with devices in the view. */
   zoneCount: number;
   groups: readonly GroupRow[];
@@ -50,11 +54,20 @@ export function GroupControl(p: GroupControlProps) {
   const selectId = useId();
   const listId = useId();
   const open = p.groups.filter((g) => g.open).length;
+  const folded = p.groups.length - open;
   const units = p.zoneCount - p.groups.reduce((a, g) => a + (g.open ? 0 : g.zones - 1), 0);
   const summary =
     p.dim === 'none'
       ? `${plural(p.zoneCount, 'zone')}, not grouped`
       : `${plural(p.zoneCount, 'zone')} in ${plural(p.groups.length, 'group')} by ${DIM_LABEL[p.dim]} · ${units} on the map`;
+  const state = !p.groups.length ? '' : folded ? `${folded} folded` : 'all open';
+  const choice = (g: (typeof GROUP_BY)[number]) => {
+    const n = p.groupCounts?.[g.key === 'auto' ? p.autoDim : g.key];
+    const count = g.key !== 'none' && n !== undefined ? ` · ${plural(n, 'group')}` : '';
+    return g.key === 'auto'
+      ? `Automatic (${p.autoDim === 'none' ? 'no grouping' : DIM_LABEL[p.autoDim]}${p.autoDim === 'none' ? '' : count})`
+      : `${g.label}${count}`;
+  };
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -62,16 +75,13 @@ export function GroupControl(p: GroupControlProps) {
           size="sm"
           variant="ghost"
           title={`Zone groups: ${summary}`}
-          aria-label={`Zone groups${p.groups.length ? `, ${open} of ${p.groups.length} open` : ''}`}
+          aria-label={`Zone groups${state ? `, ${state}` : ''}`}
         >
           <Layers size={14} aria-hidden />
-          {/* Text from 2xl: the toolbar keeps one row at laptop widths; the count stays. */}
-          <span className="hidden 2xl:inline">Groups</span>
-          {p.groups.length > 0 && (
-            <span className="rounded-full bg-accent-soft px-1.5 text-2xs font-semibold text-fg tabular-nums">
-              {open}/{p.groups.length}
-            </span>
-          )}
+          {/* Icon only on narrow screens (the name above says it all); the words from xl. */}
+          <span className="hidden xl:inline">
+            Groups{state && <span className="text-muted"> · {state}</span>}
+          </span>
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -86,7 +96,7 @@ export function GroupControl(p: GroupControlProps) {
           <Select id={selectId} value={p.groupBy} onChange={(e) => p.onGroupBy(e.target.value as GroupBy)}>
             {GROUP_BY.map((g) => (
               <option key={g.key} value={g.key}>
-                {g.key === 'auto' ? `Automatic (${p.dim === 'none' ? 'none' : DIM_LABEL[p.dim]})` : g.label}
+                {choice(g)}
               </option>
             ))}
           </Select>

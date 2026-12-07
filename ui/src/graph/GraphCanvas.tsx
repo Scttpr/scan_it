@@ -30,7 +30,7 @@ import {
 } from 'sigma/rendering';
 
 import { deviceKindLabel } from '@/api/labels';
-import { clip } from '@/lib/format';
+import { clip, formatCompact } from '@/lib/format';
 import { ESTIMATE_MARK, GUESSED_MARK, volumeText, WRITES_MARK } from '@/lib/proto';
 import { prefersReducedMotion } from '@/lib/theme';
 
@@ -681,7 +681,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         ctx.textBaseline = 'top';
         ctx.textAlign = 'left';
         ctx.font = `700 ${size - 1.5}px ${LABEL_FONT}`;
-        const tag = regionTag(reg);
+        const tag = reg.inOpenGroup ? '' : regionTag(reg);
         if (tag) {
           const tagW = ctx.measureText(tag).width + 9;
           if (tagW < room * 0.6) {
@@ -712,10 +712,10 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
           // becomes "11 devices · Purdue L3", then "11 devices" (the full text is in the tooltip).
           const parts = (
             reg.groupZones
-              ? // A group: its zone count is in the tag; then its devices.
-                [plural(reg.count, 'device'), `${reg.groupZones} zones`]
+              ? // A group: its zone count is in the tag ("IT ×49"); then its devices.
+                [deviceCount(reg.count)]
               : reg.type === 'zone'
-                ? [loading ? 'loading devices…' : plural(reg.count, 'device'), ...reg.subtitle.split(' · ')]
+                ? [loading ? 'loading devices…' : deviceCount(reg.count), ...reg.subtitle.split(' · ')]
                 : reg.subtitle.split(' · ')
           ).filter(Boolean);
           for (let k = parts.length; k > 0; k--) {
@@ -1033,7 +1033,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     for (const { t, st, state } of items) {
       const c = r.graphToViewport({ x: t.badge.x, y: -t.badge.y });
       const showCount = t.count > 1 && (st.hero || state === 'lit' || t.cls !== 'internet');
-      const text = showCount ? compactCount(t.count) : '';
+      const text = showCount ? formatCompact(t.count) : '';
       ctx.font = `700 10px ${LABEL_FONT}`;
       if (!text) continue;
       const w = ctx.measureText(text).width + 10;
@@ -1105,7 +1105,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         const a = r.graphToViewport({ x: reg.x, y: -reg.y });
         const b = r.graphToViewport({ x: reg.x + reg.w, y: -reg.y });
         if (b.x - a.x < 60 || b.x < 0 || a.x > W || a.y < -10 || a.y > H) continue;
-        pill(`${compactCount(n)} new`, b.x - 14, a.y, 10, 'right');
+        pill(`${formatCompact(n)} new`, b.x - 14, a.y, 10, 'right');
       }
     return out;
   };
@@ -1282,9 +1282,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
               : undefined;
         const text =
           count !== undefined
-            ? count >= 10000
-              ? `${Math.round(count / 1000)}k`
-              : String(count)
+            ? formatCompact(count)
             : n.type === 'external'
               ? 'EXT'
               : n.provisional && n.kind === 0
@@ -2098,11 +2096,8 @@ function arrowHead(ctx: CanvasRenderingContext2D, at: Point, side: Side, size: n
   ctx.fill();
 }
 
-function compactCount(n: number): string {
-  if (n >= 10_000) return `${Math.round(n / 1000)}k`;
-  if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
-  return String(n);
-}
+/** "1 device", "213 devices", "10k devices": the count as drawn in the node. */
+const deviceCount = (n: number) => `${formatCompact(n)} device${n === 1 ? '' : 's'}`;
 
 /** Unit vector pointing into a box through one of its sides (viewport coordinates). */
 function inward(side: Side): [number, number] {

@@ -55,3 +55,23 @@ export function useGlobalSearch(extra?: ParamPatch): string {
 export function parseList(raw: string | null): string[] {
   return raw ? raw.split(',').filter(Boolean) : [];
 }
+
+/**
+ * A comma-separated list of keys for a URL parameter, escaped only where needed (`%` and the
+ * comma). URLSearchParams encodes the value once more, so a key is encoded once in the link
+ * (`gx=prefix%3A1%3Aoffice-b`, not `prefix%253A1%253Aoffice-b`). Null when empty.
+ */
+export function formatKeyList(keys: Iterable<string>): string | null {
+  return [...keys].map((k) => k.replace(/%/g, '%25').replace(/,/g, '%2C')).join(',') || null;
+}
+
+/** Reads `formatKeyList`, and the fully encoded lists of older links. */
+export function parseKeyList(raw: string | null): string[] {
+  return parseList(raw).map((k) => {
+    try {
+      return decodeURIComponent(k);
+    } catch {
+      return k;
+    }
+  });
+}

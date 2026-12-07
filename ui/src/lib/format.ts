@@ -25,6 +25,14 @@ export function formatCount(v: bigint | number | undefined): string {
   return `${(n / 1e9).toFixed(1)}G`;
 }
 
+/** Counts drawn on the map, short and alike everywhere: 950, 1.2k, 9.8k, 10k, 26k, 1.2M. */
+export function formatCompact(n: number): string {
+  if (n >= 999_500) return `${(n / 1e6).toFixed(n >= 9_950_000 ? 0 : 1).replace(/\.0$/, '')}M`;
+  if (n >= 9_950) return `${Math.round(n / 1000)}k`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  return String(n);
+}
+
 /** An exact count, or a lower bound when the server stopped counting ("10,000+"). */
 export function formatAtLeast(n: number, capped?: boolean): string {
   return `${n.toLocaleString('en')}${capped ? '+' : ''}`;

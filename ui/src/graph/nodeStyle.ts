@@ -1,6 +1,6 @@
 /** How a node is coloured and labelled: shared by the WebGL map and the SVG / PNG export. */
 import { deviceKindLabel } from '@/api/labels';
-import { clip } from '@/lib/format';
+import { clip, formatCompact } from '@/lib/format';
 
 import { mix } from './color';
 import type { GNode } from './model';
@@ -25,7 +25,7 @@ export function kindSummary(n: GNode, max = 3): string {
   const counts = new Map<number, number>(n.kindCounts ?? []);
   if (!n.kindCounts) for (const d of n.members ?? []) counts.set(d.kind, (counts.get(d.kind) ?? 0) + 1);
   const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
-  const parts = sorted.slice(0, max).map(([k, c]) => `${c} ${kindGlyph(k)}`);
+  const parts = sorted.slice(0, max).map(([k, c]) => `${formatCompact(c)} ${kindGlyph(k)}`);
   if (sorted.length > max) parts.push('…');
   return parts.join(' · ');
 }

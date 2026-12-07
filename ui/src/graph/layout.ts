@@ -44,6 +44,8 @@ export interface Region {
   tiers?: Array<{ label: string; y: number; first: boolean }>;
   /** A collapsed zone group (graph/zoneGroups.ts): how many zones it folds. */
   groupZones?: number;
+  /** A zone of an open group: the frame says the kind, so the header leaves the room to the name. */
+  inOpenGroup?: boolean;
 }
 
 /**
@@ -53,6 +55,7 @@ export interface Region {
  */
 export interface GroupFrame {
   key: string;
+  /** The caption: "IT · office-b001–049", the kind first unless the name says it. */
   label: string;
   zones: number;
   x: number;
@@ -61,6 +64,8 @@ export interface GroupFrame {
   h: number;
   first: boolean;
 }
+
+const KIND_WORD = ['', 'IT', 'OT', 'DMZ', 'Guest'];
 
 export interface Layout {
   positions: Map<string, Point>;
@@ -430,7 +435,11 @@ export function computeLayout(model: Pick<GraphModel, 'nodes' | 'zones' | 'zoneG
           collator.compare(a.name, b.name) ||
           (a.id < b.id ? -1 : 1),
       );
-    const boxes = row.map((z) => zoneBox(z, byZone.get(z.id)!));
+    const boxes = row.map((z) => {
+      const box = zoneBox(z, byZone.get(z.id)!);
+      if (openGroup.has(z.id)) box.region.inOpenGroup = true;
+      return box;
+    });
     y = placeRows(
       perimeter && order === 10
         ? [
@@ -447,7 +456,7 @@ export function computeLayout(model: Pick<GraphModel, 'nodes' | 'zones' | 'zoneG
   if (orphans.length) {
     const fake = {
       id: '__nozone',
-      name: 'No zone (unplaced, pending review)',
+      name: 'No zone',
       kind: ZoneKind.UNSPECIFIED,
       purdueLevel: -1,
       cidrs: [] as string[],
@@ -455,6 +464,8 @@ export function computeLayout(model: Pick<GraphModel, 'nodes' | 'zones' | 'zoneG
     } as unknown as Zone;
     const box = expandedBox(fake, orphans);
     box.region.zone = undefined;
+    // Short title, so it fits; the header adds "1 device", then this when there is room.
+    box.region.subtitle = 'unplaced or pending review';
     // The "No zone" node folds the unzoned devices: its header unfolds them (zone:none).
     box.region.collapsed = orphans.some((n) => n.type === 'cluster' && n.clusterKey === '__nozone');
     placeRows([box], y, positions, regions);
@@ -489,6 +500,9 @@ function frames(
       .filter((r) => r.zone && openGroup.get(r.zone.id)?.key === g.key)
       .sort((a, b) => a.y - b.y || a.x - b.x);
     if (boxes.length < 2) continue;
+    // The member boxes drop their kind tag for room; the caption carries it.
+    const kind = KIND_WORD[boxes[0]!.zone?.kind ?? 0] ?? '';
+    const label = kind && !g.label.includes(kind) ? `${kind} · ${g.label}` : g.label;
     // Boxes of one row overlap vertically (placeRows centres shorter ones on the row).
     const rows: Region[][] = [];
     for (const b of boxes) {
@@ -503,7 +517,7 @@ function frames(
       const y1 = Math.max(...row.map((r) => r.y + r.h)) + FRAME_PAD;
       out.push({
         key: g.key,
-        label: g.label,
+        label,
         zones: g.zoneIds.length,
         x: x0,
         y: y0,
