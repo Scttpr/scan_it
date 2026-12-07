@@ -7,11 +7,24 @@ import { App } from '@/App';
 import { AppShell } from '@/components/AppShell';
 import { AdminPage } from '@/pages/AdminPage';
 import { LoginPage, ssoErrorMessage } from '@/pages/LoginPage';
-import { mockBackend, renderApp } from '@/test/render';
+import { createMockServer } from '@/mock/server';
+import { mockBackend, renderApp, TEST_NOW } from '@/test/render';
 
 import { passwordProblems } from './ChangePassword';
 
 const admin: User = { subject: 'admin', email: '', role: 'admin', kind: 'local' };
+
+/** An admin session on a mock server whose single sign-on roles come from the identity provider. */
+function claimBackend(): Backend {
+  const b = mockBackend('admin');
+  b.transport = createMockServer(
+    () => 'admin',
+    TEST_NOW,
+    () => 'admin',
+    'claim',
+  ).transport;
+  return b;
+}
 
 function withSso(b: Backend): Backend {
   b.auth.config = async () => ({ sso: true, ssoName: 'Example SSO', localLogin: 'admins' });
@@ -43,18 +56,33 @@ describe('Users tab', () => {
       expect(within(menu).getByRole('menuitem', { name })).toHaveAttribute('aria-disabled', 'true');
   });
 
-  it('a single sign-on account has neither role change nor password reset', async () => {
+  it('with roles from the identity provider, a single sign-on account has neither role change nor password reset', async () => {
     const user = userEvent.setup();
-    renderApp(<AdminPage user={admin} />, { route: '/admin?tab=users' });
+    renderApp(<AdminPage user={admin} />, { route: '/admin?tab=users', backend: claimBackend() });
+    expect(await screen.findByText(/its role comes from your identity provider/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Waiting for approval/ })).not.toBeInTheDocument();
     const menu = await openActions(user, 'oidc:dana');
     expect(within(menu).queryByRole('menuitem', { name: /Change role/ })).not.toBeInTheDocument();
     expect(within(menu).queryByRole('menuitem', { name: /Reset password/ })).not.toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: /Disable/ })).not.toHaveAttribute('aria-disabled');
   });
 
-  it('warns that deleting a single sign-on account does not ban its owner', async () => {
+  it('with roles managed here, a single sign-on account has a role change but no password reset', async () => {
     const user = userEvent.setup();
     renderApp(<AdminPage user={admin} />, { route: '/admin?tab=users' });
+    expect(await screen.findByText(/roles for single sign-on accounts are managed here/)).toBeInTheDocument();
+    const menu = await openActions(user, 'oidc:dana');
+    expect(within(menu).queryByRole('menuitem', { name: /Reset password/ })).not.toBeInTheDocument();
+    await user.click(within(menu).getByRole('menuitem', { name: /Change role/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change the role of oidc:dana' });
+    await user.selectOptions(within(dialog).getByLabelText('Role'), 'viewer');
+    await user.click(within(dialog).getByRole('button', { name: 'Change role' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('oidc:dana is now viewer'));
+  });
+
+  it('warns that deleting a single sign-on account does not ban its owner', async () => {
+    const user = userEvent.setup();
+    renderApp(<AdminPage user={admin} />, { route: '/admin?tab=users', backend: claimBackend() });
     const menu = await openActions(user, 'oidc:dana');
     await user.click(within(menu).getByRole('menuitem', { name: /Delete/ }));
     const dialog = await screen.findByRole('dialog', { name: /Delete oidc:dana/ });
@@ -130,6 +158,65 @@ describe('Users tab', () => {
     expect(await screen.findByRole('row', { name: 'User oidc:dana' })).toHaveTextContent('disabled');
   });
 
+  it('counts the requests waiting for approval on the tab and lists them apart', async () => {
+    renderApp(<AdminPage user={admin} />, { route: '/admin?tab=users' });
+    const pending = await screen.findByRole('table', { name: 'Waiting for approval' });
+    expect(screen.getByRole('tab', { name: 'Users 1 waiting for approval' })).toBeInTheDocument();
+    const erin = within(pending).getByRole('row', { name: 'Request of oidc:erin' });
+    expect(erin).toHaveTextContent('Erin New');
+    expect(erin).toHaveTextContent('idp.example.com');
+    // not in the accounts table until approved
+    const table = screen.getByRole('table', { name: 'Users' });
+    expect(within(table).queryByRole('row', { name: 'User oidc:erin' })).not.toBeInTheDocument();
+  });
+
+  it('approves with a role, and admin only after an explicit confirmation', async () => {
+    const user = userEvent.setup();
+    renderApp(<AdminPage user={admin} />, { route: '/admin?tab=users' });
+    await user.click(await screen.findByRole('button', { name: 'Approve oidc:erin' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Approve oidc:erin' });
+    expect(within(dialog).getByLabelText('Role')).toHaveValue('viewer');
+    await user.selectOptions(within(dialog).getByLabelText('Role'), 'admin');
+    const approve = within(dialog).getByRole('button', { name: 'Approve as admin' });
+    expect(approve).toBeDisabled();
+    await user.click(within(dialog).getByRole('checkbox', { name: /full administration/ }));
+    expect(approve).toBeEnabled();
+    // changing the role again asks again
+    await user.selectOptions(within(dialog).getByLabelText('Role'), 'operator');
+    await user.selectOptions(within(dialog).getByLabelText('Role'), 'admin');
+    expect(within(dialog).getByRole('checkbox', { name: /full administration/ })).not.toBeChecked();
+    await user.selectOptions(within(dialog).getByLabelText('Role'), 'operator');
+    await user.click(within(dialog).getByRole('button', { name: 'Approve as operator' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('status')).toHaveTextContent('oidc:erin is approved as operator');
+    const row = await screen.findByRole('row', { name: 'User oidc:erin' });
+    expect(row).toHaveTextContent('operator');
+    expect(screen.getByText(/^No request\./)).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Users' })).toBeInTheDocument();
+    // focus goes to the account's actions button, where the request now is
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for oidc:erin' })).toHaveFocus());
+  });
+
+  it('rejects after saying exactly what happens: the account is kept, disabled', async () => {
+    const user = userEvent.setup();
+    renderApp(<AdminPage user={admin} />, { route: '/admin?tab=users' });
+    await user.click(await screen.findByRole('button', { name: 'Reject oidc:erin' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reject the request of oidc:erin?' });
+    expect(dialog).toHaveTextContent('The account is kept and disabled');
+    expect(dialog).toHaveTextContent('delete it (their next sign-in asks again)');
+    await user.click(within(dialog).getByRole('button', { name: 'Reject request' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('status')).toHaveTextContent('The request of oidc:erin is rejected');
+    const row = await screen.findByRole('row', { name: 'User oidc:erin' });
+    expect(row).toHaveTextContent('rejected');
+    expect(row).toHaveTextContent('none');
+    // enabling puts the request back in the queue, as the dialog says
+    await user.click(within(await openActions(user, 'oidc:erin')).getByRole('menuitem', { name: 'Enable' }));
+    expect(await screen.findByRole('dialog', { name: 'Enable oidc:erin?' })).toHaveTextContent(
+      'goes back to Waiting for approval',
+    );
+  });
+
   it('is not shown to operators', async () => {
     renderApp(<AdminPage user={{ subject: 'op', email: '', role: 'operator' }} />, {
       route: '/admin?tab=users',
@@ -156,10 +243,67 @@ describe('sign-in with single sign-on', () => {
   it('announces a refused single sign-on from a fixed message, and clears it from the address', async () => {
     window.history.pushState({}, '', '/?sso_error=denied');
     renderApp(<LoginPage />, { backend: withSso(mockBackend(null)) });
-    expect(await screen.findByRole('alert')).toHaveTextContent(/not given any role in scanit/);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/not given access to scanit/);
     expect(window.location.search).toBe('');
     // an unknown code never shows the URL's text
     expect(ssoErrorMessage('<script>', 'X')).toMatch(/^Single sign-on failed/);
+    window.history.pushState({}, '', '/');
+  });
+});
+
+describe('a single sign-on waiting for approval', () => {
+  function pendingBackend() {
+    const b = withSso(mockBackend(null));
+    let pending = true;
+    const loggedOut = { count: 0 };
+    b.auth.config = async () => ({
+      sso: true,
+      ssoName: 'Example SSO',
+      localLogin: 'all',
+      ...(pending && { ssoPending: { name: 'erin@example.com', displayName: 'Erin New' } }),
+    });
+    b.auth.logout = async () => {
+      pending = false;
+      loggedOut.count++;
+      return {};
+    };
+    return { b, loggedOut };
+  }
+
+  it('says so with the name and the provider, takes the focus, and offers nothing else', async () => {
+    window.history.pushState({}, '', '/?sso_pending=1');
+    const { b } = pendingBackend();
+    render(<App backend={b} />);
+    const heading = await screen.findByRole('heading', { name: 'Waiting for approval' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(
+      screen.getByText('Your account is waiting for an administrator to approve it.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Erin New')).toBeInTheDocument();
+    expect(screen.getByText('erin@example.com')).toBeInTheDocument();
+    expect(screen.getByText('Example SSO')).toBeInTheDocument();
+    expect(document.title).toBe('Waiting for approval · scanit');
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    // the address is cleaned, the state comes from the server
+    expect(window.location.search).toBe('');
+    window.history.pushState({}, '', '/');
+  });
+
+  it('signs out to the sign-in page', async () => {
+    const user = userEvent.setup();
+    const { b, loggedOut } = pendingBackend();
+    renderApp(<LoginPage />, { backend: b });
+    await user.click(await screen.findByRole('button', { name: /Sign out/ }));
+    expect(await screen.findByRole('button', { name: 'Sign in with Example SSO' })).toBeInTheDocument();
+    expect(loggedOut.count).toBe(1);
+  });
+
+  it('shows the page without names when only the address says so (cookie gone)', async () => {
+    window.history.pushState({}, '', '/?sso_pending=1');
+    renderApp(<LoginPage />, { backend: withSso(mockBackend(null)) });
+    expect(await screen.findByRole('heading', { name: 'Waiting for approval' })).toBeInTheDocument();
+    expect(screen.queryByText('Account')).not.toBeInTheDocument();
     window.history.pushState({}, '', '/');
   });
 });

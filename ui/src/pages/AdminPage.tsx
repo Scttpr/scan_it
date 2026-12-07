@@ -52,7 +52,7 @@ import { ZoneKind } from '@/gen/scanit/v1/model_pb';
 import type { Collector, JobRecord, Zone } from '@/gen/scanit/v1/query_pb';
 import { ZoneSchema } from '@/gen/scanit/v1/query_pb';
 import { reusedRanges } from '@/components/assess/logic';
-import { UsersTab } from '@/components/users/UsersTab';
+import { UsersTab, UsersTabLabel } from '@/components/users/UsersTab';
 import { RetentionTab } from '@/components/RetentionTab';
 import { JobWindowNotice, MaintenanceSection, useJobWindow } from '@/components/MaintenanceWindows';
 import { cn } from '@/lib/cn';
@@ -91,7 +91,11 @@ export function AdminPage({ user }: { user: User }) {
             <TabsTrigger value="collectors">Collectors</TabsTrigger>
             {isAdmin && <TabsTrigger value="enrolment">Enrolment</TabsTrigger>}
             <TabsTrigger value="jobs">Jobs</TabsTrigger>
-            {isAdmin && <TabsTrigger value="users">Users</TabsTrigger>}
+            {isAdmin && (
+              <TabsTrigger value="users">
+                <UsersTabLabel />
+              </TabsTrigger>
+            )}
             {isAdmin && <TabsTrigger value="retention">Retention</TabsTrigger>}
           </TabsList>
         }

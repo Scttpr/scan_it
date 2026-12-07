@@ -42,6 +42,9 @@ export function createMockBackend(): Backend {
   const getRole = () => (session() === SSO_SESSION ? SSO_USER.role : session());
   const getSubject = () => (session() === SSO_SESSION ? SSO_USER.subject : session());
   const server = createMockServer(getRole, Date.now(), getSubject);
+  // The demo shows the "waiting for approval" page when opened at /?sso_pending=1, as after a
+  // first single sign-on on a server whose roles are managed in scanit.
+  let demoPending = new URLSearchParams(window.location.search).get('sso_pending') === '1';
   const user = (): User | null => {
     const s = session();
     if (s === SSO_SESSION) return SSO_USER;
@@ -69,13 +72,20 @@ export function createMockBackend(): Backend {
       },
       async logout() {
         remember(null);
+        demoPending = false;
       },
       async config() {
-        return { sso: true, ssoName: 'Demo SSO', localLogin: 'all' };
+        return {
+          sso: true,
+          ssoName: 'Demo SSO',
+          localLogin: 'all',
+          ...(demoPending && { ssoPending: { name: 'erin@example.com', displayName: 'Erin New' } }),
+        };
       },
       async startSso() {
         // No identity provider in the demo: signed in at once as a single sign-on operator.
         await new Promise((r) => setTimeout(r, 250));
+        demoPending = false;
         remember(SSO_SESSION);
       },
     },

@@ -4,7 +4,7 @@
  * size, scrollable regions) are left to the browser audit; everything structural is checked here:
  * names, roles, landmarks, headings, labels, list and table semantics, ARIA validity.
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
@@ -77,6 +77,31 @@ describe('axe: no WCAG 2.2 A/AA violations', () => {
     backend.auth.startSso = async () => undefined;
     render(<App backend={backend} />);
     await screen.findByRole('button', { name: 'Sign in with Example SSO' }, { timeout: 8000 });
+    expect(await violations()).toEqual([]);
+  });
+
+  it('on the page of a single sign-on waiting for approval', async () => {
+    window.history.pushState({}, '', '/?sso_pending=1');
+    const backend = mockBackend(null);
+    backend.auth.config = async () => ({
+      sso: true,
+      ssoName: 'Example SSO',
+      localLogin: 'all',
+      ssoPending: { name: 'erin@example.com', displayName: 'Erin New' },
+    });
+    backend.auth.startSso = async () => undefined;
+    render(<App backend={backend} />);
+    await screen.findByRole('heading', { name: 'Waiting for approval' }, { timeout: 8000 });
+    expect(await violations()).toEqual([]);
+  });
+
+  it('on the approval of a single sign-on account as admin', async () => {
+    window.history.pushState({}, '', '/admin?tab=users');
+    render(<App backend={mockBackend('admin')} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Approve oidc:erin' }, { timeout: 8000 }));
+    const dialog = await screen.findByRole('dialog', { name: 'Approve oidc:erin' });
+    await user.selectOptions(within(dialog).getByLabelText('Role'), 'admin');
     expect(await violations()).toEqual([]);
   });
 
