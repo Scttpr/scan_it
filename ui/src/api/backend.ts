@@ -24,6 +24,11 @@ export interface AuthConfig {
   ssoName: string;
   /** `admins`: password sign-in is reserved to local admins (break-glass). */
   localLogin: 'all' | 'admins';
+  /**
+   * This browser's single sign-on waits for an administrator's approval (roles managed in
+   * scanit): the names the identity provider gave, for display only. There is no session.
+   */
+  ssoPending?: { name: string; displayName: string };
 }
 
 export interface LogoutResult {
@@ -103,11 +108,18 @@ export function createHttpAuth(
       // An older server has no /auth/config: password sign-in only.
       if (!res.ok) return NO_SSO;
       const body = (await res.json()) as Record<string, unknown>;
-      return {
+      const out: AuthConfig = {
         sso: body.sso === true,
         ssoName: typeof body.sso_name === 'string' && body.sso_name ? body.sso_name : 'single sign-on',
         localLogin: body.local_login === 'admins' ? 'admins' : 'all',
       };
+      const p = body.sso_pending as Record<string, unknown> | null | undefined;
+      if (p && typeof p === 'object' && typeof p.name === 'string' && p.name)
+        out.ssoPending = {
+          name: p.name,
+          displayName: typeof p.display_name === 'string' ? p.display_name : '',
+        };
+      return out;
     },
     async startSso(returnTo) {
       // A full-page navigation: the server redirects to the identity provider.

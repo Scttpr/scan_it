@@ -1,10 +1,11 @@
 import { Code } from '@connectrpc/connect';
 import { CircleCheck, MoreHorizontal, Plus } from 'lucide-react';
+import type { RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { User } from '@/api/backend';
 import { isCode } from '@/api/queries';
-import { useUserMutations, useUsers } from '@/api/users';
+import { isWaiting, useUserMutations, useUsers } from '@/api/users';
 import { SimpleTable, Time } from '@/components/bits';
 import {
   Badge,
@@ -41,9 +42,61 @@ export const ROLE_HELP: Record<string, string> = {
 };
 const ROLES = ['viewer', 'operator', 'admin'] as const;
 
-type Action = 'role' | 'reset' | 'revoke' | 'disable' | 'enable' | 'delete';
+type Action = 'role' | 'reset' | 'revoke' | 'disable' | 'enable' | 'delete' | 'approve' | 'reject';
 
 const nameOf = (u: UserAccount) => u.displayName || u.subject.replace(/^[a-z]+:/, '');
+
+/** The identity provider of an account, as a host name (the issuer URL is long). */
+const providerOf = (u: UserAccount) => {
+  try {
+    return new URL(u.issuer).host || u.issuer;
+  } catch {
+    return u.issuer;
+  }
+};
+
+/** What the page says about single sign-on, by who gives its accounts their role. */
+function SsoIntro({ roleSource }: { roleSource: string }) {
+  if (roleSource === 'app')
+    return (
+      <>
+        A <b className="font-medium text-fg">single sign-on</b> account signs in through your identity
+        provider, but{' '}
+        <b className="font-medium text-fg">roles for single sign-on accounts are managed here</b>: a first
+        sign-in waits for an admin to approve it with a role, and the provider never changes it. Disabling an
+        account keeps its owner out at once. Deleting a single sign-on account does not ban its owner: their
+        next sign-in asks for approval again, so reject or disable it instead.
+      </>
+    );
+  if (roleSource === 'claim')
+    return (
+      <>
+        A <b className="font-medium text-fg">single sign-on</b> account signs in through your identity
+        provider: its role comes from your identity provider at each sign-in. Disabling an account keeps its
+        owner out at once, single sign-on included. Deleting a single sign-on account does not ban its owner:
+        their next sign-in creates it again, so disable it instead.
+      </>
+    );
+  return (
+    <>Disabling an account keeps its owner out at once. Single sign-on is not configured on this server.</>
+  );
+}
+
+/** The Users tab's label, with the number of single sign-on requests waiting for approval. */
+export function UsersTabLabel() {
+  const users = useUsers();
+  const n = (users.data?.users ?? []).filter(isWaiting).length;
+  return (
+    <>
+      Users{' '}
+      {n > 0 && (
+        <Badge tone="warn" className="ml-0.5 tabular-nums">
+          {n} <span className="sr-only">waiting for approval</span>
+        </Badge>
+      )}
+    </>
+  );
+}
 
 export function UsersTab({ me }: { me: User }) {
   const users = useUsers();
@@ -62,7 +115,11 @@ export function UsersTab({ me }: { me: User }) {
     return () => clearTimeout(t);
   }, [saved]);
 
-  const list = users.data ?? [];
+  const all = users.data?.users ?? [];
+  const roleSource = users.data?.roleSource ?? '';
+  const appRoles = roleSource === 'app';
+  const waiting = all.filter(isWaiting);
+  const list = all.filter((u) => !isWaiting(u));
   const activeAdmins = list.filter((u) => u.role === 'admin' && !u.disabled).length;
   const open = (kind: Action, user: UserAccount) => {
     for (const mut of [m.update, m.resetPassword, m.revokeSessions, m.remove]) mut.reset();
@@ -85,12 +142,8 @@ export function UsersTab({ me }: { me: User }) {
         <div className="min-w-0 flex-1 basis-72">
           <h2 className="text-base font-semibold">Users</h2>
           <p className="mt-0.5 max-w-3xl text-sm text-muted">
-            A <b className="font-medium text-fg">local</b> account has a scanit password. A{' '}
-            <b className="font-medium text-fg">single sign-on</b> account signs in through your identity
-            provider, which decides its role at each sign-in. Disabling an account keeps its owner out at
-            once, single sign-on included. Deleting a single sign-on account does not ban its owner: their
-            next sign-in creates it again, so disable it instead. Every change here is recorded in the audit
-            log.
+            A <b className="font-medium text-fg">local</b> account has a scanit password.{' '}
+            <SsoIntro roleSource={roleSource} /> Every change here is recorded in the audit log.
           </p>
         </div>
         <Button ref={newButton} size="sm" variant="primary" onClick={() => setCreating(true)}>
@@ -105,7 +158,18 @@ export function UsersTab({ me }: { me: User }) {
           title={isCode(users.error, Code.PermissionDenied) ? 'Not allowed' : 'Could not load users'}
           onRetry={() => void users.refetch()}
         />
-      ) : !list.length ? (
+      ) : (
+        (appRoles || waiting.length > 0) && (
+          <PendingSection
+            waiting={waiting}
+            canApprove={appRoles}
+            onApprove={(u) => open('approve', u)}
+            onReject={(u) => open('reject', u)}
+            buttons={triggers}
+          />
+        )
+      )}
+      {users.isLoading || users.isError ? null : !list.length ? (
         <EmptyState title="No user">Create the first local account.</EmptyState>
       ) : (
         <SimpleTable
@@ -142,10 +206,18 @@ export function UsersTab({ me }: { me: User }) {
                 </td>
                 <td>{local ? 'Local' : 'Single sign-on'}</td>
                 <td>
-                  <Badge tone={u.role === 'admin' ? 'accent' : 'neutral'}>{u.role}</Badge>
+                  {u.role ? (
+                    <Badge tone={u.role === 'admin' ? 'accent' : 'neutral'}>{u.role}</Badge>
+                  ) : (
+                    <span className="text-muted">none</span>
+                  )}
                 </td>
                 <td>
-                  {u.disabled ? (
+                  {u.pending && u.disabled ? (
+                    <Badge tone="danger" title="Request rejected: the account is kept, disabled">
+                      rejected
+                    </Badge>
+                  ) : u.disabled ? (
                     <Badge tone="danger">disabled</Badge>
                   ) : u.mustChangePassword ? (
                     <Badge tone="warn">must change password</Badge>
@@ -174,7 +246,7 @@ export function UsersTab({ me }: { me: User }) {
                       </Button>
                     </MenuTrigger>
                     <MenuContent align="end">
-                      {local && (
+                      {(local || (appRoles && !u.pending)) && (
                         <MenuItem disabled={self} onSelect={() => open('role', u)}>
                           Change role…
                         </MenuItem>
@@ -213,8 +285,37 @@ export function UsersTab({ me }: { me: User }) {
       <p className="mt-2 text-xs text-muted">
         Your own role, account and password are changed elsewhere: another admin changes your role, and you
         change your password from your account menu. The last active admin can be neither demoted, disabled
-        nor deleted.
+        nor deleted. Changing a role ends the account&apos;s sessions.
       </p>
+
+      <ApproveDialog
+        user={action?.kind === 'approve' ? target : undefined}
+        onClose={close}
+        returnFocus={returnFocus}
+        onSaved={(u, role) => setSaved(`${u.subject} is approved as ${role}. They can sign in now.`)}
+      />
+      <ConfirmDialog
+        open={action?.kind === 'reject'}
+        onOpenChange={(o) => !o && close()}
+        returnFocus={returnFocus}
+        title={`Reject the request of ${target?.subject ?? ''}?`}
+        description={`The account is kept and disabled: ${target ? nameOf(target) : ''} cannot sign in, and signing in again does not ask again. To change your mind later, enable the account (the request comes back here) or delete it (their next sign-in asks again).`}
+        confirmLabel="Reject request"
+        busy={m.update.isPending}
+        error={action?.kind === 'reject' && m.update.isError ? errorMessage(m.update.error) : undefined}
+        onConfirm={() =>
+          target &&
+          m.update.mutate(
+            { id: target.id, disabled: true },
+            {
+              onSuccess: () => {
+                close();
+                setSaved(`The request of ${target.subject} is rejected: the account is kept, disabled.`);
+              },
+            },
+          )
+        }
+      />
 
       <CreateUserDialog
         open={creating}
@@ -304,7 +405,11 @@ export function UsersTab({ me }: { me: User }) {
         onOpenChange={(o) => !o && close()}
         returnFocus={returnFocus}
         title={`Enable ${target?.subject ?? ''}?`}
-        description="They can sign in again with their current password or through single sign-on."
+        description={
+          target?.pending
+            ? 'Their request goes back to Waiting for approval. They still have no role and cannot sign in until you approve it.'
+            : 'They can sign in again with their current password or through single sign-on.'
+        }
         footer={
           <>
             <Button onClick={close}>Cancel</Button>
@@ -339,9 +444,11 @@ export function UsersTab({ me }: { me: User }) {
         returnFocus={returnFocus}
         title={`Delete ${target?.subject ?? ''}?`}
         description={
-          target?.kind === UserKind.OIDC
-            ? 'The account, its sessions and its saved state are removed; the audit log keeps its name. Deleting does not ban this person: a single sign-on account is created again at its next sign-in. Disable it instead to keep its owner out.'
-            : 'The account, its sessions and its saved state are removed; the audit log keeps its name. This cannot be undone.'
+          target?.kind !== UserKind.OIDC
+            ? 'The account, its sessions and its saved state are removed; the audit log keeps its name. This cannot be undone.'
+            : appRoles
+              ? 'The account, its sessions, its role and its saved state are removed; the audit log keeps its name. Deleting does not ban this person: their next sign-in creates the account again, waiting for approval. Disable it instead to keep its owner out.'
+              : 'The account, its sessions and its saved state are removed; the audit log keeps its name. Deleting does not ban this person: a single sign-on account is created again at its next sign-in. Disable it instead to keep its owner out.'
         }
         confirmLabel="Delete account"
         busy={m.remove.isPending}
@@ -357,6 +464,189 @@ export function UsersTab({ me }: { me: User }) {
         }
       />
     </div>
+  );
+}
+
+/** Single sign-on accounts waiting for an admin (roles managed in scanit). */
+function PendingSection({
+  waiting,
+  canApprove,
+  onApprove,
+  onReject,
+  buttons,
+}: {
+  waiting: UserAccount[];
+  /** Roles are managed here; otherwise (left over from app mode) only rejecting applies. */
+  canApprove: boolean;
+  onApprove: (u: UserAccount) => void;
+  onReject: (u: UserAccount) => void;
+  /** Where focus goes back after a dialog: the Approve button, keyed by account. */
+  buttons: RefObject<Map<string, HTMLButtonElement>>;
+}) {
+  return (
+    <section aria-labelledby="pending-approval" className="mb-5">
+      <h3 id="pending-approval" className="mb-1 flex items-center gap-2 text-sm font-semibold">
+        Waiting for approval <Badge tone={waiting.length ? 'warn' : 'neutral'}>{waiting.length}</Badge>
+      </h3>
+      {!waiting.length ? (
+        <p className="text-sm text-muted">
+          No request. A person who signs in with single sign-on for the first time appears here, with no
+          access until you approve them.
+        </p>
+      ) : (
+        <>
+          <p className="mb-2 max-w-3xl text-sm text-muted">
+            {canApprove
+              ? 'These people signed in through your identity provider and have no access yet. Approve each with a role, or reject the request.'
+              : 'These people asked for access while roles were managed here. Roles now come from your identity provider: each gets one at their next sign-in if a rule maps them to it. You can still reject a request.'}
+          </p>
+          <SimpleTable
+            label="Waiting for approval"
+            head={[
+              'Person',
+              'Asked',
+              <span key="a" className="sr-only">
+                Actions
+              </span>,
+            ]}
+          >
+            {waiting.map((u) => (
+              <tr key={u.id} aria-label={`Request of ${u.subject}`}>
+                <td>
+                  <span className="font-medium">{nameOf(u)}</span>
+                  <div className="text-muted">
+                    <Mono>{u.subject}</Mono>
+                  </div>
+                  {u.email && <div className="break-all text-muted">{u.email}</div>}
+                  <div className="text-xs break-all text-muted">through {providerOf(u)}</div>
+                </td>
+                <td>
+                  <Time ms={tsToMs(u.createdAt)} />
+                </td>
+                <td className="text-right">
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                    {canApprove && (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        aria-label={`Approve ${u.subject}`}
+                        ref={(el) => {
+                          if (el) buttons.current.set(u.id, el);
+                          else buttons.current.delete(u.id);
+                        }}
+                        onClick={() => onApprove(u)}
+                      >
+                        Approve…
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      aria-label={`Reject ${u.subject}`}
+                      ref={(el) => {
+                        if (canApprove) return;
+                        if (el) buttons.current.set(u.id, el);
+                        else buttons.current.delete(u.id);
+                      }}
+                      onClick={() => onReject(u)}
+                    >
+                      Reject…
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </SimpleTable>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Approval gives a role; admin needs an explicit confirmation. */
+function ApproveDialog({
+  user,
+  onClose,
+  onSaved,
+  returnFocus,
+}: {
+  user: UserAccount | undefined;
+  onClose: () => void;
+  onSaved: (u: UserAccount, role: string) => void;
+  returnFocus: () => HTMLElement | null | undefined;
+}) {
+  const { update } = useUserMutations();
+  const [role, setRole] = useState('viewer');
+  const [adminOk, setAdminOk] = useState(false);
+  const [shown, setShown] = useState<string | undefined>(undefined);
+  if (user && shown !== user.id) {
+    setShown(user.id);
+    setRole('viewer');
+    setAdminOk(false);
+    update.reset();
+  }
+  const blocked = role === 'admin' && !adminOk;
+  return (
+    <Dialog
+      open={!!user}
+      onOpenChange={(o) => !o && onClose()}
+      returnFocus={returnFocus}
+      title={`Approve ${user?.subject ?? ''}`}
+      description={`${user ? nameOf(user) : ''} gets this role at their next sign-in. The identity provider never changes it; you can change it here later.`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            disabled={!user || blocked || update.isPending}
+            onClick={() =>
+              user &&
+              update.mutate(
+                { id: user.id, role },
+                {
+                  onSuccess: () => {
+                    onClose();
+                    onSaved(user, role);
+                  },
+                },
+              )
+            }
+          >
+            {update.isPending && <Spinner />} Approve as {role}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <Field label="Role" hint={ROLE_HELP[role]}>
+          {(id, describedBy) => (
+            <RoleSelect
+              id={id}
+              describedBy={describedBy}
+              value={role}
+              onChange={(r) => {
+                setRole(r);
+                setAdminOk(false);
+              }}
+            />
+          )}
+        </Field>
+        {role === 'admin' && (
+          <label className="flex items-start gap-2 rounded-md bg-warn-soft px-2.5 py-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-[var(--accent)]"
+              checked={adminOk}
+              onChange={(e) => setAdminOk(e.target.checked)}
+            />
+            <span>
+              I give {user ? nameOf(user) : 'this person'} full administration of scanit, including users,
+              enrolment and collectors.
+            </span>
+          </label>
+        )}
+        {update.isError && <InlineError message={errorMessage(update.error)} />}
+      </div>
+    </Dialog>
   );
 }
 

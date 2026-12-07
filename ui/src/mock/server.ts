@@ -402,6 +402,8 @@ export function createMockServer(
   getRole: () => string | null,
   now: number = Date.now(),
   getSubject: () => string | null = getRole,
+  /** Who gives single sign-on accounts their role in the mock UserService: app (default) or claim. */
+  oidcRoleSource: 'app' | 'claim' = 'app',
 ): MockServer {
   const ds = buildDataset(now);
   let seq = 2000;
@@ -1063,7 +1065,7 @@ export function createMockServer(
   const transport = createRouterTransport(({ service }) => {
     service(QueryService, query);
     service(AdminService, admin);
-    service(UserService, createUserService(getSubject, getRole, now));
+    service(UserService, createUserService(getSubject, getRole, now, oidcRoleSource));
     service(MaintenanceService, maintenance.service);
     service(RetentionService, createRetentionService(getRole, now));
     service(
