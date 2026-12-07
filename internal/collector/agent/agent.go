@@ -5,11 +5,14 @@ package agent
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -67,10 +70,14 @@ type Options struct {
 	// delivered, across restarts. Optional.
 	Journal *Journal
 
-	// Renew, when set, is called after successful polls; it renews the
-	// collector certificate when due and returns a client using the new one
-	// (nil when nothing changed).
-	Renew func(ctx context.Context) (scanitv1connect.CollectorServiceClient, error)
+	// Renew, when set, is called after successful polls with the poll
+	// response: it adopts the server's CA bundle, renews the collector
+	// certificate when due or when the server asks (CA rotation), and returns
+	// a client using the new trust and certificate (nil when nothing changed).
+	Renew func(ctx context.Context, poll *scanitv1.PollJobsResponse) (scanitv1connect.CollectorServiceClient, error)
+	// TrustedCAs, when set, gives the fingerprints of the CAs the collector
+	// trusts for the server, reported at each poll.
+	TrustedCAs func() []string
 
 	Log *slog.Logger
 }
@@ -205,7 +212,12 @@ func (c *Collector) Run(ctx context.Context) error {
 			if unauthorized(err) {
 				level = slog.LevelError
 			}
-			c.log.Log(ctx, level, "poll failed", "err", err, "consecutive_failures", failures, "retry_in", wait.Round(time.Millisecond))
+			attrs := []any{"err", err, "consecutive_failures", failures, "retry_in", wait.Round(time.Millisecond)}
+			if unknownServerCA(err) {
+				level = slog.LevelError
+				attrs = append(attrs, "hint", unknownServerCAHint)
+			}
+			c.log.Log(ctx, level, "poll failed", attrs...)
 			backoff = min(backoff*2, c.o.BackoffMax)
 			if !sleep(ctx, wait) {
 				break
@@ -236,8 +248,9 @@ func (c *Collector) pollOnce(ctx context.Context) (time.Duration, error) {
 		Modes:   c.o.Modes,
 		// Jobs still held here; the server fails the ones it thinks we have
 		// and we do not.
-		RunningJobIds: held,
-		Components:    c.components(),
+		RunningJobIds:   held,
+		Components:      c.components(),
+		TrustedCaSha256: c.trustedCAs(),
 	}))
 	cancel()
 	if err != nil {
@@ -255,9 +268,11 @@ func (c *Collector) pollOnce(ctx context.Context) (time.Duration, error) {
 	// The server is reachable: deliver what is owed first.
 	c.flushPendingReports(ctx)
 	if c.o.Renew != nil {
-		if nc, err := c.o.Renew(ctx); err != nil {
-			c.log.Warn("certificate renewal failed; will try again", "err", err)
-		} else if nc != nil {
+		nc, err := c.o.Renew(ctx, resp.Msg)
+		if err != nil {
+			c.log.Warn("certificate renewal or CA bundle update failed; will try again", "err", err)
+		}
+		if nc != nil {
 			c.clientMu.Lock()
 			c.o.Client = nc
 			c.clientMu.Unlock()
@@ -639,4 +654,26 @@ func (c *Collector) components() []*scanitv1.ComponentStatus {
 		return nil
 	}
 	return c.o.Components()
+}
+
+func (c *Collector) trustedCAs() []string {
+	if c.o.TrustedCAs == nil {
+		return nil
+	}
+	return c.o.TrustedCAs()
+}
+
+// unknownServerCAHint explains a server certificate that no anchor of the
+// collector verifies (docs/operations.md#rotating-the-internal-ca).
+const unknownServerCAHint = "the server's certificate is not signed by a CA this collector trusts. " +
+	"If the server's internal CA was replaced in an emergency rotation, enrol this collector again with a new token " +
+	"and the new --ca-fingerprint (scanit-collector enroll --force); otherwise this may be an interception attempt: do not bypass it"
+
+// unknownServerCA reports a TLS failure because the server's certificate
+// chain does not verify against the collector's anchors or pin.
+func unknownServerCA(err error) bool {
+	var ua x509.UnknownAuthorityError
+	var cv *tls.CertificateVerificationError
+	return errors.As(err, &ua) || errors.As(err, &cv) ||
+		(err != nil && strings.Contains(err.Error(), "does not contain the pinned certificate"))
 }

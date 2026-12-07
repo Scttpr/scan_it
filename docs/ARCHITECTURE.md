@@ -44,6 +44,32 @@ given a certificate, or a reverse proxy on the same host terminates TLS and
 the server listens on loopback only. The session cookie is `Secure`, so plain
 HTTP does not work beyond local development.
 
+The collector listener requests a client certificate in the TLS handshake
+and verifies it in the handler (`collectorAuth`) against the CA set in
+force, read from the data directory by `pki.Authority` and reloaded every
+10 seconds: the active CA, plus the previous CA during a rotation. Doing
+it there rather than in the handshake lets a rotation take effect without a
+restart, applies to resumed TLS sessions too, and lets the server tell a
+collector whose certificate comes from a retired CA to enrol again. The
+handshake still proves possession of the key.
+
+### Rotation of the internal CA
+
+`admin ca rotate` creates a new active CA; the old one becomes the previous
+CA. During the transition both are trusted for client certificates, every
+certificate is issued by the new one, and the server certificate stays with
+the previous one, so that collectors that do not trust the new CA yet can
+still authenticate the server. `PollJobsResponse` carries the CA bundle
+(`ca_bundle_pem`), which the collector stores as its server-managed trust
+anchors, and `renew_certificate` when the call used a previous-CA
+certificate; `PollJobsRequest.trusted_ca_sha256` reports what the
+collector trusts, stored with the CA of its certificate in `collectors`
+(migration 0014) for `admin ca status`. `admin ca finish` retires the
+previous CA once every collector has moved; the server certificate then
+moves to the new CA. `admin ca rotate --revoke-old` retires every existing
+CA at once (emergency); collectors then enrol again. Procedures:
+[operations.md](operations.md#rotating-the-internal-ca).
+
 ### User authentication (plain HTTP endpoints on the user API)
 
 | Endpoint | Body | Result |
@@ -165,8 +191,10 @@ Every RPC denies by default; a role is granted explicitly per method.
 
 - Collector identity: key generated on the collector, CSR signed by the
   server's internal CA at enrolment with a one-time, short-lived token. Only a
-  hash of the token is stored. Certificates are checked against the
-  `collectors` table on every call, so revocation is immediate.
+  hash of the token is stored. Certificates are verified against the CA set
+  in force and checked against the `collectors` table on every call, so
+  revocation and a CA rotation take effect at once. The CA can be rotated,
+  planned or in an emergency (above).
 - Secrets (SNMP communities, credentials) live on the collector and are
   referenced by name in jobs; they never transit the server or the database.
 - All input from collectors and from scanned devices is untrusted: validate,

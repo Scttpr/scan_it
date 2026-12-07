@@ -207,7 +207,7 @@ func (s adminService) CreateEnrolmentToken(ctx context.Context, req *connect.Req
 		return nil, a.internal(ctx, "create token", err)
 	}
 	return connect.NewResponse(&scanitv1.CreateEnrolmentTokenResponse{
-		Token: token, ExpiresAt: ts(expires), CaFingerprint: a.ca.FingerprintHex(),
+		Token: token, ExpiresAt: ts(expires), CaFingerprint: a.cas.Current().ServerSigner().FingerprintHex(),
 	}), nil
 }
 

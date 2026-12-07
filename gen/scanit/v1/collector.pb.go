@@ -289,11 +289,13 @@ type EnrollResponse struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	CollectorId    string                 `protobuf:"bytes,1,opt,name=collector_id,json=collectorId,proto3" json:"collector_id,omitempty"`
 	CertificatePem []byte                 `protobuf:"bytes,2,opt,name=certificate_pem,json=certificatePem,proto3" json:"certificate_pem,omitempty"`
-	CaPem          []byte                 `protobuf:"bytes,3,opt,name=ca_pem,json=caPem,proto3" json:"ca_pem,omitempty"`
-	Site           string                 `protobuf:"bytes,4,opt,name=site,proto3" json:"site,omitempty"`
-	Zone           string                 `protobuf:"bytes,5,opt,name=zone,proto3" json:"zone,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The CAs the server is trusted through (during a CA rotation the
+	// previous and the new one); the collector stores them as trust anchors.
+	CaPem         []byte `protobuf:"bytes,3,opt,name=ca_pem,json=caPem,proto3" json:"ca_pem,omitempty"`
+	Site          string `protobuf:"bytes,4,opt,name=site,proto3" json:"site,omitempty"`
+	Zone          string `protobuf:"bytes,5,opt,name=zone,proto3" json:"zone,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *EnrollResponse) Reset() {
@@ -465,9 +467,13 @@ type PollJobsRequest struct {
 	// on this collector but is missing here was lost and is marked failed.
 	RunningJobIds []string `protobuf:"bytes,3,rep,name=running_job_ids,json=runningJobIds,proto3" json:"running_job_ids,omitempty"`
 	// Health of long-running parts (flow receiver, sensor, agent).
-	Components    []*ComponentStatus `protobuf:"bytes,4,rep,name=components,proto3" json:"components,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Components []*ComponentStatus `protobuf:"bytes,4,rep,name=components,proto3" json:"components,omitempty"`
+	// Hex SHA-256 of the CA certificates the collector trusts for the server,
+	// so that the server can tell when every collector has the new CA of a
+	// rotation (admin ca status).
+	TrustedCaSha256 []string `protobuf:"bytes,5,rep,name=trusted_ca_sha256,json=trustedCaSha256,proto3" json:"trusted_ca_sha256,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *PollJobsRequest) Reset() {
@@ -524,6 +530,13 @@ func (x *PollJobsRequest) GetRunningJobIds() []string {
 func (x *PollJobsRequest) GetComponents() []*ComponentStatus {
 	if x != nil {
 		return x.Components
+	}
+	return nil
+}
+
+func (x *PollJobsRequest) GetTrustedCaSha256() []string {
+	if x != nil {
+		return x.TrustedCaSha256
 	}
 	return nil
 }
@@ -1113,8 +1126,16 @@ type PollJobsResponse struct {
 	Jobs                []*Job                 `protobuf:"bytes,1,rep,name=jobs,proto3" json:"jobs,omitempty"`
 	Policy              *Policy                `protobuf:"bytes,2,opt,name=policy,proto3" json:"policy,omitempty"`
 	PollIntervalSeconds uint32                 `protobuf:"varint,3,opt,name=poll_interval_seconds,json=pollIntervalSeconds,proto3" json:"poll_interval_seconds,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// The internal CA certificates (PEM) the collector should trust for the
+	// server: they replace the ones it received from the server before (the
+	// anchors it was given at enrolment with --ca stay). During a CA rotation
+	// they are the previous and the new CA, afterwards the new one alone.
+	CaBundlePem []byte `protobuf:"bytes,4,opt,name=ca_bundle_pem,json=caBundlePem,proto3" json:"ca_bundle_pem,omitempty"`
+	// The certificate used for this call was issued by a CA being replaced:
+	// renew now (RenewCertificate) instead of at two thirds of its life.
+	RenewCertificate bool `protobuf:"varint,5,opt,name=renew_certificate,json=renewCertificate,proto3" json:"renew_certificate,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *PollJobsResponse) Reset() {
@@ -1166,6 +1187,20 @@ func (x *PollJobsResponse) GetPollIntervalSeconds() uint32 {
 		return x.PollIntervalSeconds
 	}
 	return 0
+}
+
+func (x *PollJobsResponse) GetCaBundlePem() []byte {
+	if x != nil {
+		return x.CaBundlePem
+	}
+	return nil
+}
+
+func (x *PollJobsResponse) GetRenewCertificate() bool {
+	if x != nil {
+		return x.RenewCertificate
+	}
+	return false
 }
 
 type ReportJobRequest struct {
@@ -1451,14 +1486,15 @@ const file_scanit_v1_collector_proto_rawDesc = "" +
 	"\acsr_pem\x18\x01 \x01(\fR\x06csrPem\"Z\n" +
 	"\x18RenewCertificateResponse\x12'\n" +
 	"\x0fcertificate_pem\x18\x01 \x01(\fR\x0ecertificatePem\x12\x15\n" +
-	"\x06ca_pem\x18\x02 \x01(\fR\x05caPem\"\xbf\x01\n" +
+	"\x06ca_pem\x18\x02 \x01(\fR\x05caPem\"\xeb\x01\n" +
 	"\x0fPollJobsRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12.\n" +
 	"\x05modes\x18\x02 \x03(\x0e2\x18.scanit.v1.CollectorModeR\x05modes\x12&\n" +
 	"\x0frunning_job_ids\x18\x03 \x03(\tR\rrunningJobIds\x12:\n" +
 	"\n" +
 	"components\x18\x04 \x03(\v2\x1a.scanit.v1.ComponentStatusR\n" +
-	"components\"\xad\x01\n" +
+	"components\x12*\n" +
+	"\x11trusted_ca_sha256\x18\x05 \x03(\tR\x0ftrustedCaSha256\"\xad\x01\n" +
 	"\x0fComponentStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\ahealthy\x18\x02 \x01(\bR\ahealthy\x12\x16\n" +
@@ -1502,11 +1538,13 @@ const file_scanit_v1_collector_proto_rawDesc = "" +
 	" \x01(\v2\x17.scanit.v1.NmapScanSpecH\x00R\bnmapScan\x126\n" +
 	"\tsnmp_walk\x18\v \x01(\v2\x17.scanit.v1.SnmpWalkSpecH\x00R\bsnmpWalk\x12E\n" +
 	"\x0ehost_inventory\x18\f \x01(\v2\x1c.scanit.v1.HostInventorySpecH\x00R\rhostInventoryB\x06\n" +
-	"\x04spec\"\x95\x01\n" +
+	"\x04spec\"\xe6\x01\n" +
 	"\x10PollJobsResponse\x12\"\n" +
 	"\x04jobs\x18\x01 \x03(\v2\x0e.scanit.v1.JobR\x04jobs\x12)\n" +
 	"\x06policy\x18\x02 \x01(\v2\x11.scanit.v1.PolicyR\x06policy\x122\n" +
-	"\x15poll_interval_seconds\x18\x03 \x01(\rR\x13pollIntervalSeconds\"\x89\x02\n" +
+	"\x15poll_interval_seconds\x18\x03 \x01(\rR\x13pollIntervalSeconds\x12\"\n" +
+	"\rca_bundle_pem\x18\x04 \x01(\fR\vcaBundlePem\x12+\n" +
+	"\x11renew_certificate\x18\x05 \x01(\bR\x10renewCertificate\"\x89\x02\n" +
 	"\x10ReportJobRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12,\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x14.scanit.v1.JobStatusR\x06status\x12\x14\n" +

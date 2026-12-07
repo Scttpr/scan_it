@@ -60,15 +60,21 @@ type State struct {
 	// Pin is a lower-case hex SHA-256 of a certificate (DER) that must be
 	// in the chain the server presents. Set when enrolment used
 	// --ca-fingerprint.
-	Pin        string    `json:"pin,omitempty"`
+	Pin string `json:"pin,omitempty"`
+	// ServerCAs are the fingerprints (hex SHA-256) of the anchors in
+	// server-ca.pem that the server gave, at enrolment or in a later CA
+	// bundle (UpdateTrust); the others came from --ca. Absent in an
+	// enrolment from before CA rotation.
+	ServerCAs  []string  `json:"server_cas,omitempty"`
 	EnrolledAt time.Time `json:"enrolled_at"`
 }
 
 // Identity is a loaded enrolment.
 type Identity struct {
-	State State
-	cert  tls.Certificate
-	roots *x509.CertPool
+	State   State
+	cert    tls.Certificate
+	anchors []*x509.Certificate // of server-ca.pem
+	roots   *x509.CertPool
 }
 
 // Trust says how the server is authenticated.
@@ -359,9 +365,13 @@ func Enroll(ctx context.Context, o EnrollOptions) (*Identity, error) {
 		caPEM = append(caPEM, bytes.TrimSpace(msg.GetCaPem())...)
 	}
 	caPEM = append(caPEM, '\n')
-	roots := x509.NewCertPool()
-	if !roots.AppendCertsFromPEM(caPEM) && o.Trust.Pin == "" {
+	anchors := parseCerts(caPEM)
+	if len(anchors) == 0 && o.Trust.Pin == "" {
 		return nil, errors.New("enrol: no CA certificate to trust for later connections")
+	}
+	serverCAs := []string{}
+	for _, c := range parseCerts(msg.GetCaPem()) {
+		serverCAs = append(serverCAs, Fingerprint(c))
 	}
 
 	modes := make([]string, len(o.Modes))
@@ -377,6 +387,7 @@ func Enroll(ctx context.Context, o EnrollOptions) (*Identity, error) {
 		Zone:        msg.GetZone(),
 		Modes:       modes,
 		Pin:         o.Trust.Pin,
+		ServerCAs:   serverCAs,
 		EnrolledAt:  time.Now().UTC().Truncate(time.Second),
 	}
 	stJSON, err := json.MarshalIndent(st, "", "  ")
@@ -405,7 +416,7 @@ func Enroll(ctx context.Context, o EnrollOptions) (*Identity, error) {
 	}
 	log.Info("enrolled", "collector_id", st.CollectorID, "name", st.Name, "site", st.Site, "zone", st.Zone,
 		"certificate_not_after", leaf.NotAfter.UTC().Format(time.RFC3339), "state_dir", o.StateDir)
-	return &Identity{State: st, cert: pair, roots: roots}, nil
+	return &Identity{State: st, cert: pair, anchors: anchors, roots: poolOf(anchors)}, nil
 }
 
 func writeAtomic(path string, data []byte) error {
@@ -490,10 +501,8 @@ func Load(stateDir string) (*Identity, error) {
 	}
 	id := &Identity{State: st, cert: pair}
 	if caPEM, err := readBounded(filepath.Join(stateDir, caFile)); err == nil {
-		pool := x509.NewCertPool()
-		if pool.AppendCertsFromPEM(caPEM) {
-			id.roots = pool
-		}
+		id.anchors = parseCerts(caPEM)
+		id.roots = poolOf(id.anchors)
 	}
 	if id.roots == nil && st.Pin == "" {
 		return nil, fmt.Errorf("state: %s holds no CA certificate and no pin is recorded", caFile)

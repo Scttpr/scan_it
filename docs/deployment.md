@@ -193,7 +193,7 @@ reachable on an internal network.
 | Setting | Effect |
 |---|---|
 | `DynamicUser=yes` | Runs as an unprivileged user that exists only while the service runs |
-| `StateDirectory=scanit-server` (0700), `SCANIT_DATA_DIR` | `/var/lib/scanit-server` holds the internal CA key (`ca.key`, 0600) and certificate; private to the service |
+| `StateDirectory=scanit-server` (0700), `SCANIT_DATA_DIR` | `/var/lib/scanit-server` holds the internal CA key (`ca.key`, 0600) and certificate, and during a CA rotation the previous CA (`ca-previous.*`) and the retired CAs (`ca-retired/`); private to the service |
 | `LoadCredential=database-url:...`, `SCANIT_DATABASE_URL_FILE` | The database URL is readable by this service only and never appears in the environment or the process list |
 | `CapabilityBoundingSet=` (empty), `NoNewPrivileges=yes`, `PrivateUsers=yes` | No capability, no way to gain one |
 | `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes` | The file system is read-only except the state directory; no home directories, no devices |
@@ -214,7 +214,7 @@ from a version that used `scanit_session` signs every user out once.
 |---|---|
 | Reverse proxy on the same host (default) | `SCANIT_USER_LISTEN=127.0.0.1:8080`; the proxy terminates TLS and forwards to it |
 | The server terminates TLS with your certificate | `SCANIT_USER_LISTEN=:8444`, `SCANIT_USER_TLS_CERT`, `SCANIT_USER_TLS_KEY` |
-| The server terminates TLS with its internal CA | `SCANIT_USER_TLS_INTERNAL=true`; browsers must trust `ca.crt` |
+| The server terminates TLS with its internal CA | `SCANIT_USER_TLS_INTERNAL=true`; browsers must trust `ca.crt` (again after a CA rotation, see [operations.md](operations.md#rotating-the-internal-ca)) |
 
 Notes:
 
@@ -370,12 +370,16 @@ Other administration commands:
 | `scanit-server admin undo-merge --decision <id> --reason <text>` | Reverse a recorded device merge (`merge_decisions.id`); operators can also do it with the `UndoMerge` RPC. It does not reverse an address move. What comes back and what stays on the survivor: docs/operations.md, "Merge candidates". |
 | `scanit-server admin zone-summary --site <name> --hours 24` | Prototype of the aggregated zone-to-zone flow summary, with its timing; `--explain` prints the query plan. |
 | `scanit-server admin maintenance-window list\|add\|delete\|require` | Maintenance windows for active jobs and the per-zone requirement; see [operations.md](operations.md#maintenance-windows). |
+| `scanit-server admin ca status\|rotate\|finish` | Rotation of the internal CA, planned (`rotate`, then `finish` once every collector has moved) or emergency (`rotate --revoke-old`); see [operations.md](operations.md#rotating-the-internal-ca). |
 
 Commands that use the internal CA need the server's data directory, given
 as `--data-dir` or `SCANIT_DATA_DIR`: `admin create-token` (to print the
-fingerprint) and `seed-demo --live-collector-state`. They load the CA read
-only and stop with "no CA in the data directory" when it is not there; they
-never create one. `seed-demo --live-collector-state <dir>` writes a usable
+fingerprint), `admin ca` and `seed-demo --live-collector-state`. They stop
+with "no CA in the data directory" when it is not there and never create
+one; only `admin ca rotate` and `admin ca finish` write to the directory
+(under a lock, files given the directory's owner when run as root, so the
+service can read them), and a running server picks the change up within
+10 seconds. `seed-demo --live-collector-state <dir>` writes a usable
 collector key into `<dir>`: give it a new, empty directory (it changes the
 directory's mode to 0700, and a key file that already exists keeps its
 mode; see threat model F-36).
@@ -594,6 +598,10 @@ One collector per zone that needs visibility. Decide what it will do first:
    # on the server host
    sudo openssl x509 -in /var/lib/scanit-server/ca.crt -noout -fingerprint -sha256
    ```
+
+   During a CA rotation the fingerprint to pin is the previous CA's
+   (`ca-previous.crt`), which still signs the server certificate:
+   `admin create-token` and `admin ca status` print the right one.
 
    On the collector host, run the enrolment as the service user so that the
    key lands in the state directory with the right owner. Give the token in
