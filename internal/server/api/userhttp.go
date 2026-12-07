@@ -354,18 +354,39 @@ func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
 	subject := auth.Subject(body.Username)
 	net := throttleKey(ip) // IPv6 clients by /64 (F-25)
 	account := subject + "|" + net
-	accountWait := a.loginAccountBackoff.Wait(subject)
-	if accountWait > 0 && a.knownDevice(ctx, r, subject) {
-		// A browser that signed in to this account before is not slowed down
-		// by guesses made elsewhere against the account (F-25).
-		accountWait = 0
+	// A browser that signed in to this account before is not slowed down by
+	// guesses made elsewhere against the account (F-25).
+	knownDevice := a.loginAccountBackoff.Wait(subject) > 0 && a.knownDevice(ctx, r, subject)
+	// Each key counts the attempt as a failure before the slow hash (Begin)
+	// and a success takes it back: concurrent guesses cannot all pass the
+	// check before the first is counted (F-56). A key that refuses undoes
+	// the counts already taken: the attempt is neither evaluated nor counted.
+	wasFree := a.loginAccountBackoff.Wait(subject) == 0
+	wait := a.loginBackoff.Begin(account)
+	if wait == 0 {
+		if wait = a.loginIPBackoff.Begin(net); wait > 0 {
+			a.loginBackoff.Undo(account)
+		}
 	}
-	if wait := max(a.loginBackoff.Wait(account), a.loginIPBackoff.Wait(net), accountWait); wait > 0 {
-		// Not evaluated and not counted: waiting out the delay is enough.
+	if wait == 0 {
+		if knownDevice {
+			a.loginAccountBackoff.Fail(subject)
+		} else if wait = a.loginAccountBackoff.Begin(subject); wait > 0 {
+			a.loginBackoff.Undo(account)
+			a.loginIPBackoff.Undo(net)
+		}
+	}
+	if wait > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		jsonError(w, http.StatusTooManyRequests, "too many attempts, try again later")
 		return
 	}
+	undo := func() {
+		a.loginBackoff.Undo(account)
+		a.loginIPBackoff.Undo(net)
+		a.loginAccountBackoff.Undo(subject)
+	}
+	underAttack := wasFree && a.loginAccountBackoff.Wait(subject) > 0
 	old := ""
 	if c, err := r.Cookie(SessionCookie); err == nil {
 		old = c.Value
@@ -375,11 +396,7 @@ func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
 	token, expires, err := a.sessions.Login(ctx, a.pool, body.Username, body.Password, old, ip)
 	if errors.Is(err, auth.ErrBadCredentials) {
 		a.knownDeviceFailed(ctx, r, subject)
-		a.loginBackoff.Fail(account)
-		a.loginIPBackoff.Fail(net)
-		underAttack := a.loginAccountBackoff.Wait(subject) == 0
-		a.loginAccountBackoff.Fail(subject)
-		if underAttack && a.loginAccountBackoff.Wait(subject) > 0 {
+		if underAttack {
 			// The account starts being slowed down: someone is guessing its
 			// password from several places. Recorded once per episode.
 			a.log.WarnContext(ctx, "account under password guessing: logins to it are slowed down", "subject", subject)
@@ -395,12 +412,20 @@ func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusUnauthorized, "invalid user name or password")
 		return
 	}
+	if errors.Is(err, auth.ErrBusy) {
+		undo()
+		w.Header().Set("Retry-After", "1")
+		jsonError(w, http.StatusServiceUnavailable, "server is busy, try again")
+		return
+	}
 	if err != nil {
+		undo()
 		a.log.ErrorContext(ctx, "login failed", "error", err)
 		jsonError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
 	a.loginBackoff.Success(account)
+	a.loginIPBackoff.Undo(net)
 	a.loginAccountBackoff.Success(subject)
 	a.rememberDevice(ctx, w, r, subject)
 	clearLegacySession(w, r)

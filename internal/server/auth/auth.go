@@ -80,40 +80,70 @@ func HashPassword(password string) (string, error) {
 		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
 }
 
-// VerifyPassword checks a password against a PHC argon2id hash in constant time.
+// ErrBusy is returned when no hashing slot frees up before the request
+// context ends.
+var ErrBusy = errors.New("server is busy, try again")
+
+// VerifyPassword checks a password against a PHC argon2id hash in constant
+// time, waiting as long as it takes for a hashing slot.
 func VerifyPassword(encoded, password string) bool {
+	ok, _ := VerifyPasswordContext(context.Background(), encoded, password)
+	return ok
+}
+
+// VerifyPasswordContext is VerifyPassword giving up with ErrBusy when ctx
+// ends before a hashing slot is free: a burst of attempts cannot hold a
+// request waiting beyond its deadline.
+func VerifyPasswordContext(ctx context.Context, encoded, password string) (bool, error) {
 	if len(password) > maxPasswordLength {
-		return false
+		return false, nil
 	}
+	key, want, ok := parseHash(encoded, password)
+	if !ok {
+		return false, nil
+	}
+	select {
+	case hashSlots <- struct{}{}:
+	case <-ctx.Done():
+		return false, ErrBusy
+	}
+	got := key()
+	<-hashSlots
+	return subtle.ConstantTimeCompare(got, want) == 1, nil
+}
+
+// parseHash reads a PHC argon2id hash and returns the derivation of
+// password with its parameters, and the expected key.
+func parseHash(encoded, password string) (func() []byte, []byte, bool) {
+	fail := func() (func() []byte, []byte, bool) { return nil, nil, false }
 	parts := strings.Split(encoded, "$")
 	if len(parts) != 6 || parts[1] != "argon2id" {
-		return false
+		return fail()
 	}
 	var version int
 	var memory, passes uint32
 	var threads uint8
 	if _, err := fmt.Sscanf(parts[2], "v=%d", &version); err != nil || version != argon2.Version {
-		return false
+		return fail()
 	}
 	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &passes, &threads); err != nil {
-		return false
+		return fail()
 	}
 	// Refuse absurd parameters from a tampered row rather than burn memory.
 	if memory > 1<<20 || passes == 0 || passes > 16 || threads == 0 {
-		return false
+		return fail()
 	}
 	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
 	if err != nil {
-		return false
+		return fail()
 	}
 	want, err := base64.RawStdEncoding.DecodeString(parts[5])
 	if err != nil || len(want) == 0 || len(want) > 128 {
-		return false
+		return fail()
 	}
-	hashSlots <- struct{}{}
-	got := argon2.IDKey([]byte(password), salt, passes, memory, threads, uint32(len(want))) //nolint:gosec // length bounded above
-	<-hashSlots
-	return subtle.ConstantTimeCompare(got, want) == 1
+	return func() []byte {
+		return argon2.IDKey([]byte(password), salt, passes, memory, threads, uint32(len(want))) //nolint:gosec // length bounded above
+	}, want, true
 }
 
 // Account kinds.
@@ -230,12 +260,18 @@ func (s Sessions) Login(ctx context.Context, pool *pgxpool.Pool, username, passw
 	switch {
 	case errors.Is(err, pgx.ErrNoRows) ||
 		(err == nil && (hash == nil || *hash == "" || disabled || (s.LocalAdminsOnly && role != RoleAdmin))):
-		VerifyPassword(dummyHash(), password)
+		if _, err := VerifyPasswordContext(ctx, dummyHash(), password); err != nil {
+			return "", time.Time{}, err
+		}
 		return "", time.Time{}, ErrBadCredentials
 	case err != nil:
 		return "", time.Time{}, fmt.Errorf("look up user: %w", err)
 	}
-	if !VerifyPassword(*hash, password) {
+	ok, err := VerifyPasswordContext(ctx, *hash, password)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if !ok {
 		return "", time.Time{}, ErrBadCredentials
 	}
 	tx, err := pool.Begin(ctx)
@@ -425,10 +461,46 @@ func (b *Backoff) Wait(key string) time.Duration {
 	return max(time.Until(e.until), 0)
 }
 
+// Begin admits an attempt and counts it as a failure before it is
+// evaluated, in one step: it returns the remaining delay (attempt not
+// admitted, nothing counted) or 0. Concurrent attempts therefore cannot all
+// pass the check before any of them is counted. A success then calls
+// Success (or Undo for a key that only counts failures).
+func (b *Backoff) Begin(key string) time.Duration {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if e := b.entries[key]; e != nil {
+		if wait := time.Until(e.until); wait > 0 {
+			return wait
+		}
+	}
+	b.failLocked(key)
+	return 0
+}
+
+// Undo takes back one attempt counted by Begin that was not a failure, and
+// the delay it caused.
+func (b *Backoff) Undo(key string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	e := b.entries[key]
+	if e == nil {
+		return
+	}
+	e.failures = max(e.failures-1, 0)
+	if e.failures <= b.Free {
+		e.until = time.Time{}
+	}
+}
+
 // Fail counts a failed attempt and sets the next delay.
 func (b *Backoff) Fail(key string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.failLocked(key)
+}
+
+func (b *Backoff) failLocked(key string) {
 	now := time.Now()
 	if b.entries == nil {
 		b.entries = map[string]*backoffEntry{}
