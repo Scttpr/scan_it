@@ -19,6 +19,18 @@ For installations built from an earlier commit of the repository. Run
 `scanit-server migrate` (or `serve --migrate`) before starting the new
 server.
 
+- **The default single sign-on role source is now `app`.** Roles of single
+  sign-on accounts are given in scanit by an admin, and a first sign-in
+  waits for approval. **An existing claim-based deployment must set
+  `--oidc-role-source=claim` (`SCANIT_OIDC_ROLE_SOURCE=claim`) to keep
+  today's behaviour**; without it, the server refuses to start while
+  `--oidc-role-map` or `--oidc-default-role` is set, and says so. Choosing
+  `app` instead: remove those two settings; existing single sign-on
+  accounts keep their current role, now managed on Admin > Users
+  (docs/operations.md, "Switching the role source"). Migration 0016 lets
+  `users.role` be NULL for single sign-on accounts waiting for approval
+  (its down migration deletes such accounts).
+
 - **OT zones now require a maintenance window for active jobs** by
   default. An nmap scan or SNMP walk for a collector in a non-passive OT
   zone is refused until a window is defined
@@ -68,6 +80,22 @@ server.
 
 ### Added
 
+- App-managed roles for single sign-on (`--oidc-role-source=app`, the new
+  default; `claim` keeps roles from the provider). The provider
+  authenticates and scanit authorises: a first sign-in creates the account
+  with no role and no session, and the browser shows that it waits for an
+  administrator (name, provider, sign-out). Admin > Users counts the
+  requests on its tab and lists them under Waiting for approval: approve
+  with a role (admin after an explicit confirmation) or reject (the account
+  is kept, disabled). The role of a single sign-on account is then changed
+  there like a local one's and never overwritten at sign-in. Optional
+  entry gate `--oidc-allowed-groups`: outsiders are refused with no account
+  created, and a member who leaves loses their sessions at the next sign-in.
+  At most 500 requests wait at once. `scanit-server admin set-role SUBJECT
+  ROLE` approves or changes a role from the server host (recovery).
+  `UserAccount.pending` and `ListUsersResponse.oidc_role_source` are new;
+  `/auth/config` adds `sso_pending` for a browser waiting for approval.
+
 - Maintenance windows for active jobs (`docs/ot-safety.md`): weekly windows
   in an explicit IANA time zone and one-off windows, per zone or for a
   whole site, with a reason and their creator (migration 0012). In a zone
@@ -85,7 +113,8 @@ server.
   `--oidc-issuer` is set: authorization code flow with PKCE, state and
   nonce, one issuer by discovery, confidential client (secret from a
   file). ID tokens are verified (signature with an algorithm allow-list,
-  issuer, audience, `azp`, expiry, nonce). A claim maps to a role
+  issuer, audience, `azp`, expiry, nonce). With `--oidc-role-source=claim`
+  a claim maps to a role
   (`--oidc-role-map`, default refuse, never admin by default), evaluated
   again at every sign-in; accounts (`oidc:<name>`, identified by issuer
   and `sub`) are created at their first sign-in and never have a

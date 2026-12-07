@@ -75,11 +75,11 @@ CA at once (emergency); collectors then enrol again. Procedures:
 | Endpoint | Body | Result |
 |---|---|---|
 | `POST /auth/login` | `{"username","password"}` | `204`, sets `__Host-scanit_session` (HttpOnly, Secure, SameSite=Strict) |
-| `POST /auth/logout` | none | `204`; for a single sign-on session whose provider advertises an `end_session_endpoint`, `200 {"end_session_url"}` (RP-initiated logout, the UI goes there) |
-| `GET /auth/me` | none | `{"subject","email","role","kind","display_name","must_change_password"}` or `401` |
-| `GET /auth/config` | none | Public: `{"sso","sso_name","local_login"}` (`local_login` is `all` or `admins`) |
+| `POST /auth/logout` | none | `204`; for a single sign-on session, or a browser waiting for approval, whose provider advertises an `end_session_endpoint`, `200 {"end_session_url"}` (RP-initiated logout, the UI goes there). Also clears the pending cookie |
+| `GET /auth/me` | none | `{"subject","email","role","kind","display_name","must_change_password"}` or `401` (also for an account waiting for approval: it has no session) |
+| `GET /auth/config` | none | Public: `{"sso","sso_name","local_login"}` (`local_login` is `all` or `admins`), plus `"sso_pending": {"name","display_name"}` for a browser holding the pending cookie (app mode) |
 | `GET /auth/oidc/start?return=<path>` | none | Single sign-on only (else `404`): sets the flow cookie `__Host-scanit_sso` (HttpOnly, Secure, SameSite=Lax, 10 minutes) and redirects to the identity provider |
-| `GET /auth/oidc/callback` | none | Clears the flow cookie, verifies the answer, sets the same session cookie as a password login and redirects (`303`) to the return path; on failure to `/?sso_error=<code>` |
+| `GET /auth/oidc/callback` | none | Clears the flow cookie, verifies the answer, sets the same session cookie as a password login and redirects (`303`) to the return path; on failure to `/?sso_error=<code>`. In app mode, an account waiting for approval gets **no session**: `303` to `/?sso_pending=1` with `__Host-scanit_sso_pending` (HttpOnly, Secure, SameSite=Strict, 30 minutes), which holds only the name and display name the provider gave, for that page |
 
 State-changing requests (AdminService, ChangeService, MaintenanceService,
 UserService, RetentionService, `/auth/login`, `/auth/logout`) must carry the header `X-Scanit-Csrf: 1`; the
@@ -94,13 +94,28 @@ sign-on is OpenID Connect, authorization code flow with PKCE (S256), state
 and nonce, against one issuer found by discovery, for a confidential client
 (`internal/server/sso`, on `github.com/coreos/go-oidc/v3` and
 `golang.org/x/oauth2`). The ID token is verified for signature (RSA, ECDSA
-or EdDSA only), issuer, audience, `azp`, expiry and nonce. A configured
-claim (`--oidc-role-claim`, a string or a list) maps to a role through
-`--oidc-role-map`; the highest match wins; without a match the sign-in is
-refused unless `--oidc-default-role` is `viewer` or `operator` (never
-`admin`). The role is re-evaluated at every sign-in, and a change ends the
-account's other sessions. The account is created at its first sign-in. An
-account disabled in scanit is refused whatever the provider says. With
+or EdDSA only), issuer, audience, `azp`, expiry and nonce. The account is
+created at its first sign-in. Its role depends on `--oidc-role-source`:
+
+- `app` (default): roles are scanit's. A new account has **no role**
+  (`users.role` is NULL, migration 0016) and waits for approval: it gets no
+  session, and session lookup refuses any session of a role-less account
+  anyway, so a pending account never passes the RPC interceptor (NULL also
+  fails every role comparison). An admin approves it by giving it a role
+  (`UpdateUser`), or rejects it by disabling it. Sign-ins refresh the name
+  and e-mail only; the role changes through `UpdateUser` or `scanit-server
+  admin set-role`, with the same session revocation and last-admin rules as
+  local accounts. A configured claim (`--oidc-role-claim`) is read only by
+  the optional entry gate `--oidc-allowed-groups`: outside it, the sign-in
+  is refused, no account is created, and an existing account loses its
+  sessions. At most 500 accounts wait at once.
+- `claim`: the claim (a string or a list) maps to a role through
+  `--oidc-role-map`; the highest match wins; without a match the sign-in is
+  refused unless `--oidc-default-role` is `viewer` or `operator` (never
+  `admin`). The role is re-evaluated at every sign-in, and a change ends the
+  account's other sessions.
+
+An account disabled in scanit is refused whatever the provider says. With
 `--local-login-admins-only`, password sign-in is refused to local accounts
 that are not admins (the local admin is the break-glass account). A session
 whose password is a one-time password set by an admin may call nothing but
@@ -124,8 +139,11 @@ Every UserService call is audited like AdminService calls. An admin can
 never demote, disable, delete or reset the password of their own account,
 nor demote, disable or delete the last active admin. A role change, a
 disable or a password reset ends the account's sessions and forgets its
-known browsers. The role, name and e-mail of a single sign-on account come
-from the provider; only its disabled state is managed in scanit.
+known browsers. The name and e-mail of a single sign-on account come from
+the provider. Its role is managed in scanit in app mode (`UpdateUser` with a
+role approves a pending account; `UserAccount.pending`,
+`ListUsersResponse.oidc_role_source`), and comes from the provider in claim
+mode, where only its disabled state is managed in scanit.
 
 | ChangeService RPC (`proto/scanit/v1/changes.proto`) | Minimum role |
 |---|---|
