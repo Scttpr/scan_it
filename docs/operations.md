@@ -63,7 +63,14 @@ the admin who made it.
   the person but they lose access (claim mode: no rule grants a role any
   more; app mode: they left `--oidc-allowed-groups`), their next sign-in
   attempt is refused and ends the sessions of the existing account (audit
-  `oidc-role-withdrawn`).
+  `oidc-role-withdrawn`). In claim mode the role is also **cleared**: the
+  account shows on the Users page under **Without a role** until the
+  provider grants one again at a later sign-in. (Before this change the
+  last granted role stayed on the account.) In app mode the role is kept,
+  since scanit, not the provider, gave it.
+- **A browser used by several people.** When a person is refused at sign-in
+  or lands on the waiting page, any session that browser still held (the
+  previous person's) is ended (audit `logout`) and its cookie cleared.
 - **The provider demotes the last admin** (claim mode only). The provider
   is authoritative: the demotion applies even when it leaves no enabled
   admin. The server logs a warning and audits `oidc-last-admin-demoted`.
@@ -88,14 +95,19 @@ many requests wait, and lists them under **Waiting for approval**.
   (they see "your scanit account is disabled"). To change your mind,
   **Enable** it (the request comes back to Waiting for approval, still with
   no role) or **Delete…** it (their next sign-in asks again). Audit
-  `UpdateUser` with `rejected: true`.
+  `UpdateUser` with `rejected: true`. A rejected request cannot be given a
+  role while disabled: enable it first. Tick several requests (or **Select
+  all**) and **Reject selected…** to reject a batch after one confirmation.
 - **Entry gate.** With `--oidc-allowed-groups`, only members of those groups
   can ask; others are refused at sign-in ("not given access") and get no
   account. A member who leaves the groups is refused at their next sign-in,
   which also ends their sessions (their role is kept for when they return).
-- **Bound.** At most 500 requests wait at once; past that, new first
+- **Bound.** At most `--oidc-max-pending` requests (default 500, 1 to
+  100000) wait at once; rejected ones do not count. Past that, new first
   sign-ins are refused ("cannot take new access requests", audit `login`
-  with reason `queue-full`, and a server log warning) until some are approved, rejected or deleted.
+  with reason `queue-full`, and a server log warning) until some are
+  approved, rejected or deleted: after a flood, select them all and reject
+  them in one go.
 - **No admin yet.** A new installation in app mode is administered through
   the local admin made with `admin create-user`: sign in with single
   sign-on once, then approve your own account from the local admin, or on
@@ -110,12 +122,22 @@ many requests wait, and lists them under **Waiting for approval**.
   its sessions and forgets its known browsers, refuses to demote the last
   enabled admin, and is audited (actor `cli`, action `set-role`). The
   subjects are shown on the Users page (`oidc:<name>`, `local:<name>`).
+  Unlike the web app, it does not keep the last enabled *local* admin under
+  `--local-login-admins-only`: it is the break-glass path itself, run by
+  someone with access to the server host. Check that a local admin remains
+  when you demote one with it.
+- **Making someone admin** (approval or **Change role…**, local or single
+  sign-on) needs ticking an explicit confirmation in the dialog.
 
 ### Switching the role source
 
 - **From claim to app.** Every existing single sign-on account keeps the
   role it has now; from then on it is managed on the Users page and no
-  sign-in changes it. Remove `--oidc-role-map` and `--oidc-default-role`
+  sign-in changes it. An account whose role the provider had withdrawn has
+  no role (claim mode clears it), so it does not get it back: it waits for
+  approval like a new request. Accounts withdrawn before this version
+  still carry their last role: review the single sign-on accounts that have
+  not signed in for a while before switching. Remove `--oidc-role-map` and `--oidc-default-role`
   (the server refuses to start with them in app mode), and consider
   `--oidc-allowed-groups` with the groups the role map used, so that the
   same people may still ask. People who never signed in yet will wait for

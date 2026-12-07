@@ -108,7 +108,9 @@ created at its first sign-in. Its role depends on `--oidc-role-source`:
   local accounts. A configured claim (`--oidc-role-claim`) is read only by
   the optional entry gate `--oidc-allowed-groups`: outside it, the sign-in
   is refused, no account is created, and an existing account loses its
-  sessions. At most 500 accounts wait at once.
+  sessions. At most `--oidc-max-pending` (default 500) accounts wait at
+  once; rejected ones do not count. In claim mode, a withdrawn role is
+  cleared (NULL), so a later switch to app mode cannot give it back.
 - `claim`: the claim (a string or a list) maps to a role through
   `--oidc-role-map`; the highest match wins; without a match the sign-in is
   refused unless `--oidc-default-role` is `viewer` or `operator` (never

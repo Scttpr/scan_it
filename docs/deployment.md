@@ -333,6 +333,7 @@ The provider always authenticates. Who decides the **role** is set by
 | `--oidc-role-source` | `app` (default): roles are given on Admin > Users and a first sign-in waits for approval. `claim`: roles come from `--oidc-role-map` at every sign-in |
 | `--oidc-role-claim` | The ID token claim holding group or role names (default `groups`); a dotted name reaches into objects, such as `realm_access.roles`. Read by `--oidc-allowed-groups` (app) or `--oidc-role-map` (claim) |
 | `--oidc-allowed-groups` | App only. `<claim value>,...`: who may ask for access. Anyone else is refused at sign-in ("not given access") and no account is created. Empty (default): anyone the provider authenticates may ask |
+| `--oidc-max-pending` | App only. Most accounts waiting for approval at once (default 500, 1 to 100000); rejected requests do not count |
 | `--oidc-role-map` | Claim only. `<claim value>=<role>,...`; the highest role matched wins |
 | `--oidc-default-role` | Claim only. Role when nothing matches: `none` (default, sign-in refused), `viewer` or `operator`. `admin` is refused: admins are always granted by an explicit rule |
 | `--oidc-name` | Name on the sign-in button ("Sign in with Example SSO") |
@@ -346,8 +347,10 @@ Notes:
   an administrator, with their name and the provider, and a sign-out. With
   a provider that lets anyone register (a public social login), set
   `--oidc-allowed-groups` or restrict the application at the provider: at
-  most 500 requests wait at once, then new ones are refused until some are
-  approved, rejected or deleted.
+  most `--oidc-max-pending` requests wait at once, then new ones are
+  refused until some are approved, rejected or deleted.
+- Claim mode: when the provider stops granting a role, the next sign-in
+  attempt is refused, ends the account's sessions and clears its role.
 - App mode: the entry gate is checked at every sign-in. A person who leaves
   the allowed groups is refused at their next sign-in, and their open
   sessions and remembered browsers end then (their account and role stay

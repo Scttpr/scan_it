@@ -106,7 +106,8 @@ long-running installation has been measured.
 - App-managed roles: a person waiting for approval is not told when they
   are approved (no e-mail or notification); they sign in again. Admins are
   not notified of new requests either, beyond the count on the Users tab.
-  The approval queue holds at most 500 requests. There is no bulk approval.
+  The approval queue holds at most `--oidc-max-pending` requests (default
+  500). Requests can be rejected in bulk, not approved in bulk.
 - The audit log, including user administration, is read in the database
   only: there is no audit page.
 - Vulnerability matching (roadmap "later").
