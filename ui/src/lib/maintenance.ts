@@ -76,13 +76,34 @@ function dayLabel(ms: number, tz: string, withDate: boolean): string {
  * differs and the date when the occurrence is more than six days away. Times are shown in tz (the
  * window's own zone) or, for a one-off window, in the browser's zone.
  */
-export function formatOccurrence(startMs: number, endMs: number, tz: string, now = Date.now()): string {
+export function formatOccurrence(
+  startMs: number,
+  endMs: number,
+  tz: string,
+  now = Date.now(),
+  viewerTz?: string,
+): string {
   const zone = tz && isValidTimeZone(tz) ? tz : localTimeZone();
   const far = startMs - now > 6 * 86_400_000 || endMs - startMs >= 86_400_000;
-  const sameDay = dayLabel(startMs, zone, true) === dayLabel(endMs, zone, true);
-  const start = `${dayLabel(startMs, zone, far)} ${clock(startMs, zone)}`;
-  const end = sameDay ? clock(endMs, zone) : `${dayLabel(endMs, zone, far)} ${clock(endMs, zone)}`;
-  return `${start}–${end} (${zone})`;
+  const span = (z: string) => {
+    const sameDay = dayLabel(startMs, z, true) === dayLabel(endMs, z, true);
+    const start = `${dayLabel(startMs, z, far)} ${clock(startMs, z)}`;
+    const end = sameDay ? clock(endMs, z) : `${dayLabel(endMs, z, far)} ${clock(endMs, z)}`;
+    return `${start}–${end}`;
+  };
+  const own = `${span(zone)} (${zone})`;
+  // The viewer's own time too, when it reads differently ("Mon 20:00–22:00 your time").
+  if (!viewerTz || !isValidTimeZone(viewerTz) || viewerTz === zone) return own;
+  const local = span(viewerTz);
+  return local === span(zone) ? own : `${own}, ${local} your time`;
+}
+
+/** "03:58 (Europe/Paris)", and the viewer's own clock when it differs. */
+function formatUntil(ms: number, zone: string, viewerTz?: string): string {
+  const own = `${clock(ms, zone)} (${zone})`;
+  if (!viewerTz || !isValidTimeZone(viewerTz) || viewerTz === zone) return own;
+  const local = clock(ms, viewerTz);
+  return local === clock(ms, zone) ? own : `${own}, ${local} your time`;
 }
 
 /** The schedule of a window in one line. */
@@ -109,27 +130,70 @@ export function describeSchedule(w: MaintenanceWindow): string {
 export type WindowVerdict =
   { kind: 'not-required' } | { kind: 'open'; text: string } | { kind: 'closed'; text: string };
 
-/** What the state of a zone means for an active job created now. */
-export function windowVerdict(state: ZoneWindowState | undefined, now = Date.now()): WindowVerdict {
-  if (!state?.requiresWindow) return { kind: 'not-required' };
+/** "Maintenance window open now (label), until …", or undefined when none is open. */
+function openText(state: ZoneWindowState, viewerTz?: string): string | undefined {
   const until = tsToMs(state.openUntil);
-  if (until !== undefined) {
-    const zone =
-      state.openTimeZone && isValidTimeZone(state.openTimeZone) ? state.openTimeZone : localTimeZone();
-    return {
-      kind: 'open',
-      text: `Maintenance window open now${state.openLabel ? ` (${state.openLabel})` : ''}, until ${clock(until, zone)} (${zone}).`,
-    };
-  }
+  if (until === undefined) return undefined;
+  const zone =
+    state.openTimeZone && isValidTimeZone(state.openTimeZone) ? state.openTimeZone : localTimeZone();
+  return `Maintenance window open now${state.openLabel ? ` (${state.openLabel})` : ''}, until ${formatUntil(until, zone, viewerTz)}.`;
+}
+
+/**
+ * What the state of a zone means for an active job created now. Times are in the window's
+ * zone, with the viewer's (`viewerTz`, the browser's by default) when it differs.
+ */
+export function windowVerdict(
+  state: ZoneWindowState | undefined,
+  now = Date.now(),
+  viewerTz = localTimeZone(),
+): WindowVerdict {
+  if (!state?.requiresWindow) return { kind: 'not-required' };
+  const open = openText(state, viewerTz);
+  if (open) return { kind: 'open', text: open };
   const next = tsToMs(state.nextStart);
   const nextEnd = tsToMs(state.nextEnd);
   return {
     kind: 'closed',
     text:
       next !== undefined && nextEnd !== undefined
-        ? `Next window: ${formatOccurrence(next, nextEnd, state.nextTimeZone, now)}${state.nextLabel ? `, ${state.nextLabel}` : ''}.`
+        ? `Next window: ${formatOccurrence(next, nextEnd, state.nextTimeZone, now, viewerTz)}${state.nextLabel ? `, ${state.nextLabel}` : ''}.`
         : 'No maintenance window is scheduled in the next 8 days.',
   };
+}
+
+export interface WindowStatus {
+  required: boolean;
+  open: boolean;
+  text: string;
+  /** Said next to "Open now" where active jobs never run anyway. */
+  note?: string;
+}
+
+/**
+ * The window column of the admin table: like `windowVerdict`, but a window open now is shown
+ * in a zone that needs none too, and a passive-only zone says that it takes no active job.
+ */
+export function windowStatus(
+  state: ZoneWindowState | undefined,
+  opts: { passiveOnly?: boolean; now?: number; viewerTz?: string } = {},
+): WindowStatus {
+  const viewerTz = opts.viewerTz ?? localTimeZone();
+  const note = opts.passiveOnly ? 'no active jobs in passive-only zones' : undefined;
+  if (state?.requiresWindow) {
+    const v = windowVerdict(state, opts.now, viewerTz);
+    const open = v.kind === 'open';
+    return {
+      required: true,
+      open,
+      text: v.kind === 'not-required' ? '' : v.text,
+      ...(open && note ? { note } : {}),
+    };
+  }
+  const open = state ? openText(state, viewerTz) : undefined;
+  return open
+    ? { required: false, open: true, text: open, ...(note ? { note } : {}) }
+    : { required: false, open: false, text: '' };
 }
 
 // ------------------------------------------------------------------------- occurrence rule (mock)

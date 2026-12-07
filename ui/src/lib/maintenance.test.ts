@@ -8,6 +8,7 @@ import {
   describeSchedule,
   formatOccurrence,
   occurrences,
+  windowStatus,
   windowVerdict,
   zonedTimeToUtc,
 } from './maintenance';
@@ -67,6 +68,8 @@ describe('maintenance windows', () => {
         openTimeZone: 'Europe/Paris',
         openLabel: 'weekly',
       }),
+      now,
+      'Europe/Paris',
     );
     expect(open).toEqual({
       kind: 'open',
@@ -80,8 +83,51 @@ describe('maintenance windows', () => {
         nextTimeZone: 'Europe/Paris',
       }),
       now,
+      'Europe/Paris',
     );
     expect(closed).toEqual({ kind: 'closed', text: 'Next window: Tue 02:00–04:00 (Europe/Paris).' });
     expect(windowVerdict(create(ZoneWindowStateSchema, { requiresWindow: true })).kind).toBe('closed');
+  });
+
+  it("adds the viewer's own time when it differs from the window's zone", () => {
+    const state = create(ZoneWindowStateSchema, {
+      requiresWindow: true,
+      nextStart: msToTs(Date.UTC(2026, 11, 8, 1, 0)),
+      nextEnd: msToTs(Date.UTC(2026, 11, 8, 3, 0)),
+      nextTimeZone: 'Europe/Paris',
+    });
+    expect((windowVerdict(state, now, 'America/New_York') as { text: string }).text).toBe(
+      'Next window: Tue 02:00–04:00 (Europe/Paris), Mon 20:00–22:00 your time.',
+    );
+    const open = create(ZoneWindowStateSchema, {
+      requiresWindow: true,
+      openUntil: msToTs(Date.UTC(2026, 11, 8, 2, 58)),
+      openTimeZone: 'Europe/Paris',
+    });
+    expect((windowVerdict(open, now, 'UTC') as { text: string }).text).toBe(
+      'Maintenance window open now, until 03:58 (Europe/Paris), 02:58 your time.',
+    );
+  });
+
+  it('tells about a window open now even where active jobs need none', () => {
+    const open = create(ZoneWindowStateSchema, {
+      requiresWindow: false,
+      openUntil: msToTs(Date.UTC(2026, 11, 8, 2, 58)),
+      openTimeZone: 'Europe/Paris',
+      openLabel: 'vendor visit',
+    });
+    expect(windowStatus(open, { now, viewerTz: 'Europe/Paris' })).toEqual({
+      required: false,
+      open: true,
+      text: 'Maintenance window open now (vendor visit), until 03:58 (Europe/Paris).',
+    });
+    expect(windowStatus(open, { passiveOnly: true, now, viewerTz: 'Europe/Paris' }).note).toBe(
+      'no active jobs in passive-only zones',
+    );
+    expect(windowStatus(create(ZoneWindowStateSchema, {}), { now })).toEqual({
+      required: false,
+      open: false,
+      text: '',
+    });
   });
 });

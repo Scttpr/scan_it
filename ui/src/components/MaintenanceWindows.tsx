@@ -29,19 +29,31 @@ import { MaintenanceWindowSchema, WindowRequirement } from '@/gen/scanit/v1/main
 import { ZoneKind } from '@/gen/scanit/v1/model_pb';
 import type { Zone } from '@/gen/scanit/v1/query_pb';
 import { msToTs, tsToMs } from '@/lib/format';
-import { describeSchedule, isValidTimeZone, localTimeZone, WEEKDAYS, windowVerdict } from '@/lib/maintenance';
+import {
+  describeSchedule,
+  isValidTimeZone,
+  localTimeZone,
+  WEEKDAYS,
+  windowStatus,
+  windowVerdict,
+} from '@/lib/maintenance';
 
 const EXPLANATION =
   'In a zone that requires one, an active job (nmap scan, SNMP walk) is only created, handed to the collector and run while a maintenance window is open. The collector stops a job still running when the window closes. Times are shortened by a two-minute margin at both ends for clock differences. Passive collection (sensors, flow export, imports, agents) is never affected. The collector’s local policy file can restrict windows further, never widen them.';
 
-/** "Open now" or "Next window: …" for a zone, as a badge plus text. */
-export function WindowState({ state }: { state: ZoneWindowState | undefined }) {
-  const v = windowVerdict(state);
-  if (v.kind === 'not-required') return <span className="text-muted">Not required</span>;
+/**
+ * "Open now" or "Next window: …" for a zone, as a badge plus text. A window open now is shown
+ * in a zone that needs none too; a passive-only zone says that it runs no active job anyway.
+ */
+export function WindowState({ state, zone }: { state: ZoneWindowState | undefined; zone?: Zone }) {
+  const v = windowStatus(state, { passiveOnly: zone?.passiveOnly });
+  if (!v.required && !v.open) return <span className="text-muted">Not required</span>;
   return (
     <span className="flex flex-col gap-0.5">
-      <span>
-        <Badge tone={v.kind === 'open' ? 'ok' : 'neutral'}>{v.kind === 'open' ? 'Open now' : 'Closed'}</Badge>
+      <span className="flex flex-wrap items-center gap-x-1.5">
+        {!v.required && <span className="text-muted">Not required ·</span>}
+        <Badge tone={v.open ? 'ok' : 'neutral'}>{v.open ? 'Open now' : 'Closed'}</Badge>
+        {v.note && <span className="text-xs text-muted">({v.note})</span>}
       </span>
       <span className="text-xs text-muted">{v.text}</span>
     </span>
@@ -178,7 +190,7 @@ export function MaintenanceSection({
                     </Select>
                   </td>
                   <td>
-                    <WindowState state={s} />
+                    <WindowState state={s} zone={z} />
                   </td>
                 </tr>
               );
