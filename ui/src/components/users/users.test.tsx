@@ -61,6 +61,14 @@ describe('Users tab', () => {
     renderApp(<AdminPage user={admin} />, { route: '/admin?tab=users', backend: claimBackend() });
     expect(await screen.findByText(/its role comes from your identity provider/)).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Waiting for approval/ })).not.toBeInTheDocument();
+    // a request left over from app mode: shown as role-less, can only be rejected, not counted
+    const left = await screen.findByRole('list', { name: 'Without a role' });
+    expect(within(left).getByRole('listitem', { name: 'Request of oidc:erin' })).toHaveTextContent(
+      'Erin New',
+    );
+    expect(screen.queryByRole('button', { name: 'Approve oidc:erin' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reject oidc:erin' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Users' })).toBeInTheDocument();
     const menu = await openActions(user, 'oidc:dana');
     expect(within(menu).queryByRole('menuitem', { name: /Change role/ })).not.toBeInTheDocument();
     expect(within(menu).queryByRole('menuitem', { name: /Reset password/ })).not.toBeInTheDocument();
@@ -160,9 +168,9 @@ describe('Users tab', () => {
 
   it('counts the requests waiting for approval on the tab and lists them apart', async () => {
     renderApp(<AdminPage user={admin} />, { route: '/admin?tab=users' });
-    const pending = await screen.findByRole('table', { name: 'Waiting for approval' });
+    const pending = await screen.findByRole('list', { name: 'Waiting for approval' });
     expect(screen.getByRole('tab', { name: 'Users 1 waiting for approval' })).toBeInTheDocument();
-    const erin = within(pending).getByRole('row', { name: 'Request of oidc:erin' });
+    const erin = within(pending).getByRole('listitem', { name: 'Request of oidc:erin' });
     expect(erin).toHaveTextContent('Erin New');
     expect(erin).toHaveTextContent('idp.example.com');
     // not in the accounts table until approved
@@ -215,6 +223,55 @@ describe('Users tab', () => {
     expect(await screen.findByRole('dialog', { name: 'Enable oidc:erin?' })).toHaveTextContent(
       'goes back to Waiting for approval',
     );
+  });
+
+  it('a rejected account has no role and no session: no Change role, no Sign out everywhere', async () => {
+    const user = userEvent.setup();
+    renderApp(<AdminPage user={admin} />, { route: '/admin?tab=users' });
+    await user.click(await screen.findByRole('button', { name: 'Reject oidc:erin' }));
+    await user.click(await screen.findByRole('button', { name: 'Reject request' }));
+    await screen.findByRole('row', { name: 'User oidc:erin' });
+    const menu = await openActions(user, 'oidc:erin');
+    expect(within(menu).queryByRole('menuitem', { name: /Sign out everywhere/ })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: /Change role/ })).not.toBeInTheDocument();
+  });
+
+  it('rejects several requests at once, after one confirmation', async () => {
+    const user = userEvent.setup();
+    renderApp(<AdminPage user={admin} />, { route: '/admin?tab=users' });
+    const bulk = await screen.findByRole('button', { name: 'Reject selected (0)…' });
+    expect(bulk).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: 'Select the request of oidc:erin' }));
+    expect(screen.getByRole('checkbox', { name: 'Select all (1)' })).toBeChecked();
+    await user.click(screen.getByRole('checkbox', { name: 'Select all (1)' }));
+    expect(screen.getByRole('checkbox', { name: 'Select the request of oidc:erin' })).not.toBeChecked();
+    await user.click(screen.getByRole('checkbox', { name: 'Select all (1)' }));
+    await user.click(screen.getByRole('button', { name: 'Reject selected (1)…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reject 1 request(s)?' });
+    expect(dialog).toHaveTextContent('The accounts are kept and disabled');
+    expect(dialog).toHaveTextContent('oidc:erin');
+    await user.click(within(dialog).getByRole('button', { name: 'Reject 1 request(s)' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('status')).toHaveTextContent('1 request(s) rejected');
+    expect(await screen.findByRole('row', { name: 'User oidc:erin' })).toHaveTextContent('rejected');
+  });
+
+  it('making an existing account admin needs the same explicit confirmation', async () => {
+    const user = userEvent.setup();
+    renderApp(<AdminPage user={admin} />, { route: '/admin?tab=users' });
+    for (const subject of ['operator', 'oidc:dana']) {
+      await user.click(
+        within(await openActions(user, subject)).getByRole('menuitem', { name: /Change role/ }),
+      );
+      const dialog = await screen.findByRole('dialog', { name: `Change the role of ${subject}` });
+      await user.selectOptions(within(dialog).getByLabelText('Role'), 'admin');
+      const change = within(dialog).getByRole('button', { name: 'Change role' });
+      expect(change).toBeDisabled();
+      await user.click(within(dialog).getByRole('checkbox', { name: /full administration/ }));
+      expect(change).toBeEnabled();
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    }
   });
 
   it('is not shown to operators', async () => {

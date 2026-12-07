@@ -82,10 +82,13 @@ function SsoIntro({ roleSource }: { roleSource: string }) {
   );
 }
 
-/** The Users tab's label, with the number of single sign-on requests waiting for approval. */
+/**
+ * The Users tab's label, with the number of single sign-on requests waiting for approval. Only
+ * when roles are managed here: in claim mode role-less accounts cannot be approved, so no count.
+ */
 export function UsersTabLabel() {
   const users = useUsers();
-  const n = (users.data?.users ?? []).filter(isWaiting).length;
+  const n = users.data?.roleSource === 'app' ? (users.data?.users ?? []).filter(isWaiting).length : 0;
   return (
     <>
       Users{' '}
@@ -165,6 +168,7 @@ export function UsersTab({ me }: { me: User }) {
             canApprove={appRoles}
             onApprove={(u) => open('approve', u)}
             onReject={(u) => open('reject', u)}
+            onSaved={setSaved}
             buttons={triggers}
           />
         )
@@ -256,9 +260,12 @@ export function UsersTab({ me }: { me: User }) {
                           Reset password…
                         </MenuItem>
                       )}
-                      <MenuItem disabled={u.activeSessions === 0} onSelect={() => open('revoke', u)}>
-                        Sign out everywhere…
-                      </MenuItem>
+                      {/* An account without a role never has a session. */}
+                      {u.role && (
+                        <MenuItem disabled={u.activeSessions === 0} onSelect={() => open('revoke', u)}>
+                          Sign out everywhere…
+                        </MenuItem>
+                      )}
                       <MenuSeparator />
                       {u.disabled ? (
                         <MenuItem onSelect={() => open('enable', u)}>Enable</MenuItem>
@@ -467,26 +474,70 @@ export function UsersTab({ me }: { me: User }) {
   );
 }
 
-/** Single sign-on accounts waiting for an admin (roles managed in scanit). */
+/**
+ * Single sign-on accounts without a role. With roles managed here they wait for approval; in
+ * claim mode they are left over from app mode or withdrawn by the provider, and can only be
+ * rejected. A card per request (not a table), so the actions stay in reach at 375px; several can
+ * be rejected at once.
+ */
 function PendingSection({
   waiting,
   canApprove,
   onApprove,
   onReject,
+  onSaved,
   buttons,
 }: {
   waiting: UserAccount[];
-  /** Roles are managed here; otherwise (left over from app mode) only rejecting applies. */
+  /** Roles are managed here; otherwise only rejecting applies. */
   canApprove: boolean;
   onApprove: (u: UserAccount) => void;
   onReject: (u: UserAccount) => void;
-  /** Where focus goes back after a dialog: the Approve button, keyed by account. */
+  onSaved: (message: string) => void;
+  /** Where focus goes back after a dialog: the first button of the request, keyed by account. */
   buttons: RefObject<Map<string, HTMLButtonElement>>;
 }) {
+  const { update } = useUserMutations();
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [bulk, setBulk] = useState(false);
+  const [bulkError, setBulkError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const bulkButton = useRef<HTMLButtonElement>(null);
+  // Forget picks of requests that are gone (approved, rejected elsewhere).
+  const ids = new Set(waiting.map((u) => u.id));
+  const chosen = waiting.filter((u) => picked.has(u.id));
+  if ([...picked].some((id) => !ids.has(id))) setPicked(new Set(chosen.map((u) => u.id)));
+  const allPicked = waiting.length > 0 && chosen.length === waiting.length;
+  const title = canApprove ? 'Waiting for approval' : 'Without a role';
+  const toggle = (id: string, on: boolean) => {
+    const next = new Set(picked);
+    if (on) next.add(id);
+    else next.delete(id);
+    setPicked(next);
+  };
+  const rejectMany = async () => {
+    setBusy(true);
+    setBulkError('');
+    let done = 0;
+    for (const u of chosen) {
+      try {
+        await update.mutateAsync({ id: u.id, disabled: true });
+        done++;
+      } catch (err) {
+        setBulkError(`${done} of ${chosen.length} rejected; ${u.subject}: ${errorMessage(err)}`);
+        setBusy(false);
+        return;
+      }
+    }
+    setBusy(false);
+    setBulk(false);
+    setPicked(new Set());
+    onSaved(`${done} request(s) rejected: the accounts are kept, disabled.`);
+  };
   return (
     <section aria-labelledby="pending-approval" className="mb-5">
       <h3 id="pending-approval" className="mb-1 flex items-center gap-2 text-sm font-semibold">
-        Waiting for approval <Badge tone={waiting.length ? 'warn' : 'neutral'}>{waiting.length}</Badge>
+        {title} <Badge tone={waiting.length && canApprove ? 'warn' : 'neutral'}>{waiting.length}</Badge>
       </h3>
       {!waiting.length ? (
         <p className="text-sm text-muted">
@@ -498,67 +549,129 @@ function PendingSection({
           <p className="mb-2 max-w-3xl text-sm text-muted">
             {canApprove
               ? 'These people signed in through your identity provider and have no access yet. Approve each with a role, or reject the request.'
-              : 'These people asked for access while roles were managed here. Roles now come from your identity provider: each gets one at their next sign-in if a rule maps them to it. You can still reject a request.'}
+              : 'These single sign-on accounts have no role: they asked while roles were managed here, or your identity provider no longer gives them one. Each gets a role at their next sign-in if a rule maps them to it; meanwhile they can reach nothing. You can reject them.'}
           </p>
-          <SimpleTable
-            label="Waiting for approval"
-            head={[
-              'Person',
-              'Asked',
-              <span key="a" className="sr-only">
-                Actions
-              </span>,
-            ]}
-          >
+          <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-border bg-surface px-3 py-2">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="accent-[var(--accent)]"
+                checked={allPicked}
+                onChange={(e) => setPicked(new Set(e.target.checked ? waiting.map((u) => u.id) : []))}
+              />
+              Select all ({waiting.length})
+            </label>
+            <Button
+              ref={bulkButton}
+              size="sm"
+              disabled={!chosen.length}
+              onClick={() => {
+                setBulkError('');
+                setBulk(true);
+              }}
+            >
+              Reject selected ({chosen.length})…
+            </Button>
+          </div>
+          <ul aria-label={title} className="flex flex-col gap-2">
             {waiting.map((u) => (
-              <tr key={u.id} aria-label={`Request of ${u.subject}`}>
-                <td>
-                  <span className="font-medium">{nameOf(u)}</span>
-                  <div className="text-muted">
-                    <Mono>{u.subject}</Mono>
-                  </div>
-                  {u.email && <div className="break-all text-muted">{u.email}</div>}
-                  <div className="text-xs break-all text-muted">through {providerOf(u)}</div>
-                </td>
-                <td>
-                  <Time ms={tsToMs(u.createdAt)} />
-                </td>
-                <td className="text-right">
-                  <div className="flex flex-wrap justify-end gap-1.5">
-                    {canApprove && (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        aria-label={`Approve ${u.subject}`}
-                        ref={(el) => {
-                          if (el) buttons.current.set(u.id, el);
-                          else buttons.current.delete(u.id);
-                        }}
-                        onClick={() => onApprove(u)}
-                      >
-                        Approve…
-                      </Button>
-                    )}
+              <li
+                key={u.id}
+                aria-label={`Request of ${u.subject}`}
+                className="flex flex-col gap-2 rounded-md border border-border bg-surface px-3 py-2 sm:flex-row sm:items-start"
+              >
+                <label className="flex min-w-0 flex-1 items-start gap-2.5 text-sm">
+                  <input
+                    type="checkbox"
+                    className="mt-1 accent-[var(--accent)]"
+                    aria-label={`Select the request of ${u.subject}`}
+                    checked={picked.has(u.id)}
+                    onChange={(e) => toggle(u.id, e.target.checked)}
+                  />
+                  <span className="min-w-0">
+                    <span className="font-medium">{nameOf(u)}</span>
+                    <span className="block text-muted">
+                      <Mono>{u.subject}</Mono>
+                    </span>
+                    {u.email && <span className="block break-all text-muted">{u.email}</span>}
+                    <span className="block text-xs break-all text-muted">
+                      through {providerOf(u)} · asked <Time ms={tsToMs(u.createdAt)} />
+                    </span>
+                  </span>
+                </label>
+                <div className="flex flex-wrap gap-1.5 pl-6 sm:pl-0">
+                  {canApprove && (
                     <Button
                       size="sm"
-                      aria-label={`Reject ${u.subject}`}
+                      variant="primary"
+                      aria-label={`Approve ${u.subject}`}
                       ref={(el) => {
-                        if (canApprove) return;
                         if (el) buttons.current.set(u.id, el);
                         else buttons.current.delete(u.id);
                       }}
-                      onClick={() => onReject(u)}
+                      onClick={() => onApprove(u)}
                     >
-                      Reject…
+                      Approve…
                     </Button>
-                  </div>
-                </td>
-              </tr>
+                  )}
+                  <Button
+                    size="sm"
+                    aria-label={`Reject ${u.subject}`}
+                    ref={(el) => {
+                      if (canApprove) return;
+                      if (el) buttons.current.set(u.id, el);
+                      else buttons.current.delete(u.id);
+                    }}
+                    onClick={() => onReject(u)}
+                  >
+                    Reject…
+                  </Button>
+                </div>
+              </li>
             ))}
-          </SimpleTable>
+          </ul>
         </>
       )}
+      <ConfirmDialog
+        open={bulk}
+        onOpenChange={(o) => !o && !busy && setBulk(false)}
+        returnFocus={() => bulkButton.current}
+        title={`Reject ${chosen.length} request(s)?`}
+        description={`The accounts are kept and disabled: these people cannot sign in, and signing in again does not ask again. To change your mind later, enable an account (its request comes back here) or delete it (their next sign-in asks again). ${chosen
+          .slice(0, 5)
+          .map((u) => u.subject)
+          .join(', ')}${chosen.length > 5 ? ` and ${chosen.length - 5} more` : ''}.`}
+        confirmLabel={`Reject ${chosen.length} request(s)`}
+        busy={busy}
+        error={bulkError || undefined}
+        onConfirm={() => void rejectMany()}
+      />
     </section>
+  );
+}
+
+/** The explicit confirmation before anyone becomes admin (approval or role change). */
+function AdminConfirm({
+  name,
+  checked,
+  onChange,
+  className,
+}: {
+  name: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  className?: string;
+}) {
+  return (
+    <label className={cn('flex items-start gap-2 rounded-md bg-warn-soft px-2.5 py-2 text-sm', className)}>
+      <input
+        type="checkbox"
+        className="mt-0.5 accent-[var(--accent)]"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span>I give {name} full administration of scanit, including users, enrolment and collectors.</span>
+    </label>
   );
 }
 
@@ -631,18 +744,7 @@ function ApproveDialog({
           )}
         </Field>
         {role === 'admin' && (
-          <label className="flex items-start gap-2 rounded-md bg-warn-soft px-2.5 py-2 text-sm">
-            <input
-              type="checkbox"
-              className="mt-0.5 accent-[var(--accent)]"
-              checked={adminOk}
-              onChange={(e) => setAdminOk(e.target.checked)}
-            />
-            <span>
-              I give {user ? nameOf(user) : 'this person'} full administration of scanit, including users,
-              enrolment and collectors.
-            </span>
-          </label>
+          <AdminConfirm name={user ? nameOf(user) : 'this person'} checked={adminOk} onChange={setAdminOk} />
         )}
         {update.isError && <InlineError message={errorMessage(update.error)} />}
       </div>
@@ -786,13 +888,16 @@ function RoleDialog({
 }) {
   const { update } = useUserMutations();
   const [role, setRole] = useState(user?.role ?? 'viewer');
+  const [adminOk, setAdminOk] = useState(false);
   const [shown, setShown] = useState<string | undefined>(undefined);
   if (user && shown !== user.id) {
     setShown(user.id);
     setRole(user.role);
+    setAdminOk(false);
     update.reset();
   }
   const demotesLastAdmin = lastAdmin && role !== 'admin';
+  const promotes = !!user && role === 'admin' && user.role !== 'admin';
   return (
     <Dialog
       open={!!user}
@@ -805,7 +910,9 @@ function RoleDialog({
           <Button onClick={onClose}>Cancel</Button>
           <Button
             variant="primary"
-            disabled={!user || role === user.role || demotesLastAdmin || update.isPending}
+            disabled={
+              !user || role === user.role || demotesLastAdmin || (promotes && !adminOk) || update.isPending
+            }
             onClick={() =>
               user &&
               update.mutate(
@@ -826,9 +933,20 @@ function RoleDialog({
     >
       <Field label="Role" hint={ROLE_HELP[role]}>
         {(id, describedBy) => (
-          <RoleSelect id={id} describedBy={describedBy} value={role} onChange={setRole} />
+          <RoleSelect
+            id={id}
+            describedBy={describedBy}
+            value={role}
+            onChange={(r) => {
+              setRole(r);
+              setAdminOk(false);
+            }}
+          />
         )}
       </Field>
+      {promotes && (
+        <AdminConfirm className="mt-3" name={nameOf(user)} checked={adminOk} onChange={setAdminOk} />
+      )}
       {demotesLastAdmin && (
         <p role="alert" className="mt-2 text-sm text-warn">
           This is the last active admin: make another account admin first.
