@@ -22,14 +22,21 @@ import (
 // in scanit (--oidc-role-source=app), with an optional entry gate.
 func ssoAppHarness(t *testing.T, allowed ...string) (*harness, *ssotest.Provider) {
 	t.Helper()
+	return ssoAppHarnessWith(t, func(c *sso.Config) { c.AllowedGroups = allowed })
+}
+
+func ssoAppHarnessWith(t *testing.T, mut func(*sso.Config)) (*harness, *ssotest.Provider) {
+	t.Helper()
 	h := newHarness(t, Config{})
 	p := ssotest.New(t, "scanit", "client-secret")
 	p.Claims = map[string]any{"sub": "u-alice", "preferred_username": "Alice", "email": "alice@example.com", "name": "Alice A.", "groups": []any{"staff"}}
-	c, err := sso.New(sso.Config{
+	cfg := sso.Config{
 		Issuer: p.Issuer, ClientID: "scanit", ClientSecret: "client-secret",
 		RedirectURL: h.user.URL + sso.CallbackPath, RoleClaim: "groups", Name: "Example SSO",
-		RoleSource: sso.RoleSourceApp, AllowedGroups: allowed, HTTPClient: p.HTTPClient(),
-	})
+		RoleSource: sso.RoleSourceApp, HTTPClient: p.HTTPClient(),
+	}
+	mut(&cfg)
+	c, err := sso.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,9 +440,7 @@ func TestSSORoleSourceSwitch(t *testing.T) {
 // A provider that lets anyone sign up cannot fill the users table: past a
 // bound, new requests are refused (existing accounts are unaffected).
 func TestSSOAppPendingQueueIsBounded(t *testing.T) {
-	h, p := ssoAppHarness(t)
-	defer func(n int) { auth.MaxPendingAccounts = n }(auth.MaxPendingAccounts)
-	auth.MaxPendingAccounts = 2
+	h, p := ssoAppHarnessWith(t, func(c *sso.Config) { c.MaxPending = 2 })
 	for i, sub := range []string{"u-1", "u-2", "u-3"} {
 		p.Claims = map[string]any{"sub": sub, "preferred_username": sub}
 		resp := ssoSignIn(t, h, p, h.anonymous(), "/", nil)
@@ -454,5 +459,157 @@ func TestSSOAppPendingQueueIsBounded(t *testing.T) {
 	p.Claims = map[string]any{"sub": "u-1", "preferred_username": "u-1"}
 	if resp := ssoSignIn(t, h, p, h.anonymous(), "/", nil); resp.Header.Get("Location") != "/?sso_pending=1" {
 		t.Fatalf("existing request: %s", resp.Header.Get("Location"))
+	}
+}
+
+// Review REV-1: rejected requests (kept, disabled) do not count against the
+// bound, so rejecting a flood frees the queue for legitimate requests.
+func TestRevRejectedStillCountAgainstBound(t *testing.T) {
+	ctx := context.Background()
+	h, p := ssoAppHarnessWith(t, func(c *sso.Config) { c.MaxPending = 2 })
+	for _, sub := range []string{"spam-1", "spam-2"} {
+		p.Claims = map[string]any{"sub": sub, "preferred_username": sub}
+		ssoSignIn(t, h, p, h.anonymous(), "/", nil)
+	}
+	p.Claims = map[string]any{"sub": "legit", "preferred_username": "legit"}
+	if resp := ssoSignIn(t, h, p, h.anonymous(), "/", nil); resp.Header.Get("Location") != "/?sso_error=queue" {
+		t.Fatalf("setup: the queue should be full: %s", resp.Header.Get("Location"))
+	}
+	admin := h.as("admin")
+	for _, s := range []string{"oidc:spam-1", "oidc:spam-2"} {
+		if _, err := admin.Users.UpdateUser(ctx, connect.NewRequest(&scanitv1.UpdateUserRequest{Id: userID(t, h, s), Disabled: ptr(true)})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if resp := ssoSignIn(t, h, p, h.anonymous(), "/", nil); resp.Header.Get("Location") != "/?sso_pending=1" {
+		t.Fatalf("rejected requests still fill the bound: %s", resp.Header.Get("Location"))
+	}
+}
+
+// Review REV-2: in claim mode a withdrawn role is cleared (the account
+// becomes role-less), so switching to app mode does not give it back; the
+// next claim-mode sign-in still maps the role from the claim.
+func TestRevClaimToAppResurrectsWithdrawnRole(t *testing.T) {
+	h, p := ssoHarness(t) // claim mode
+	h.as("admin")         // a local admin stays
+	p.Claims["groups"] = []any{"scanit-admins"}
+	alice := h.anonymous()
+	ssoSignIn(t, h, p, alice, "/", nil)
+	if me := alice.me(); me == nil || me["role"] != "admin" {
+		t.Fatalf("setup: %v", me)
+	}
+	p.Claims["groups"] = []any{"former-staff"}
+	if resp := ssoSignIn(t, h, p, h.anonymous(), "/", nil); resp.Header.Get("Location") != "/?sso_error=denied" {
+		t.Fatalf("withdrawn: %s", resp.Header.Get("Location"))
+	}
+	if h.count("users where subject = 'oidc:alice' and role is null") != 1 ||
+		h.count("audit_log where action = 'oidc-role-withdrawn' and detail->>'role' = 'admin' and (detail->>'cleared')::boolean") != 1 {
+		t.Fatal("a withdrawn role must be cleared, and the old role audited")
+	}
+	// the Users page shows the account honestly: no role
+	if a := accountOf(t, h.as("admin"), "oidc:alice"); a.GetRole() != "" || !a.GetPending() {
+		t.Fatalf("withdrawn account listed as %+v", a)
+	}
+	// claim → app: no role comes back
+	app, err := sso.New(sso.Config{
+		Issuer: p.Issuer, ClientID: "scanit", ClientSecret: "client-secret",
+		RedirectURL: h.user.URL + sso.CallbackPath, RoleClaim: "groups", HTTPClient: p.HTTPClient(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim := h.api.cfg.SSO
+	h.api.cfg.SSO = app
+	back := h.anonymous()
+	if resp := ssoSignIn(t, h, p, back, "/", nil); resp.Header.Get("Location") != "/?sso_pending=1" || back.me() != nil {
+		t.Fatalf("withdrawn ex-admin after claim → app: %s %v", resp.Header.Get("Location"), back.me())
+	}
+	// back in claim mode, the claim maps the role again as before
+	h.api.cfg.SSO = claim
+	p.Claims["groups"] = []any{"scanit-ops"}
+	again := h.anonymous()
+	ssoSignIn(t, h, p, again, "/", nil)
+	if me := again.me(); me == nil || me["role"] != "operator" {
+		t.Fatalf("claim mode re-maps: %v", me)
+	}
+}
+
+// Review REV-3: a waiting (or refused) sign-in in a browser that holds
+// another account's session ends that session (shared machine), and the
+// pending page is what the browser then shows.
+func TestRevPendingKeepsOtherSession(t *testing.T) {
+	h, p := ssoAppHarness(t, "staff")
+	p.Claims = map[string]any{"sub": "u-bob", "preferred_username": "bob", "groups": []any{"staff"}}
+	ssoSignIn(t, h, p, h.anonymous(), "/", nil)
+	if _, err := auth.SetRole(context.Background(), h.pool, "oidc:bob", auth.RoleOperator); err != nil {
+		t.Fatal(err)
+	}
+	c := h.anonymous()
+	ssoSignIn(t, h, p, c, "/", nil)
+	if c.me() == nil {
+		t.Fatal("bob not signed in")
+	}
+	p.Claims = map[string]any{"sub": "u-carol", "preferred_username": "carol", "groups": []any{"staff"}}
+	resp := ssoSignIn(t, h, p, c, "/", nil)
+	if resp.Header.Get("Location") != "/?sso_pending=1" {
+		t.Fatalf("carol: %s", resp.Header.Get("Location"))
+	}
+	if sc := cookieOf(resp, SessionCookie); sc == nil || sc.MaxAge >= 0 {
+		t.Fatal("the other account's session cookie must be cleared")
+	}
+	if c.me() != nil || h.count("audit_log where actor = 'oidc:bob' and action = 'logout'") != 1 {
+		t.Fatal("bob's session must be revoked (and the sign-out audited)")
+	}
+	// the same for a refusal at the gate
+	ssoSignIn(t, h, p, c, "/", nil) // carol again: pending, nothing to end
+	p.Claims = map[string]any{"sub": "u-bob", "preferred_username": "bob", "groups": []any{"staff"}}
+	ssoSignIn(t, h, p, c, "/", nil)
+	if c.me() == nil {
+		t.Fatal("bob signs in again")
+	}
+	p.Claims = map[string]any{"sub": "u-dave", "preferred_username": "dave", "groups": []any{"outsiders"}}
+	if resp := ssoSignIn(t, h, p, c, "/", nil); resp.Header.Get("Location") != "/?sso_error=denied" || c.me() != nil {
+		t.Fatalf("a refusal kept another account's session: %s", resp.Header.Get("Location"))
+	}
+}
+
+// Review REV-4: a forged pending cookie is echoed only as JSON data, never
+// gives a session.
+func TestRevForgedPendingCookie(t *testing.T) {
+	h, _ := ssoAppHarness(t)
+	c := h.anonymous()
+	u, _ := url.Parse(h.user.URL)
+	c.http.Jar.SetCookies(u, []*http.Cookie{{Name: SSOPendingCookie, Value: "eyJuYW1lIjoiPGltZyBzcmM9eCBvbmVycm9yPWFsZXJ0KDEpPiIsImRpc3BsYXlfbmFtZSI6IjxzY3JpcHQ-YWxlcnQoMSk8L3NjcmlwdD4ifQ", Path: "/", Secure: true}})
+	resp, err := c.http.Get(h.user.URL + "/auth/config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.Header.Get("Content-Type") != "application/json" || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("config served as %s", resp.Header.Get("Content-Type"))
+	}
+	if c.me() != nil {
+		t.Error("a pending cookie gave a session")
+	}
+}
+
+// Review note 5: a rejected request (pending and disabled) cannot be given
+// a role while disabled: enabling it first puts it back in the queue.
+func TestSSOAppNoRoleForRejectedRequest(t *testing.T) {
+	ctx := context.Background()
+	h, p := ssoAppHarness(t)
+	ssoSignIn(t, h, p, h.anonymous(), "/", nil)
+	admin := h.as("admin")
+	id := userID(t, h, "oidc:alice")
+	if _, err := admin.Users.UpdateUser(ctx, connect.NewRequest(&scanitv1.UpdateUserRequest{Id: id, Disabled: ptr(true)})); err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range []*scanitv1.UpdateUserRequest{{Id: id, Role: ptr("viewer")}, {Id: id, Role: ptr("viewer"), Disabled: ptr(false)}} {
+		if _, err := admin.Users.UpdateUser(ctx, connect.NewRequest(req)); code(err) != connect.CodeFailedPrecondition {
+			t.Fatalf("role for a rejected request: %v", err)
+		}
+	}
+	if h.count("users where subject = 'oidc:alice' and role is null and disabled_at is not null") != 1 {
+		t.Fatal("the rejected request changed")
 	}
 }

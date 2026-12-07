@@ -181,9 +181,10 @@ func (a *API) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 			detail["issuer"], detail["sub"] = res.Identity.Issuer, res.Identity.Subject
 		}
 		if code == "denied" {
-			// The provider withdrew the role: what an existing account was
-			// granted under its old role ends now.
-			subject, werr := auth.WithdrawOIDC(ctx, a.pool, res.Identity)
+			// The provider withdrew the role (claim mode: cleared) or the
+			// person left the allowed groups (app mode: kept): what an
+			// existing account was granted ends now.
+			subject, werr := auth.WithdrawOIDC(ctx, a.pool, res.Identity, !a.appManagedRoles())
 			if werr != nil {
 				a.log.ErrorContext(ctx, "single sign-on: ending the sessions of a withdrawn account failed", "error", werr)
 			}
@@ -191,6 +192,7 @@ func (a *API) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 				actor = subject
 			}
 			clearPendingCookie(w, r)
+			a.endBrowserSession(ctx, w, r)
 		}
 		a.log.WarnContext(ctx, "single sign-on refused", "reason", code, "error", err)
 		a.ssoAudit(ctx, actor, detail)
@@ -204,7 +206,7 @@ func (a *API) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 	var token string
 	var expires time.Time
 	if a.appManagedRoles() {
-		token, expires, _, err = a.sessions.LoginOIDCApp(ctx, a.pool, res.Identity, old, ip)
+		token, expires, _, err = a.sessions.LoginOIDCApp(ctx, a.pool, res.Identity, a.cfg.SSO.MaxPending(), old, ip)
 	} else {
 		token, expires, _, err = a.sessions.LoginOIDC(ctx, a.pool, res.Identity, res.Role, old, ip)
 	}
@@ -212,14 +214,17 @@ func (a *API) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, auth.ErrPendingApproval):
 		// No session: a fixed page says the request waits, and the cookie
 		// only tells it whose request it is.
+		a.endBrowserSession(ctx, w, r)
 		setPendingCookie(w, ssoPending{Name: res.Identity.Name, DisplayName: res.Identity.DisplayName})
 		http.Redirect(w, r, "/?sso_pending=1", http.StatusSeeOther)
 		return
 	case errors.Is(err, auth.ErrPendingQueueFull):
+		a.endBrowserSession(ctx, w, r)
 		clearPendingCookie(w, r)
 		ssoFail(w, r, "queue")
 		return
 	case errors.Is(err, auth.ErrAccountDisabled):
+		a.endBrowserSession(ctx, w, r)
 		clearPendingCookie(w, r)
 		ssoFail(w, r, "disabled")
 		return
@@ -235,6 +240,32 @@ func (a *API) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode,
 	})
 	http.Redirect(w, r, flow.Return, http.StatusSeeOther)
+}
+
+// endBrowserSession revokes and clears the session this browser holds, if
+// any. Called when a person the provider identified is refused or waits
+// for approval: on a shared machine, the previous person's session must
+// not stay behind the "waiting" or "refused" page. Not called for failures
+// that identify nobody (a forged or stale callback), which an attacker
+// could otherwise use to sign a victim out.
+func (a *API) endBrowserSession(ctx context.Context, w http.ResponseWriter, r *http.Request) {
+	ended := false
+	for _, name := range []string{SessionCookie, legacySessionCookie} {
+		if c, err := r.Cookie(name); err == nil {
+			ended = true
+			if err := a.sessions.Logout(ctx, a.pool, c.Value); err != nil {
+				a.log.ErrorContext(ctx, "single sign-on: ending the previous session failed", "error", err)
+			}
+		}
+	}
+	if !ended {
+		return
+	}
+	clearLegacySession(w, r)
+	http.SetCookie(w, &http.Cookie{
+		Name: SessionCookie, Value: "", Path: "/", MaxAge: -1,
+		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode,
+	})
 }
 
 // ssoAudit records a refused single sign-on.

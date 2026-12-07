@@ -80,12 +80,36 @@ func TestMigration0016PendingAccounts(t *testing.T) {
 	if err := conn.QueryRow(ctx, "select role from users where subject = 'oidc:kept'").Scan(&role); err != nil || role != "operator" {
 		t.Fatalf("existing role: %q %v", role, err)
 	}
+	// a rejected request, and rows hanging off every account (review: populated down)
+	if err := exec(`insert into users (subject, role, issuer, oidc_subject, disabled_at) values ('oidc:rej', null, 'https://idp', 'rej', now())`); err != nil {
+		t.Fatal(err)
+	}
+	for i, s := range []string{"oidc:kept", "oidc:p", "oidc:rej"} {
+		for _, q := range []string{
+			`insert into sessions (id_hash, user_id, expires_at) select $1, id, now() + interval '1 hour' from users where subject = $2`,
+			`insert into known_devices (id_hash, user_id, expires_at) select $1, id, now() + interval '1 hour' from users where subject = $2`,
+		} {
+			if _, err := conn.Exec(ctx, q, []byte{byte(i + 1)}, s); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	if _, err := provider.DownTo(ctx, 15); err != nil {
 		t.Fatalf("down: %v", err)
 	}
-	var n int
-	if err := conn.QueryRow(ctx, "select count(*) from users").Scan(&n); err != nil || n != 1 {
-		t.Fatalf("down keeps the approved account only: %d %v", n, err)
+	count := func(q string) int {
+		var n int
+		if err := conn.QueryRow(ctx, "select count(*) from "+q).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if count("users") != 1 || count("sessions") != 1 || count("known_devices") != 1 {
+		t.Fatalf("down keeps the approved account and its rows only: users %d sessions %d known %d",
+			count("users"), count("sessions"), count("known_devices"))
+	}
+	if count("information_schema.columns where table_name = 'users' and column_name = 'role' and is_nullable = 'NO'") != 1 {
+		t.Fatal("down makes the role required again")
 	}
 	if _, err := provider.UpTo(ctx, 16); err != nil {
 		t.Fatalf("up again: %v", err)
