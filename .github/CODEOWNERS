@@ -5,45 +5,44 @@
 # review from Code Owners" in branch protection. Until then this file does
 # nothing.
 #
-# TODO(maintainers): replace all placeholder owners in this file.
 
 # Default owner.
-*                               TODO-maintainers
+*                               @Scttpr
 
 # Product lead: contract, first schema migration, toolchain, architecture.
-/proto/                         TODO-product-lead TODO-security-team
-/gen/                           TODO-product-lead
-/db/migrations/                 TODO-product-lead TODO-server-team TODO-security-team
-/flake.nix                      TODO-product-lead
-/flake.lock                     TODO-product-lead
-/Makefile                       TODO-product-lead
-/go.mod                         TODO-product-lead TODO-security-team
-/go.sum                         TODO-product-lead TODO-security-team
+/proto/                         @Scttpr @Scttpr
+/gen/                           @Scttpr
+/db/migrations/                 @Scttpr @Scttpr @Scttpr
+/flake.nix                      @Scttpr
+/flake.lock                     @Scttpr
+/Makefile                       @Scttpr
+/go.mod                         @Scttpr @Scttpr
+/go.sum                         @Scttpr @Scttpr
 
 # Server team.
-/cmd/scanit-server/             TODO-server-team
-/internal/server/               TODO-server-team
-/internal/filter/               TODO-server-team TODO-security-team
-/db/queries/                    TODO-server-team
+/cmd/scanit-server/             @Scttpr
+/internal/server/               @Scttpr
+/internal/filter/               @Scttpr @Scttpr
+/db/queries/                    @Scttpr
 
 # Collector team.
-/cmd/scanit-collector/          TODO-collector-team
-/internal/collector/            TODO-collector-team
+/cmd/scanit-collector/          @Scttpr
+/internal/collector/            @Scttpr
 # The collector's safety policy is reviewed by security as well.
-/internal/collector/policy/     TODO-collector-team TODO-security-team
+/internal/collector/policy/     @Scttpr @Scttpr
 
 # UI team.
-/ui/                            TODO-ui-team
-/ui/package.json                TODO-ui-team TODO-security-team
-/ui/pnpm-lock.yaml              TODO-ui-team TODO-security-team
+/ui/                            @Scttpr
+/ui/package.json                @Scttpr @Scttpr
+/ui/pnpm-lock.yaml              @Scttpr @Scttpr
 
 # Security and open-source team.
-/docs/                          TODO-security-team
-/docs/ARCHITECTURE.md           TODO-product-lead
-/deploy/                        TODO-security-team
-/.github/                       TODO-security-team
-/.golangci.yml                  TODO-security-team
-/SECURITY.md                    TODO-security-team
-/LICENSE                        TODO-product-lead TODO-security-team
-/NOTICE                         TODO-product-lead TODO-security-team
-/*.md                           TODO-security-team
+/docs/                          @Scttpr
+/docs/ARCHITECTURE.md           @Scttpr
+/deploy/                        @Scttpr
+/.github/                       @Scttpr
+/.golangci.yml                  @Scttpr
+/SECURITY.md                    @Scttpr
+/LICENSE                        @Scttpr @Scttpr
+/NOTICE                         @Scttpr @Scttpr
+/*.md                           @Scttpr

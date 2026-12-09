@@ -21,9 +21,9 @@ vulnerability.**
 
 1. Preferred: the forge's private vulnerability reporting. On GitHub this is
    the "Report a vulnerability" button under the repository's Security tab.
-   `TODO(maintainers): enable private vulnerability reporting and link it here`
+   [Report a vulnerability privately](https://github.com/Scttpr/scan_it/security/advisories/new) on this repository.
 2. Fallback, if that is unavailable to you:
-   `TODO(maintainers): security contact address and encryption key`
+   git.reformer354@passmail.net (Scttpr on GitHub). No encryption key is published yet; use the private reporting above.
 
 If neither works, open a public issue that says only "please contact me about
 a security matter", with no technical detail.
