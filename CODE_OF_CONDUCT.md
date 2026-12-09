@@ -24,7 +24,7 @@ The Contributor Covenant text is authoritative; this summary is not.
 
 Report unacceptable behaviour to the project's conduct contact:
 
-`TODO(maintainers): conduct contact address`
+git.reformer354@passmail.net (Scttpr on GitHub)
 
 Until that address exists, contact a maintainer listed in
 [GOVERNANCE.md](GOVERNANCE.md) privately.

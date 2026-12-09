@@ -223,7 +223,7 @@ disclosure, **D**enial of service, **E**levation of privilege.
 | SUP-5 | T | A container base image changes under a tag. | Base images pinned by digest and updated by pull request. Final image has no shell and no package manager. | Configured in `deploy/` |
 | SUP-6 | E | The collector runs a different `nmap` than intended: a binary earlier in `PATH`, or one in a writable directory. | The engine path is absolute and configured. The collector refuses a binary that is writable by its own user. | Required |
 | SUP-7 | T | Generated code in `gen/` is edited by hand to differ from the contract. | CI regenerates and fails on a difference. | CI configured |
-| SUP-8 | E | A malicious contribution weakens a safety or authentication check. | CODEOWNERS review for those paths, DCO sign-off, branch protection. | Operator of the forge (`TODO(maintainers)`: enable branch protection) |
+| SUP-8 | E | A malicious contribution weakens a safety or authentication check. | CODEOWNERS review for those paths, DCO sign-off, branch protection. | Operator of the forge (enabled on `main`) |
 | SUP-9 | T | A committed test fixture contains real network data or a secret. | Fixture scrubbing rules in CONTRIBUTING; review. | Required |
 
 ## What outbound-only buys

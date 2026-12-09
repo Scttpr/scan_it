@@ -14,7 +14,7 @@ change as contributors join; changes to it go through a pull request.
 
 ## Maintainers
 
-`TODO(maintainers): list maintainers (name, forge handle, area)`
+Scttpr (@Scttpr) — product lead, server, collector, UI, security and docs
 
 ## Decisions
 

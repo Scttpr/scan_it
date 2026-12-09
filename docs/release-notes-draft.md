@@ -181,5 +181,4 @@ experimental.
 ## Reporting problems
 
 Security problems, including unsafe behaviour towards OT devices: see
-[SECURITY.md](../SECURITY.md). <!-- TODO(maintainers): the private reporting
-link is a placeholder in SECURITY.md until the forge settings are done. -->
+[SECURITY.md](../SECURITY.md).
